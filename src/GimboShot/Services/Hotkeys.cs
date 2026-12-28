@@ -14,6 +14,8 @@ public sealed class Hotkeys : IDisposable
 
     /// <summary>Kürzel, die Windows nicht hergab (ein anderes Programm hat sie).</summary>
     public HashSet<string> Taken { get; } = [];
+    /// <summary>In den eigenen Einstellungen zweimal vergeben: es gilt die erste Aktion.</summary>
+    public HashSet<string> Twice { get; } = [];
 
     public Hotkeys() => _window.AddHook((IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled) =>
     {
@@ -73,9 +75,15 @@ public sealed class Hotkeys : IDisposable
     {
         Clear();
         var id = 0;
+        var mine = new HashSet<(ModifierKeys, Key)>();
         foreach (var (keys, run) in list)
         {
             if (!TryParse(keys, out var mods, out var key)) continue;
+            if (!mine.Add((mods, key)))
+            {
+                Twice.Add(keys);
+                continue;
+            }
             // ModifierKeys hat dieselben Werte wie MOD_ALT/CONTROL/SHIFT/WIN; 0x4000: gedrückt halten löst nicht mehrfach aus
             if (Native.RegisterHotKey(_window.Handle, ++id, (uint)mods | 0x4000, (uint)KeyInterop.VirtualKeyFromKey(key))) _actions[id] = run;
             else Taken.Add(keys);
@@ -87,6 +95,7 @@ public sealed class Hotkeys : IDisposable
         foreach (var id in _actions.Keys) Native.UnregisterHotKey(_window.Handle, id);
         _actions.Clear();
         Taken.Clear();
+        Twice.Clear();
     }
 
     /// <summary>Wer die Druck-Taste vermutlich hat, für den Hinweis in den Einstellungen.</summary>

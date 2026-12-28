@@ -83,6 +83,8 @@ Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags
 [Registry]
 ; Derselbe Eintrag wie „Mit Windows starten“ im Programm
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Gimbo Shot"; ValueData: """{app}\{#AppExe}"" --tray"; Tasks: autostart
+; Haken weg heißt: auch ein früherer Eintrag kommt weg
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Gimbo Shot"; Flags: deletevalue; Tasks: not autostart
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Gimbo Shot"; Flags: uninsdeletevalue
 
 ; Projekte aus dem Editor mit Doppelklick öffnen

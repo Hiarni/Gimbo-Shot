@@ -94,6 +94,7 @@ public partial class App : Application
         _tray = new Tray();
         Keys = new Hotkeys();
         BindKeys();
+        if (Settings.Unread) Toast.Show(null, L.T("Einstellungen gerade nicht lesbar", "Settings can't be read right now"), L.T("Ein anderes Programm sperrt sie. Starte Gimbo Shot neu, bis dahin gelten die Standardwerte.", "Another program is locking them. Restart Gimbo Shot; until then the defaults apply."), null, error: true);
         if (KeyWarning != null) Toast.Show(null, KeyWarning, L.T("Hier klicken, um die Tasten zu ändern", "Click here to change the keys"), null, error: true, click: () => ShowSettings("keys"));
         if (Environment.ProcessPath is { } exe && !Dev) AppUpdate.CleanupOld(exe);
         Task.Run(Targets.CleanTemp);
@@ -103,6 +104,7 @@ public partial class App : Application
             _updateTimer.Start();
             _ = CheckUpdate(automatic: true);
         }
+        Environment.CurrentDirectory = Environment.SystemDirectory; // nie Programme oder DLLs aus dem Ordner nehmen, aus dem gestartet wurde
         foreach (var f in files) Open(f);
         if (files.Length == 0 && !e.Args.Contains("--tray")) ShowSettings();
         // Das Update tauscht nur die EXE: ohne Bitte um Neuladen zeigen Startmenü und Taskleiste weiter das alte Symbol
@@ -168,7 +170,8 @@ public partial class App : Application
             (s.KeyElement, () => Shooter.Take(Mode.Element)),
         ]);
         var rival = Keys.Taken.Count > 0 && Keys.Taken.Any(k => k.Contains("PrintScreen")) ? Hotkeys.Rival() : null;
-        KeyWarning = Keys.Taken.Count == 0 ? null
+        KeyWarning = Keys.Twice.Count > 0 ? L.T($"Doppelt vergeben: {string.Join(", ", Keys.Twice.Select(Hotkeys.Show))}", $"Used twice: {string.Join(", ", Keys.Twice.Select(Hotkeys.Show))}")
+            : Keys.Taken.Count == 0 ? null
             : rival != null ? L.T($"{rival} hat die Druck-Taste belegt", $"{rival} is using the Print key")
             : L.T($"Schon belegt: {string.Join(", ", Keys.Taken.Select(Hotkeys.Show))}", $"Already in use: {string.Join(", ", Keys.Taken.Select(Hotkeys.Show))}");
         if (Me._tray is { } t) t.Tip = "Gimbo Shot" + (KeyWarning != null ? " · " + KeyWarning : "");
@@ -255,7 +258,7 @@ public partial class App : Application
         }
     }
 
-    public static void Reveal(string path) => Process.Start("explorer.exe", $"/select,\"{path}\"")?.Dispose();
+    public static void Reveal(string path) => Process.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), $"/select,\"{path}\"")?.Dispose();
 
     public static void Click()
     {
@@ -266,12 +269,11 @@ public partial class App : Application
     /// <summary>Bei GitHub nachsehen; ist „automatisch“ an, gleich einspielen, solange kein Editor offen ist.</summary>
     public async Task CheckUpdate(bool automatic = false)
     {
-        if (Updating) return;
+        if (Updating || automatic && !Settings.AutoUpdate) return;
         try
         {
             var r = await AppUpdate.CheckAsync(Http);
-            var current = Environment.ProcessPath is { } exe ? AppUpdate.ExeVersion(exe) : null;
-            Update = r != null && current != null && r.Version > current ? r : null;
+            Update = r != null && Environment.ProcessPath is { } exe && AppUpdate.IsNewer(r.Version, exe) ? r : null;
             UpdateError = null;
         }
         catch (Exception ex)
@@ -282,12 +284,14 @@ public partial class App : Application
         UpdateChecked = DateTime.Now;
         UpdateChanged?.Invoke();
         if (!automatic || Update == null || !Settings.AutoUpdate || Dev) return;
-        while (InUse) await Task.Delay(TimeSpan.FromMinutes(1));
-        await InstallUpdate(automatic: true);
+        while (InUse(true)) await Task.Delay(TimeSpan.FromMinutes(1));
+        if (Settings.AutoUpdate) await InstallUpdate(automatic: true); // inzwischen vielleicht abgeschaltet
     }
 
-    /// <summary>Offene Editoren oder eine wartende Aufnahme: jetzt nicht neu starten.</summary>
-    private bool InUse => Windows.OfType<Window>().Any(w => w is EditorWindow or TargetMenu or Capture.Overlay or SettingsWindow);
+    /// <summary>Offene Editoren, angeheftete Bilder oder eine laufende Aufnahme gingen beim Neustart verloren: warten.</summary>
+    private bool InUse(bool settings) => Shooter.Busy || Windows.OfType<Window>().Any(w => Holds(w, settings));
+
+    internal static bool Holds(Window w, bool settings) => w is EditorWindow or TargetMenu or PinWindow or Capture.Overlay || settings && w is SettingsWindow;
 
     /// <summary>Laden, prüfen, EXE tauschen und neu starten. Schlägt etwas fehl, bleibt die laufende Fassung unverändert.</summary>
     public async Task InstallUpdate(bool automatic = false)
@@ -298,9 +302,24 @@ public partial class App : Application
         try
         {
             var fresh = await AppUpdate.PrepareAsync(Http, r, exe);
-            while (automatic ? InUse : Windows.OfType<EditorWindow>().Any()) await Task.Delay(TimeSpan.FromSeconds(5));
+            while (InUse(settings: automatic)) await Task.Delay(TimeSpan.FromSeconds(5));
+            if (automatic && !Settings.AutoUpdate)
+            {
+                File.Delete(fresh);
+                Updating = false;
+                UpdateChanged?.Invoke();
+                return;
+            }
             AppUpdate.Swap(exe, fresh);
-            Process.Start(new ProcessStartInfo(exe, "--tray --nach-update") { UseShellExecute = false })?.Dispose();
+            try
+            {
+                Process.Start(new ProcessStartInfo(exe, "--tray --nach-update") { UseShellExecute = false })?.Dispose();
+            }
+            catch
+            {
+                AppUpdate.Undo(exe);
+                throw;
+            }
             Quit();
         }
         catch (Exception ex)
@@ -309,6 +328,7 @@ public partial class App : Application
             UpdateError = ex is InvalidOperationException ? ex.Message : L.T("Update fehlgeschlagen", "Update failed");
             Updating = false;
             UpdateChanged?.Invoke();
+            if (!automatic) Toast.Show(null, L.T("Update nicht installiert", "Update not installed"), UpdateError, null, error: true);
         }
     }
 

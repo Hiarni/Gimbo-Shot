@@ -10,14 +10,28 @@ public enum Mode { Region, Last, Window, PickWindow, Screen, Text, Element, Code
 public static class Shooter
 {
     private static bool _busy;
+    private static int _handing;
+
+    /// <summary>Eine Aufnahme läuft oder ist noch auf dem Weg zu ihrem Ziel.</summary>
+    public static bool Busy => _busy || _handing > 0;
 
     public static async void Take(Mode mode)
     {
         if (_busy) return; // Taste zweimal gedrückt, während die Auswahl offen ist
         _busy = true;
+        _handing++;
         try
         {
-            if (await Capture(mode) is not { } shot) return;
+            Shot? shot;
+            try
+            {
+                shot = await Capture(mode);
+            }
+            finally
+            {
+                _busy = false; // ein offenes Mailfenster oder ein Dialog sperrt die nächste Aufnahme nicht
+            }
+            if (shot == null) return;
             if (App.Settings.Sound) App.Click();
             if (mode == Mode.Text) await Targets.Run("text", shot);
             else if (mode == Mode.Code) await Targets.Run("code", shot);
@@ -30,7 +44,7 @@ public static class Shooter
         }
         finally
         {
-            _busy = false;
+            _handing--;
         }
     }
 
@@ -40,7 +54,7 @@ public static class Shooter
         int cx = area.X + area.Width / 2, cy = area.Y + area.Height / 2;
         var window = Grab.Windows().FirstOrDefault(w => cx >= w.Rect.X && cy >= w.Rect.Y && cx < w.Rect.X + w.Rect.Width && cy < w.Rect.Y + w.Rect.Height);
         var (image, end) = await Scroller.Run(area, window?.Handle ?? 0);
-        if (image.PixelHeight == area.Height && end != Ending.Stopped)
+        if (image.PixelHeight == area.Height && end is not (Ending.Stopped or Ending.Lost))
             Toast.Show(image, L.T("Hier ließ sich nichts scrollen", "Nothing to scroll here"), L.T("Aufgenommen ist nur, was zu sehen war", "Only the visible part was captured"), null);
         else if (end == Ending.Lost)
             Toast.Show(image, L.T("Nicht bis zum Ende gekommen", "Didn't reach the end"), L.T("Der Inhalt hat sich beim Scrollen zu stark verändert", "The content changed too much while scrolling"), null);

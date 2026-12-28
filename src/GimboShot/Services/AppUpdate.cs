@@ -139,7 +139,7 @@ public static partial class AppUpdate
     }
 
     /// <summary>Lädt das Update und legt die neue EXE als „…exe.new“ neben die laufende. Nichts wird ersetzt, wenn etwas nicht stimmt.</summary>
-    public static async Task<string> PrepareAsync(HttpClient http, AppRelease release, string exePath, IProgress<double>? progress = null, CancellationToken ct = default)
+    public static async Task<string> PrepareAsync(HttpClient http, AppRelease release, string exePath, IProgress<double>? progress = null, CancellationToken ct = default, TimeSpan? patience = null)
     {
         if (!release.Signed)
             throw new InvalidOperationException(L.T("Dieses Update hat keine gültige Gimbo-Signatur und wird darum nicht installiert. Lade es nur von der Release-Seite, wenn du ihm vertraust.",
@@ -158,8 +158,12 @@ public static partial class AppUpdate
                 var buf = new byte[81920];
                 long got = 0;
                 int n;
-                while ((n = await src.ReadAsync(buf, ct).ConfigureAwait(false)) > 0)
+                // Das Zeitlimit des Clients gilt nur bis zu den Kopfzeilen: eine stumm abgerissene Verbindung würde ewig warten
+                using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                while (true)
                 {
+                    idle.CancelAfter(patience ?? TimeSpan.FromSeconds(60));
+                    if ((n = await src.ReadAsync(buf, idle.Token).ConfigureAwait(false)) == 0) break;
                     await dst.WriteAsync(buf.AsMemory(0, n), ct).ConfigureAwait(false);
                     got += n;
                     if (total > 0) progress?.Report(0.9 * got / total);
@@ -191,9 +195,11 @@ public static partial class AppUpdate
             progress?.Report(1);
             return newExe;
         }
-        catch
+        catch (Exception e)
         {
             try { DeleteFile(newExe); } catch { }
+            if (e is OperationCanceledException && !ct.IsCancellationRequested)
+                throw new InvalidOperationException(L.T("Die Verbindung ist beim Herunterladen abgerissen. Es wurde nichts geändert.", "The connection dropped during the download. Nothing was changed."), e);
             throw;
         }
         finally
@@ -218,6 +224,29 @@ public static partial class AppUpdate
             throw;
         }
     }
+
+    /// <summary>Die neue EXE startet nicht: zurück zur laufenden.</summary>
+    public static void Undo(string exePath)
+    {
+        DeleteFile(exePath);
+        File.Move(exePath + ".old", exePath);
+    }
+
+    /// <summary>Neuer als die laufende EXE; eine Vorabfassung (1.0.0-beta) ist älter als die fertige 1.0.0.</summary>
+    public static bool IsNewer(Version offered, string exe)
+    {
+        try
+        {
+            return IsNewerThan(offered, FileVersionInfo.GetVersionInfo(exe).ProductVersion) ?? ExeVersion(exe) is { } v && offered > v;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+    }
+
+    internal static bool? IsNewerThan(Version offered, string? product) =>
+        ParseVersion(product) is not { } v ? null : offered > v || offered == v && product!.Split('+')[0].Contains('-');
 
     public static void CleanupOld(string exePath)
     {

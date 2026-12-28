@@ -97,6 +97,11 @@ public sealed class Settings
             {
                 Thread.Sleep(100); // gerade gesperrt (Sicherung, Virenscanner)
             }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                App.Log(e);
+                return new() { Unread = true }; // die Datei ist gesund, nur nicht zu lesen: Standardwerte für jetzt, aber nie darüberschreiben
+            }
             catch
             {
                 // Kaputte Datei: Standardwerte, die alte zum Nachsehen aufheben
@@ -127,9 +132,12 @@ public sealed class Settings
     /// <summary>Selbsttest und Bildermodus fassen die echten Einstellungen nie an.</summary>
     internal static bool ReadOnly { get; set; }
 
+    /// <summary>Die Datei war beim Start gesperrt; dann wird sie bis zum nächsten Start nicht angefasst.</summary>
+    [JsonIgnore] public bool Unread { get; private init; }
+
     public void Save()
     {
-        if (ReadOnly) return;
+        if (ReadOnly || Unread) return;
         try
         {
             Directory.CreateDirectory(Dir);

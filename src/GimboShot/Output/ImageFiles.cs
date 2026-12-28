@@ -121,11 +121,26 @@ public static partial class ImageFiles
         _ => "png",
     };
 
+    /// <summary>Hängt die gewählte Endung an, wenn der Name keine bekannte hat. Ein Punkt im Fenstertitel („Main.cs – Editor“) ist keine.</summary>
+    public static string WithExtension(string path, string wanted, params string[] others) =>
+        Formats.Append("jpeg").Append("tiff").Select(f => "." + f).Concat(others).Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase)) ? path : path + wanted;
+
     public static void Write(BitmapSource img, string path, int quality)
     {
         var data = Encode(img, FormatOf(path), quality);
         if (Path.GetDirectoryName(path) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
-        File.WriteAllBytes(path, data);
+        var tmp = path + ".tmp"; // erst ganz schreiben, dann tauschen: ist das Laufwerk voll, bleibt das alte Bild heil
+        try
+        {
+            File.WriteAllBytes(tmp, data);
+            File.Move(tmp, path, true);
+        }
+        catch
+        {
+            try { File.Delete(tmp); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
     }
 
     /// <summary>Bilddatei lesen, ohne sie gesperrt zu halten; immer 96 dpi, damit ein Pixel ein Pixel bleibt.</summary>

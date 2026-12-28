@@ -171,10 +171,23 @@ public sealed class Flyout : TrayPane
             App.Open(file);
         };
         b.ContextMenu = Ui.Menu(("\uE70F", L.T("Im Editor öffnen", "Open in editor"), null, () => App.Open(file)),
-            ("\uE8C8", L.T("Bild kopieren", "Copy image"), null, async () => await Targets.Copy(ImageFiles.Read(file))),
+            ("\uE8C8", L.T("Bild kopieren", "Copy image"), null, () => _ = CopyFile(file)),
             ("\uE71B", L.T("Pfad kopieren", "Copy path"), null, async () => await Targets.SetClipboard(new DataObject(DataFormats.UnicodeText, file))),
             ("\uE838", L.T("Im Ordner zeigen", "Show in folder"), null, () => App.Reveal(file)));
         return b;
+    }
+
+    private static async Task CopyFile(string file)
+    {
+        try
+        {
+            await Targets.Copy(ImageFiles.Read(file));
+        }
+        catch (Exception e)
+        {
+            App.Log(e);
+            Toast.Show(null, L.T("Bild lässt sich nicht kopieren", "Can't copy the image"), System.IO.Path.GetFileName(file) + ": " + e.Message, null, error: true);
+        }
     }
 
     private static BitmapImage? Thumb(string file)
@@ -207,6 +220,8 @@ public sealed class TargetMenu : TrayPane
     {
         _shot = shot;
         CloseOnDeactivate = false;
+        // Bleibt es offen, während die nächste Aufnahme läuft, soll es nicht mit aufs Bild
+        SourceInitialized += (_, _) => Native.SetWindowDisplayAffinity(new WindowInteropHelper(this).Handle, 0x11);
         var img = new Border
         {
             Height = Math.Clamp(258.0 * shot.Image.PixelHeight / shot.Image.PixelWidth, 40, 140), Margin = new(12, 12, 12, 8), CornerRadius = new(7),
@@ -346,9 +361,10 @@ public sealed class Toast : TrayPane
         }
     }
 
-    public static void Show(BitmapSource? image, string title, string text, string? path, bool error = false, Action? click = null, Uri? link = null)
+    public static void Show(BitmapSource? image, string title, string text, string? path, bool error = false, Action? click = null, Uri? link = null, bool routine = false)
     {
-        if (!App.Settings.Notify && !error) return;
+        // Abschalten lässt sich nur die Bestätigung nach dem Speichern oder Kopieren, nicht ein Ergebnis oder ein Problem
+        if (routine && !App.Settings.Notify) return;
         var t = new Toast(image, title, text, path, error, click, link);
         Stack.Add(t);
         t.Show();

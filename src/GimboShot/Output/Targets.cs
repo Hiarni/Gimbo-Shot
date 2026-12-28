@@ -54,8 +54,8 @@ public static class Targets
             new TargetMenu(shot).Open();
             return;
         }
-        // Speichern zuerst: E-Mail, Programme und Meldung nehmen dann dieselbe Datei; der Editor zuletzt, damit er vorn liegt
-        foreach (var id in ids.OrderBy(i => i == "file" ? 0 : i == "editor" ? 2 : 1)) await Run(id, shot);
+        // Speichern zuerst: E-Mail, Programme und Meldung nehmen dann dieselbe Datei; der Editor danach, damit er vorn liegt; E-Mail zuletzt, sie wartet, bis die Nachricht weg ist
+        foreach (var id in ids.OrderBy(i => i == "file" ? 0 : i == "editor" ? 2 : i == "mail" ? 3 : 1)) await Run(id, shot);
     }
 
     /// <returns>Ob die Aufnahme angekommen ist.</returns>
@@ -70,13 +70,13 @@ public static class Targets
                     return true;
                 case "file":
                     Save(shot);
-                    Toast.Show(shot.Image, L.T("Gespeichert", "Saved"), System.IO.Path.GetFileName(shot.Path!), shot.Path);
+                    Toast.Show(shot.Image, L.T("Gespeichert", "Saved"), System.IO.Path.GetFileName(shot.Path!), shot.Path, routine: true);
                     return true;
                 case "saveas":
                     return SaveAs(shot, owner);
                 case "clip":
                     await Copy(shot.Image);
-                    Toast.Show(shot.Image, L.T("In der Zwischenablage", "Copied"), $"{shot.Image.PixelWidth} × {shot.Image.PixelHeight}", shot.Path);
+                    Toast.Show(shot.Image, L.T("In der Zwischenablage", "Copied"), $"{shot.Image.PixelWidth} × {shot.Image.PixelHeight}", shot.Path, routine: true);
                     return true;
                 case "pin":
                     new PinWindow(shot).Show();
@@ -137,17 +137,20 @@ public static class Targets
             AddExtension = true,
         };
         if (dlg.ShowDialog(owner) != true) return false;
-        if (owner is EditorWindow e && dlg.FileName.EndsWith(Project.Extension, StringComparison.OrdinalIgnoreCase))
+        var i = dlg.FilterIndex - 1;
+        var path = ImageFiles.WithExtension(dlg.FileName, i >= ImageFiles.Formats.Length ? Project.Extension : "." + ImageFiles.Formats[Math.Max(0, i)], owner is EditorWindow ? [Project.Extension] : []);
+        if (path != dlg.FileName) path = ImageFiles.Free(path); // nach dem Überschreiben hat Windows nur beim Namen ohne Endung gefragt
+        if (owner is EditorWindow e && path.EndsWith(Project.Extension, StringComparison.OrdinalIgnoreCase))
         {
-            Project.Save(e.Doc, dlg.FileName);
-            shot.Path = dlg.FileName;
+            Project.Save(e.Doc, path);
+            shot.Path = path;
         }
         else
         {
-            ImageFiles.Write(shot.Image, dlg.FileName, s.Quality);
-            Saved(shot, dlg.FileName);
+            ImageFiles.Write(shot.Image, path, s.Quality);
+            Saved(shot, path);
         }
-        Toast.Show(shot.Image, L.T("Gespeichert", "Saved"), System.IO.Path.GetFileName(dlg.FileName), dlg.FileName);
+        Toast.Show(shot.Image, L.T("Gespeichert", "Saved"), System.IO.Path.GetFileName(path), path, routine: true);
         return true;
     }
 
@@ -253,7 +256,7 @@ public static class Targets
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct MapiMessage { public int Reserved; public string? Subject, Text, Type, Date, Conversation; public int Flags; public IntPtr From; public int RecipCount; public IntPtr Recips; public int FileCount; public IntPtr Files; }
 
-    [DllImport("mapi32.dll", CharSet = CharSet.Unicode)]
+    [DllImport("mapi32.dll", CharSet = CharSet.Unicode), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern int MAPISendMailW(IntPtr session, IntPtr hwnd, ref MapiMessage message, int flags, int reserved);
 
     /// <summary>Neue Nachricht mit Anhang im Standard-Mailprogramm; abgeschickt wird sie nur dort, von Hand.</summary>

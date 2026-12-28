@@ -302,20 +302,21 @@ public sealed class SettingsWindow : Window
     {
         if (App.KeyWarning is { } w)
         {
-            var rival = Hotkeys.Rival();
+            var twice = App.Keys?.Twice.Count > 0;
+            var rival = twice ? null : Hotkeys.Rival();
             var links = new WrapPanel { Margin = new(0, 8, 0, 0) };
             links.Children.Add(Ui.Button("\uE72C", L.T("Erneut versuchen", "Try again"), () =>
             {
                 App.BindKeys();
                 Open("keys");
             }));
-            if (Hotkeys.SnippingTool)
+            if (!twice && Hotkeys.SnippingTool)
             {
                 var b = Ui.Button(null, L.T("Windows-Tastatureinstellungen", "Windows keyboard settings"), () => Start("ms-settings:easeofaccess-keyboard"));
                 b.Margin = new(8, 0, 0, 0);
                 links.Children.Add(b);
             }
-            var what = Ui.Down(Ui.Text(w, "Title"), Ui.Text(rival != null && rival != L.T("Snipping Tool von Windows", "Windows Snipping Tool")
+            var what = Ui.Down(Ui.Text(w, "Title"), Ui.Text(twice ? L.T("Zwei Aktionen haben dieselbe Taste. Wähle unten für eine davon eine andere.", "Two actions share the same key. Choose another one for either of them below.") : rival != null && rival != L.T("Snipping Tool von Windows", "Windows Snipping Tool")
                 ? L.T($"Beende {rival}, dann übernimmt Gimbo Shot die Tasten, oder wähle unten andere.", $"Quit {rival} and Gimbo Shot takes over the keys, or choose others below.")
                 : L.T("Ein anderes Programm oder Windows nutzt sie. Dort abschalten oder unten andere wählen.", "Another program or Windows is using them. Turn them off there or choose others below.")), links);
             var g = Ui.Glyph("\uE7BA", 20, "Link1");
@@ -418,8 +419,8 @@ public sealed class SettingsWindow : Window
     {
         var badge = new TextBlock { FontSize = 12, FontWeight = FontWeights.SemiBold };
         var (state, text) = App.Updating ? (true, L.T("wird installiert …", "installing …"))
-            : App.Update is { } u ? (true, L.T($"{u.VersionText} ist da", $"{u.VersionText} is available"))
             : App.UpdateError != null ? (false, App.UpdateError)
+            : App.Update is { } u ? (true, L.T($"{u.VersionText} ist da", $"{u.VersionText} is available"))
             : App.UpdateChecked is { } t ? (false, L.T($"aktuell, geprüft {t:HH:mm}", $"up to date, checked {t:HH:mm}")) : (false, L.T("noch nicht geprüft", "not checked yet"));
         badge.Text = text;
         badge.SetResourceReference(TextBlock.ForegroundProperty, state ? "Link1" : "Text2");
@@ -433,7 +434,7 @@ public sealed class SettingsWindow : Window
         act.IsEnabled = !App.Updating;
         yield return Ui.Group(L.T("Programm-Update", "Program update"),
             Ui.Row("\uE895", "Version " + Version, null, Ui.Across(badge, act)),
-            Ui.Row("\uE777", L.T("Automatisch aktualisieren", "Update automatically"), L.T("Prüft alle 6 Stunden bei GitHub und wartet, bis kein Editor offen ist", "Checks GitHub every 6 hours and waits until no editor is open"), Sw(S.AutoUpdate, v => S.AutoUpdate = v)));
+            Ui.Row("\uE777", L.T("Automatisch aktualisieren", "Update automatically"), L.T("Prüft alle 6 Stunden bei GitHub und wartet, bis kein Bild offen ist", "Checks GitHub every 6 hours and waits until no image is open"), Sw(S.AutoUpdate, v => S.AutoUpdate = v)));
 
         var notes = ChangelogNotes.Load();
         if (notes.Count > 0)
