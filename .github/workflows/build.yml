@@ -61,6 +61,15 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      # Ist der Bildschirm aus, zeichnet Windows keine Fenster und die Aufnahme-Tests sehen nur eine leere Fläche
+      - name: Bildschirm an lassen
+        shell: pwsh
+        run: |
+          powercfg /change monitor-timeout-ac 0
+          powercfg /change monitor-timeout-dc 0
+          Add-Type -Name Mouse -Namespace Wake -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);'
+          foreach ($i in 1..4) { [Wake.Mouse]::mouse_event(1, 5, 5, 0, [UIntPtr]::Zero); [Wake.Mouse]::mouse_event(1, -5, -5, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 300 }
+
       - name: Tests
         timeout-minutes: 15
         run: dotnet test tests/GimboShot.Tests -c Release -nologo
