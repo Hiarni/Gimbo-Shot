@@ -117,10 +117,12 @@ public class ElementTests
                 chain = null;
                 view.MoveTo((int)p.X - all.X, (int)p.Y - all.Y, false, false);
                 find.Ask(info.Handle, (int)p.X, (int)p.Y);
-                LiveTests.Pump(() => chain is { X: var x } && x == (int)p.X);
                 var from = button.PointToScreen(new(0, 0));
                 var to = button.PointToScreen(new(button.ActualWidth, button.ActualHeight));
-                Assert.Equal(new Int32Rect((int)from.X - all.X, (int)from.Y - all.Y, (int)(to.X - from.X), (int)(to.Y - from.Y)), view.Element!.Rect);
+                var want = new Int32Rect((int)from.X - all.X, (int)from.Y - all.Y, (int)(to.X - from.X), (int)(to.Y - from.Y));
+                // Die erste Antwort kann noch leer sein, solange Windows die Elemente anlegt; dann wird von selbst nachgefragt
+                LiveTests.Pump(() => chain is { X: var x } && x == (int)p.X && view.Element?.Rect == want, 15000);
+                Assert.Equal(want, view.Element!.Rect);
                 Assert.True(view.Element.Radii.All(r => r > 6));
                 view.Mark();
             }
