@@ -47,12 +47,12 @@ public class LiveTests
             App.Settings = new Settings { Targets = ["file"], Folder = dir.FullName, Pattern = "test", Notify = false, Cursor = false, LastRegion = [r.X + 10, r.Y + 10, r.Width - 20, r.Height - 20] };
             Shooter.Take(Mode.Last);
             var file = Path.Combine(dir.FullName, "test.png");
-            Pump(() => App.Settings.History.Count > 0);
+            Pump(() => App.Library.Entries.Count > 0);
             var b = ImageFiles.Read(file);
             Assert.Equal((r.Width - 20, r.Height - 20), (b.PixelWidth, b.PixelHeight));
             Assert.Equal(Colors.Lime, Wpf.At(b, 0, 0));
             Assert.Equal(Colors.Lime, Wpf.At(b, b.PixelWidth - 1, b.PixelHeight - 1));
-            Assert.Equal(file, App.Settings.History[0]);
+            Assert.Equal(file, App.Library.Entries[0].Path);
         }
         finally
         {

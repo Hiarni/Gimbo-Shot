@@ -123,6 +123,29 @@ public static class Ui
         return Across(s, label);
     }
 
+    /// <summary>Zahlenfeld mit Einheit dahinter; Unsinn und leere Eingaben springen beim Verlassen zurück.</summary>
+    public static StackPanel Number(int min, int max, int value, string unit, Action<int> set)
+    {
+        var t = new TextBox { Text = value.ToString(), Width = 72, MaxLength = 5, HorizontalContentAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+        void Take()
+        {
+            var v = int.TryParse(t.Text, out var n) ? Math.Clamp(n, min, max) : value;
+            t.Text = v.ToString();
+            if (v == value) return;
+            value = v;
+            set(v);
+        }
+        t.LostKeyboardFocus += (_, _) => Take();
+        t.Unloaded += (_, _) => Take(); // Seite gewechselt oder Fenster zu, ohne das Feld zu verlassen
+        t.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter) Take();
+        };
+        var p = Across(t, new TextBlock { Text = unit, Margin = new(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, FontSize = 12.5 }.Res(TextBlock.ForegroundProperty, "Text2"));
+        AutomationProperties.SetName(t, unit);
+        return p;
+    }
+
     /// <summary>Zeile einer Einstellungsgruppe: Symbol, Titel, Erklärung, rechts das Bedienelement. Ohne Symbol eingerückt (gehört zur Zeile darüber).</summary>
     public static FrameworkElement Row(string? glyph, string title, string? sub, FrameworkElement? control = null, FrameworkElement? below = null)
     {
@@ -232,14 +255,14 @@ public static class Ui
             b.Margin = new(8, 0, 0, 0);
             row.Children.Add(b);
         }
-        body.MaxWidth = 420;
+        if (double.IsNaN(body.Width)) body.MaxWidth = 420;
         var head = Text(title, "Title");
         head.FontSize = 17;
         head.Margin = new(0, 0, 0, 8);
         w.Content = new Border { Padding = new(24, 14, 24, 22), MinWidth = 340, Child = Down(head, body, row) };
         w.PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape) w.Close();
+            if (e.Key == Key.Escape && Keyboard.FocusedElement is not KeyField { Listening: true }) w.Close();
         };
         w.ShowDialog();
         return result;
@@ -267,5 +290,8 @@ public static class Icons
     public const string Screen = "M2,4 H18 V14 H2 Z M10,14 V17 M7,17 H13";
     public const string Element = "M3,6 A2,2 0 0 1 5,4 H15 A2,2 0 0 1 17,6 V9 M9,13 H5 A2,2 0 0 1 3,11 V6 M11,10 L11,17.5 L13,15.6 L14.4,18.3 L15.7,17.6 L14.4,15 L17,14.8 Z";
     public const string Scroll = "M4,3 H16 V12 M4,3 V17 H9 M7,6.5 H13 M7,9.5 H13 M13.5,12 V18 M10.8,15.4 L13.5,18 L16.2,15.4";
+    public const string Words = "M3,4 H12 M3,8 H9 M3,16 H8 M12,8 H17 M14.5,8 V17 M12,17 H17";
+    public const string Compare = "M3,4 H9 V16 H3 Z M11,4 H17 V16 H11 Z M13,8 H15 M13,11 H15";
+    public const string Steps = "M3,4 H5 V8 M3,8 H7 M9,6 H17 M3,12 H6.5 V14 H3.5 V16 H7 M9,14 H17";
     public const string Again = "M3,7 V3 H7 M13,3 H17 V7 M17,13 V17 H13 M7,17 H3 V13 M10,7 V10.5 L12.5,12";
 }

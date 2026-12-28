@@ -1,0 +1,431 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using GimboShot.Capture;
+using GimboShot.Editor;
+using GimboShot.Output;
+using Microsoft.Win32;
+
+namespace GimboShot;
+
+/// <summary>Ein Schritt einer Anleitung. Das Bild liegt gepackt im Speicher, sonst wären viele Schritte zu groß.</summary>
+public sealed class GuideStep(byte[] png, Point? at, string text)
+{
+    public byte[] Png { get; private set; } = png;
+    public Point? At { get; private set; } = at;
+    public string Text { get; set; } = text;
+
+    /// <summary>Bild mit Ring um die Klickstelle.</summary>
+    public BitmapSource Image(bool mark)
+    {
+        var b = ImageFiles.Read(new MemoryStream(Png));
+        if (!mark || At is not { } p) return b;
+        return Differ.Draw(b.PixelWidth, b.PixelHeight, dc =>
+        {
+            dc.DrawImage(b, new(0, 0, b.PixelWidth, b.PixelHeight));
+            var red = Color.FromRgb(0xE5, 0x38, 0x3B);
+            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(0x33, red.R, red.G, red.B)), new Pen(Brushes.White, 7), p, 22, 22);
+            dc.DrawEllipse(null, new Pen(new SolidColorBrush(red), 4), p, 22, 22);
+        });
+    }
+
+    public void Pack(BitmapSource image) => Png = ImageFiles.Encode(image, "png", 100);
+
+    /// <summary>Im Editor bearbeitet: der Ring ist dann schon fest im Bild.</summary>
+    public void Replace(BitmapSource image)
+    {
+        Pack(image);
+        At = null;
+    }
+
+    public static string Describe(Click c)
+    {
+        var name = c.Name.ReplaceLineEndings(" ").Trim();
+        if (name.Length > 60) name = name[..(char.IsHighSurrogate(name[58]) ? 58 : 59)] + "…";
+        if (name.Length == 0) return c.Right ? L.T("Hier mit rechts klicken", "Right-click here") : c.Kind == "field" ? L.T("In das Feld klicken", "Click in the field") : L.T("Hier klicken", "Click here");
+        if (c.Right) return L.T($"Rechtsklick auf „{name}“", $"Right-click “{name}”");
+        return c.Kind switch
+        {
+            "menu" => L.T($"Im Menü „{name}“ wählen", $"Choose “{name}” in the menu"),
+            "field" => L.T($"In das Feld „{name}“ klicken", $"Click in the “{name}” field"),
+            "tab" => L.T($"Zum Reiter „{name}“ wechseln", $"Switch to the “{name}” tab"),
+            "item" => L.T($"„{name}“ auswählen", $"Select “{name}”"),
+            _ => L.T($"Auf „{name}“ klicken", $"Click “{name}”"),
+        };
+    }
+}
+
+/// <summary>Kleine Leiste, solange eine Anleitung aufgezeichnet wird. Auf den Bildern ist sie nicht zu sehen.</summary>
+public sealed class GuideBar : TrayPane
+{
+    private const int Most = 200;
+
+    private readonly List<GuideStep> _steps = [];
+    private readonly TextBlock _count = Ui.Text("", "Title"), _state = Ui.Text("");
+    private readonly Button _pause, _done;
+    private ClickWatch? _watch;
+    private Task _writing = Task.CompletedTask;
+    private bool _over;
+
+    public GuideBar() : base(392)
+    {
+        CloseOnDeactivate = false;
+        ShowActivated = false;
+        var dot = new System.Windows.Shapes.Ellipse { Width = 12, Height = 12, Fill = new SolidColorBrush(Color.FromRgb(0xE5, 0x38, 0x3B)), Margin = new(2, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
+        _pause = Ui.Button("\uE769", null, Pause, "Ghost");
+        _done = Ui.Button("\uE73E", L.T("Fertig", "Done"), Finish, "Primary");
+        _done.Margin = new(6, 0, 4, 0);
+        var x = Ui.Button("\uE711", null, () => Discard(), "Ghost");
+        Ui.Tip(x, L.T("Verwerfen", "Discard"));
+        var d = new DockPanel { Margin = new(14, 10, 8, 10) };
+        d.Children.Add(dot);
+        d.Children.Add(Ui.Across(_pause, _done, x).At(Dock.Right));
+        var t = Ui.Down(_count, _state);
+        t.VerticalAlignment = VerticalAlignment.Center;
+        d.Children.Add(t);
+        Body = Ui.Down(Ui.BrandLine(), d);
+        SourceInitialized += (_, _) =>
+        {
+            var h = new WindowInteropHelper(this).Handle;
+            Native.SetWindowLong(h, -20, Native.GetWindowLong(h, -20) | 0x08000000 | 0x80 /* NOACTIVATE, TOOLWINDOW */);
+            Native.SetWindowDisplayAffinity(h, 0x11);
+        };
+        Loaded += (_, _) =>
+        {
+            var m = Native.Mouse;
+            Place(m.X, m.Y, above: true, corner: true);
+        };
+        Closed += (_, _) => _watch?.Dispose();
+        ShowState();
+    }
+
+    public static bool Running => Application.Current.Windows.OfType<GuideBar>().Any();
+
+    /// <summary>Taste oder Menü: beginnen, beim zweiten Mal fertig.</summary>
+    public static void Toggle()
+    {
+        if (Application.Current.Windows.OfType<GuideBar>().FirstOrDefault() is { } open)
+        {
+            open.Finish();
+            return;
+        }
+        if (Shooter.Busy && Shooter.Before == null) return;
+        CloseAll();
+        var bar = new GuideBar();
+        try
+        {
+            bar.Start();
+        }
+        catch (System.ComponentModel.Win32Exception e)
+        {
+            App.Log(e);
+            Toast.Show(null, L.T("Anleitung lässt sich nicht aufzeichnen", "Can't record a guide"), e.Message, null, error: true);
+            bar.Close();
+            return;
+        }
+        bar.Show();
+    }
+
+    private void Start() => _watch = new ClickWatch(App.Settings.GuideScreen, Add, () => Dispatcher.BeginInvoke(Twice));
+
+    private void Add(Click c) => Dispatcher.BeginInvoke(() =>
+    {
+        if (_over || _steps.Count >= Most) return;
+        var step = new GuideStep([], c.At, GuideStep.Describe(c));
+        _steps.Add(step);
+        // Packen kostet Zeit: der Reihe nach nebenher
+        _writing = _writing.ContinueWith(_ => step.Pack(c.Image), TaskScheduler.Default);
+        ShowState();
+    });
+
+    private void Twice()
+    {
+        if (_steps.LastOrDefault() is not { } s) return;
+        s.Text += L.T(" (Doppelklick)", " (double-click)");
+    }
+
+    private void ShowState()
+    {
+        var n = _steps.Count;
+        var paused = _watch?.Paused == true;
+        _count.Text = n == 0 ? L.T("Anleitung läuft", "Recording guide") : n == 1 ? L.T("1 Schritt", "1 step") : L.T($"{n} Schritte", $"{n} steps");
+        _state.Text = n >= Most ? L.T("Mehr geht nicht in eine Anleitung", "A guide can't hold more") : paused ? L.T("Pause", "Paused") : L.T("Jeder Klick wird ein Bild", "Every click becomes an image");
+        _done.IsEnabled = n > 0;
+        ((TextBlock)_pause.Content).Text = paused ? "\uE768" : "\uE769";
+        Ui.Tip(_pause, paused ? L.T("Weiter", "Resume") : L.T("Pause", "Pause"));
+    }
+
+    private void Pause()
+    {
+        if (_watch == null) return;
+        _watch.Paused = !_watch.Paused;
+        ShowState();
+    }
+
+    private async void Finish()
+    {
+        if (_over) return;
+        if (_steps.Count == 0)
+        {
+            _over = true;
+            CloseOnce();
+            return;
+        }
+        _over = true;
+        _watch?.Dispose();
+        _done.IsEnabled = false;
+        try
+        {
+            await _writing;
+            new GuideWindow([.. _steps]).Show();
+        }
+        catch (Exception e)
+        {
+            App.Log(e);
+            Toast.Show(null, L.T("Anleitung nicht fertig geworden", "The guide couldn't be finished"), e.Message, null, error: true);
+        }
+        CloseOnce();
+    }
+
+    /// <returns>false, wenn der Nutzer es sich anders überlegt hat.</returns>
+    public bool Discard()
+    {
+        if (_steps.Count > 0)
+        {
+            var was = _watch?.Paused == true;
+            if (_watch != null) _watch.Paused = true;
+            if (Ui.Ask(this, L.T("Aufzeichnung verwerfen?", "Discard the recording?"), _steps.Count == 1 ? L.T("Ein Schritt geht verloren.", "One step will be lost.") : L.T($"{_steps.Count} Schritte gehen verloren.", $"{_steps.Count} steps will be lost."),
+                    L.T("Verwerfen", "Discard"), L.T("Weitermachen", "Keep going")) != 0)
+            {
+                if (_watch != null) _watch.Paused = was;
+                return false;
+            }
+        }
+        _over = true;
+        CloseOnce();
+        return true;
+    }
+
+    /// <summary>Für Bilder und Tests.</summary>
+    internal void AddForTest(Click c) => Add(c);
+}
+
+/// <summary>Fertige Anleitung: Texte ändern, Schritte ordnen, als PDF speichern.</summary>
+public sealed class GuideWindow : Window
+{
+    private readonly List<GuideStep> _steps;
+    private readonly StackPanel _list = new() { MaxWidth = 1000 };
+    private readonly TextBox _title = new() { FontSize = 18, FontWeight = FontWeights.SemiBold, Padding = new(10, 7, 10, 7) };
+    private readonly Button _save;
+    private bool _dirty = true, _busy;
+
+    public GuideWindow(List<GuideStep> steps)
+    {
+        _steps = steps;
+        Title = L.T("Gimbo Shot · Anleitung", "Gimbo Shot · Guide");
+        Icon = new BitmapImage(new Uri("pack://application:,,,/GimboShot;component/Assets/icon-32.png"));
+        Width = Math.Min(900, SystemParameters.WorkArea.Width - 40);
+        Height = Math.Min(780, SystemParameters.WorkArea.Height - 40);
+        MinWidth = 640;
+        MinHeight = 420;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Design.Dress(this);
+        _title.Text = L.T("Anleitung", "Guide");
+        System.Windows.Automation.AutomationProperties.SetName(_title, L.T("Überschrift", "Heading"));
+        _title.TextChanged += (_, _) => _dirty = true;
+        _save = Ui.Button("\uE74E", L.T("Als PDF speichern …", "Save as PDF …"), () => SavePdf(), "Primary");
+        var pics = Ui.Button("\uEB9F", L.T("Nur die Bilder …", "Images only …"), SaveImages);
+        pics.Margin = new(0, 0, 8, 0);
+        var top = new DockPanel { Margin = new(20, 12, 20, 12) };
+        var right = Ui.Across(pics, _save);
+        right.Margin = new(14, 0, 0, 0);
+        top.Children.Add(right.At(Dock.Right));
+        top.Children.Add(_title);
+        var root = new DockPanel();
+        root.Children.Add(top.At(Dock.Top));
+        _list.Margin = new(20, 14, 20, 20);
+        root.Children.Add(new Border { BorderThickness = new(0, 1, 0, 0), Child = new ScrollViewer { Content = _list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false } }
+            .Res(Border.BorderBrushProperty, "Line1").Res(Border.BackgroundProperty, "Side1"));
+        Content = root;
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.S || Keyboard.Modifiers != ModifierKeys.Control) return;
+            e.Handled = true;
+            SavePdf();
+        };
+        Closing += (_, e) =>
+        {
+            if (!IsLoaded || !_dirty || _steps.Count == 0) return;
+            Activate();
+            var a = Ui.Ask(this, L.T("Anleitung speichern?", "Save the guide?"), L.T("Sonst gehen die Schritte verloren.", "Otherwise the steps are lost."), L.T("Als PDF speichern", "Save as PDF"), L.T("Nicht speichern", "Don't save"), L.T("Abbrechen", "Cancel"));
+            e.Cancel = a is -1 or 2 || a == 0 && !SavePdf();
+        };
+        Loaded += (_, _) =>
+        {
+            Activate();
+            _title.Focus();
+            _title.SelectAll();
+        };
+        foreach (var s in _steps) _list.Children.Add(Row(s));
+        Number();
+    }
+
+    private Border Row(GuideStep s)
+    {
+        var num = new TextBlock { FontWeight = FontWeights.SemiBold, FontSize = 13, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var badge = new Border { Width = 28, Height = 28, CornerRadius = new(14), Child = num, VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 2, 12, 0) }.Res(Border.BackgroundProperty, "Accent1");
+        var pic = new Image { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, MaxHeight = 210, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Cursor = Cursors.Hand };
+        RenderOptions.SetBitmapScalingMode(pic, BitmapScalingMode.HighQuality);
+        void Show() => pic.Source = Small(s.Image(App.Settings.GuideMark));
+        Show();
+        var text = new TextBox { Text = s.Text, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 34, VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 0, 0, 10) };
+        System.Windows.Automation.AutomationProperties.SetName(text, L.T("Text zum Schritt", "Text for this step"));
+        text.TextChanged += (_, _) =>
+        {
+            s.Text = text.Text;
+            _dirty = true;
+        };
+        var row = new Border { Style = Ui.Style("Card"), Padding = new(14), Margin = new(0, 0, 0, 10), Tag = num };
+        void Edit() => new EditorWindow(new Shot(s.Image(App.Settings.GuideMark), L.T("Schritt", "Step") + " " + (_steps.IndexOf(s) + 1)), back: b =>
+        {
+            s.Replace(b);
+            Show();
+            _dirty = true;
+        }) { Owner = this }.Show();
+        pic.MouseLeftButtonUp += (_, _) => Edit();
+        Ui.Tip(pic, L.T("Bearbeiten, z. B. schwärzen oder zuschneiden", "Edit, for example redact or crop"));
+        Button Small1(string g, string n, Action run)
+        {
+            var b = Ui.Button(g, null, run, "Ghost");
+            Ui.Tip(b, n);
+            return b;
+        }
+        var side = Ui.Down(
+            Small1("\uE70F", L.T("Bild bearbeiten", "Edit image"), Edit),
+            Small1("\uE74A", L.T("Nach oben", "Move up"), () => Move(row, s, -1)),
+            Small1("\uE74B", L.T("Nach unten", "Move down"), () => Move(row, s, 1)),
+            Small1("\uE74D", L.T("Schritt entfernen", "Remove step"), () =>
+            {
+                _steps.Remove(s);
+                _list.Children.Remove(row);
+                _dirty = true;
+                Number();
+            }));
+        side.Margin = new(10, 0, 0, 0);
+        var d = new DockPanel();
+        d.Children.Add(badge);
+        d.Children.Add(side.At(Dock.Right));
+        d.Children.Add(Ui.Down(text, pic));
+        row.Child = d;
+        return row;
+    }
+
+    private static BitmapSource Small(BitmapSource b)
+    {
+        var k = Math.Min(1, 1000.0 / b.PixelWidth);
+        if (k == 1) return b;
+        var s = new WriteableBitmap(new TransformedBitmap(b, new ScaleTransform(k, k))); // die große Fassung nicht im Speicher halten
+        s.Freeze();
+        return s;
+    }
+
+    private void Move(Border row, GuideStep s, int by)
+    {
+        int i = _steps.IndexOf(s), j = i + by;
+        if (j < 0 || j >= _steps.Count) return;
+        _steps.RemoveAt(i);
+        _steps.Insert(j, s);
+        _list.Children.RemoveAt(i);
+        _list.Children.Insert(j, row);
+        _dirty = true;
+        Number();
+        row.BringIntoView();
+    }
+
+    private void Number()
+    {
+        for (var i = 0; i < _list.Children.Count; i++) ((TextBlock)((Border)_list.Children[i]).Tag).Text = (i + 1).ToString();
+        _save.IsEnabled = _steps.Count > 0;
+    }
+
+    private string FileName => ImageFiles.Name("${title}", _title.Text.Trim(), DateTime.Now, 0);
+
+    private bool SavePdf()
+    {
+        if (_busy || _steps.Count == 0) return false;
+        var dlg = new SaveFileDialog { Filter = "PDF|*.pdf", FileName = FileName + ".pdf", AddExtension = true, DefaultExt = ".pdf", InitialDirectory = Directory.Exists(App.Settings.Folder) ? App.Settings.Folder : "" };
+        if (dlg.ShowDialog(this) != true) return false;
+        return Try(() =>
+        {
+            Write(dlg.FileName);
+            _dirty = false;
+            Toast.Show(null, L.T("Anleitung gespeichert", "Guide saved"), Path.GetFileName(dlg.FileName), dlg.FileName);
+        });
+    }
+
+    /// <summary>Für Bilder und Tests.</summary>
+    internal string Heading { init => _title.Text = value; }
+    internal void Saved() => _dirty = false;
+
+    internal void Write(string path)
+    {
+        var mark = App.Settings.GuideMark;
+        var data = Pdf.Guide(_title.Text, new Lazily(_steps, mark));
+        var tmp = path + ".tmp";
+        File.WriteAllBytes(tmp, data);
+        File.Move(tmp, path, true);
+    }
+
+    /// <summary>Immer nur ein Bild zugleich entpackt.</summary>
+    private sealed class Lazily(List<GuideStep> steps, bool mark) : IReadOnlyList<(string, BitmapSource)>
+    {
+        public (string, BitmapSource) this[int i] => (steps[i].Text, steps[i].Image(mark));
+        public int Count => steps.Count;
+        public IEnumerator<(string, BitmapSource)> GetEnumerator() => Enumerable.Range(0, Count).Select(i => this[i]).GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private void SaveImages()
+    {
+        if (_busy || _steps.Count == 0) return;
+        var dlg = new OpenFolderDialog { InitialDirectory = Directory.Exists(App.Settings.Folder) ? App.Settings.Folder : "" };
+        if (dlg.ShowDialog(this) != true) return;
+        Try(() =>
+        {
+            var first = "";
+            for (var i = 0; i < _steps.Count; i++)
+            {
+                var f = ImageFiles.Free(Path.Combine(dlg.FolderName, $"{FileName} {i + 1:D2}.png"));
+                ImageFiles.Write(_steps[i].Image(App.Settings.GuideMark), f, 100);
+                if (i == 0) first = f;
+            }
+            Toast.Show(null, L.T($"{_steps.Count} Bilder gespeichert", $"{_steps.Count} images saved"), dlg.FolderName, first);
+        });
+    }
+
+    private bool Try(Action a)
+    {
+        _busy = true;
+        Mouse.OverrideCursor = Cursors.Wait;
+        try
+        {
+            a();
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or OutOfMemoryException)
+        {
+            App.Log(e);
+            Mouse.OverrideCursor = null;
+            Ui.Ask(this, L.T("Nicht gespeichert", "Not saved"), e.Message, "OK");
+            return false;
+        }
+        finally
+        {
+            Mouse.OverrideCursor = null;
+            _busy = false;
+        }
+    }
+}

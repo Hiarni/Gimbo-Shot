@@ -46,6 +46,8 @@ public static class Design
         ["SliderTrackValueFill"] = "Accent1",
         ["SliderThumbBackground"] = "Accent1",
         ["TextControlFocusedBorderBrush"] = "Accent1",
+        ["TextControlBorderBrushFocused"] = "Accent1",
+        ["TextControlSelectionHighlightColor"] = "Accent1",
         ["CheckBoxCheckBackgroundFillChecked"] = "Accent1",
         ["CheckBoxCheckBackgroundFillCheckedPointerOver"] = "Accent1",
         ["CheckBoxCheckBackgroundFillCheckedPressed"] = "Accent1",

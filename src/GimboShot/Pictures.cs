@@ -26,18 +26,22 @@ internal static class Pictures
                 if (lang == "en" && theme != "dark") continue;
                 var demo = Path.Combine(folder, "beispiel-" + lang);
                 var desk = Desk();
+                if (Directory.Exists(demo)) Directory.Delete(demo, true);
+                App.Library = new Services.Library(Path.Combine(demo, "liste"));
                 App.Settings = new Settings { Language = lang, Theme = theme, AskOnClose = false, Folder = @"C:\Users\Alex\Pictures\Gimbo Shot" };
                 foreach (var (name, r) in new[] { (L.T("Reiseplan", "Travel plan"), new Int32Rect(180, 110, 860, 560)), (L.T("Karte", "Map"), new Int32Rect(1080, 220, 360, 300)), (L.T("Kosten", "Costs"), new Int32Rect(210, 400, 380, 230)) })
                 {
-                    var f = Path.Combine(demo, $"2026-12-28 10_{42 - App.Settings.History.Count * 7}_08 {name}.png");
+                    var time = new DateTime(2026, 12, 28, 10, 42 - App.Library.Entries.Count * 7, 8);
+                    var f = Path.Combine(demo, $"{time:yyyy-MM-dd HH_mm_ss} {name}.png");
                     ImageFiles.Write(Grab.Crop(desk, r), f, 90);
-                    App.Settings.History.Add(f);
+                    App.Library.Add(f, name, time, r.Width, r.Height);
                 }
                 Design.Apply(theme);
                 string To(string n) => Path.Combine(folder, $"{n}-{theme}-{lang}.png");
                 foreach (var page in new[] { "capture", "after", "save", "keys", "editor", "look", "info" })
                     Shoot(new SettingsWindow(page) { Width = 940, Height = 660 }, To("einstellungen-" + page));
                 Shoot(new Flyout(), To("karte"));
+                News(desk, demo, To);
                 Shoot(new TrayMenu(), To("menue"));
                 Shoot(new TargetMenu(new Shot(Grab.Crop(desk, new(180, 110, 860, 560)), "Test")), To("auswahl"));
                 Shoot(Editor(desk), To("editor"));
@@ -160,6 +164,101 @@ internal static class Pictures
         Render(back, back.DesiredSize, to("hintergrund-dialog"), Scale);
         doc.Shapes.AddRange(found.Select(f => Secrets.Cover(f.Box, true, doc)));
         ImageFiles.Write(doc.Flatten(), to("schwaerzen-fertig"), 90);
+    }
+
+    /// <summary>Verlauf, Papierkorb, Anleitung, Vergleich, Text im Bild und Vorlagen.</summary>
+    private static void News(BitmapSource desk, string demo, Func<string, string> to)
+    {
+        var s = App.Settings;
+        var lib = App.Library;
+        (string, Int32Rect)[] more = [(L.T("Fähre", "Ferry"), new(1080, 560, 330, 220)), (L.T("Schreibtisch", "Desktop"), new(0, 0, 1600, 1000)), (L.T("Mitnehmen", "Bring along"), new(720, 470, 300, 140)), (L.T("Buchung", "Booking"), new(720, 240, 300, 90)), (L.T("Überschrift", "Heading"), new(210, 150, 480, 130))];
+        for (var i = 0; i < more.Length; i++)
+        {
+            var f = Path.Combine(demo, "mehr", more[i].Item1 + ".png");
+            ImageFiles.Write(Grab.Crop(desk, more[i].Item2), f, 90);
+            lib.Add(f, more[i].Item1, new DateTime(2026, 12, 27 - i * 3, 18, 5 + i * 9, 0), more[i].Item2.Width, more[i].Item2.Height).Title = more[i].Item1;
+        }
+        // Diese beiden liegen im Papierkorb
+        lib.Delete(lib.Entries.TakeLast(2), "own");
+        var read = lib.ReadTexts();
+        while (!read.IsCompleted) Settle();
+        ShootSlow(new HistoryWindow { Width = 960, Height = 640 }, to("verlauf"));
+        ShootSlow(new HistoryWindow { Width = 960, Height = 640 }, to("verlauf-suche"), w => w.Find(L.T("Regenjacke", "Rain jacket")));
+        ShootSlow(new HistoryWindow(true) { Width = 960, Height = 440 }, to("papierkorb"), w => ((System.Windows.Controls.ListBoxItem)w.List.Items[0]!).IsSelected = true);
+
+        var ferry = Grab.Crop(desk, new(1080, 560, 330, 220));
+        var plan = Grab.Crop(desk, new(180, 110, 860, 560));
+        List<GuideStep> steps = [];
+        foreach (var c in new[] { new Click(plan, new(160, 320), false, L.T("Hütte", "Cabin"), "item"), new Click(ferry, new(92, 167), false, L.T("Hinfahrt", "Outbound"), "button"), new Click(ferry, new(122, 101), false, L.T("Jetzt buchen", "Book now"), "button") })
+        {
+            var step = new GuideStep([], c.At, GuideStep.Describe(c));
+            step.Pack(c.Image);
+            steps.Add(step);
+        }
+        var guide = new GuideWindow(steps) { Width = 860, Height = 700, Heading = L.T("Fähre zum See buchen", "Book the ferry to the lake") };
+        guide.Write(to("anleitung").Replace(".png", ".pdf"));
+        guide.Saved();
+        Shoot(guide, to("anleitung"));
+        var bar = new GuideBar();
+        bar.AddForTest(new(ferry, new(9, 9), false, "", ""));
+        bar.AddForTest(new(ferry, new(9, 9), false, "", ""));
+        Settle();
+        Shoot(bar, to("anleitung-leiste"));
+
+        var after = Paint(860, 560, dc =>
+        {
+            dc.DrawImage(plan, new(0, 0, 860, 560));
+            dc.DrawRectangle(Brushes.White, null, new(50, 94, 300, 34));
+            Write(dc, L.T("Abfahrt Freitag um 9:45 Uhr", "Leaving Friday at 9:45"), 52, 100, 18, "#1A1B1E");
+            dc.DrawRectangle(Brushes.White, null, new(150, 356, 260, 26));
+            dc.DrawRoundedRectangle(B("#A9C7D9"), null, new(150, 358, 156, 22), 5, 5);
+            Write(dc, "156 €", 316, 358, 15, "#1A1B1E", true);
+        });
+        var time = new DateTime(2026, 12, 28, 10, 42, 0);
+        for (var v = 0; v < 3; v++)
+        {
+            var w = new CompareWindow(new Shot(plan, "x") { Time = time }, new Shot(after, "x") { Time = time.AddMinutes(6) }, v) { Width = 960, Height = 740 };
+            Shoot(w, to("vergleich-" + v));
+        }
+
+        var words = new EditorWindow(new Shot(plan, L.T("Reiseplan", "Travel plan")) { Path = "x" }) { Width = 1040, Height = 700 };
+        ShootSlow(words, to("text-im-bild"), w =>
+        {
+            w.Use(Tool.Words);
+            for (var i = 0; i < 400 && w.Surface.Lines == null; i++) Rest(20);
+            w.Surface.Press(new(60, 60));
+            w.Surface.MoveTo(new(420, 145));
+            w.Surface.Release();
+        });
+
+        s.Presets = [
+            new() { Name = L.T("Für den Blog", "For the blog"), Effect = "shadow", Format = "png", Key = "Ctrl+Alt+B", Targets = ["file", "clip"], Folder = @"C:\Users\Alex\Pictures\Blog" },
+            new() { Name = L.T("Fenster zum Herzeigen", "Window to show off"), Mode = Mode.PickWindow, Effect = "backdrop", Targets = ["editor"] },
+        ];
+        Shoot(new SettingsWindow("presets") { Width = 940, Height = 460 }, to("einstellungen-presets"));
+        s.TrashDays = 30;
+        Shoot(new SettingsWindow("history") { Width = 940, Height = 860 }, to("einstellungen-history"));
+        var form = new System.Windows.Controls.Border { Padding = new(24, 18, 24, 18), Child = SettingsWindow.PresetForm(s.Presets[0]).Body }.Res(System.Windows.Controls.Border.BackgroundProperty, "Ground1");
+        System.Windows.Documents.TextElement.SetForeground(form, (Brush)Application.Current.FindResource("Text1"));
+        form.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
+        Render(form, form.DesiredSize, to("vorlage"), Scale);
+    }
+
+    private static void Rest(int ms)
+    {
+        Settle();
+        Thread.Sleep(ms);
+    }
+
+    /// <summary>Wie Shoot, aber mit Zeit für Bilder, die nebenher laden.</summary>
+    private static void ShootSlow<T>(T w, string file, Action<T>? then = null) where T : Window
+    {
+        w.Loaded += (_, _) => w.Dispatcher.BeginInvoke(() =>
+        {
+            then?.Invoke(w);
+            for (var i = 0; i < 12; i++) Rest(40);
+        }, DispatcherPriority.ContextIdle);
+        Shoot(w, file);
     }
 
     /// <summary>Knöpfe im Fenster „Fähre“ auf dem erfundenen Schreibtisch.</summary>

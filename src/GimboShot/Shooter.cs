@@ -4,7 +4,7 @@ using GimboShot.Output;
 
 namespace GimboShot;
 
-public enum Mode { Region, Last, Window, PickWindow, Screen, Text, Element, Code, Scroll }
+public enum Mode { Region, Last, Window, PickWindow, Screen, Text, Element, Code, Scroll, Compare }
 
 /// <summary>Ablauf einer Aufnahme: Bild holen, Ausschnitt bestimmen, an die Ziele geben.</summary>
 public static class Shooter
@@ -13,9 +13,14 @@ public static class Shooter
     private static int _handing;
 
     /// <summary>Eine Aufnahme läuft oder ist noch auf dem Weg zu ihrem Ziel.</summary>
-    public static bool Busy => _busy || _handing > 0;
+    public static bool Busy => _busy || _handing > 0 || Before != null && DateTime.Now - Before.Time < TimeSpan.FromHours(1);
 
-    public static async void Take(Mode mode)
+    /// <summary>Das „Vorher“ eines Vergleichs, solange das „Nachher“ fehlt.</summary>
+    public static Shot? Before { get; private set; }
+
+    public static void ForgetBefore() => Before = null;
+
+    public static async void Take(Mode mode, Preset? preset = null)
     {
         if (_busy) return; // Taste zweimal gedrückt, während die Auswahl offen ist
         _busy = true;
@@ -25,7 +30,7 @@ public static class Shooter
             Shot? shot;
             try
             {
-                shot = await Capture(mode);
+                shot = await Capture(mode, preset);
             }
             finally
             {
@@ -33,6 +38,19 @@ public static class Shooter
             }
             if (shot == null) return;
             if (App.Settings.Sound) App.Click();
+            if (mode == Mode.Compare)
+            {
+                Compare(shot);
+                return;
+            }
+            if (preset != null)
+            {
+                shot = new Shot(preset.Finish(shot.Image), shot.Title) { Origin = preset.Effect.Length == 0 ? shot.Origin : null, Folder = preset.Folder, Format = preset.Format };
+                if (App.Settings is { KeepHistory: true, KeepUnsaved: true }) App.Library.Keep(shot);
+                await Targets.RunChosen(shot, preset.Targets);
+                return;
+            }
+            if (App.Settings is { KeepHistory: true, KeepUnsaved: true } && mode is not (Mode.Text or Mode.Code)) App.Library.Keep(shot);
             if (mode == Mode.Text) await Targets.Run("text", shot);
             else if (mode == Mode.Code) await Targets.Run("code", shot);
             else await Targets.RunChosen(shot);
@@ -46,6 +64,21 @@ public static class Shooter
         {
             _handing--;
         }
+    }
+
+    private static void Compare(Shot shot)
+    {
+        if (Before is not { } before)
+        {
+            Before = shot;
+            var key = App.Settings.KeyCompare;
+            Toast.Show(shot.Image, L.T("Vorher ist gemerkt", "Before is stored"), key.Length > 0
+                ? L.T($"Ändere etwas, dann noch einmal {Services.Hotkeys.Show(key)}", $"Change something, then press {Services.Hotkeys.Show(key)} again")
+                : L.T("Ändere etwas, dann im Menü am Symbol „Nachher aufnehmen“", "Change something, then choose “Capture after” in the tray menu"), null);
+            return;
+        }
+        Before = null;
+        new CompareWindow(before, shot).Show();
     }
 
     private static async Task<Shot?> Scrolled(Int32Rect area)
@@ -65,20 +98,20 @@ public static class Shooter
         return new Shot(image, window?.Title ?? "");
     }
 
-    private static async Task<Shot?> Capture(Mode mode)
+    private static async Task<Shot?> Capture(Mode mode, Preset? preset)
     {
         var s = App.Settings;
         if (mode == Mode.Window && s.PickWindow) mode = Mode.PickWindow;
         // Aus Karte oder Menü gestartet: warten, bis Windows sie ausgeblendet hat
         if (TrayPane.CloseAll()) await Task.Delay(220);
-        if (s.DelaySeconds > 0) await Task.Delay(TimeSpan.FromSeconds(s.DelaySeconds));
+        if ((preset?.Delay ?? s.DelaySeconds) is > 0 and var delay) await Task.Delay(TimeSpan.FromSeconds(delay));
 
         var front = Native.GetForegroundWindow(); // vor dem Auswahlbildschirm, danach wäre es der
         // Das eigene Auswahlmenü ist auf dem Bild nicht zu sehen: gemeint ist das Fenster darunter
         if (Native.GetWindowDisplayAffinity(front, out var hidden) && hidden == 0x11) front = Grab.Windows().FirstOrDefault()?.Handle ?? front;
         var all = Grab.Everything;
         var mouse = Native.Mouse;
-        var cursor = s.Cursor && mode is not (Mode.Text or Mode.Element or Mode.Code or Mode.Scroll);
+        var cursor = s.Cursor && mode is not (Mode.Text or Mode.Element or Mode.Code or Mode.Scroll or Mode.Compare);
         // Beim Freistellen stört der Mauszeiger: die Stelle darunter auch ohne ihn aufheben
         var around = Grab.Intersect(new(mouse.X - 160, mouse.Y - 160, 320, 320), all);
         var clean = cursor && around.Width > 0 ? Grab.Pixels(around, false) : null;
@@ -87,7 +120,8 @@ public static class Shooter
 
         Int32Rect rect;
         WindowInfo? window = null;
-        if (mode == Mode.Last && s.LastRegion is [var x, var y, var w, var h] && Grab.Intersect(new(x, y, w, h), all) is { Width: > 0 } last)
+        if (mode == Mode.Compare && Before?.Origin is { } same && Grab.Intersect(same, all).Equals(same)) rect = Local(same); // das Nachher nimmt genau dieselbe Stelle
+        else if (mode == Mode.Last && s.LastRegion is [var x, var y, var w, var h] && Grab.Intersect(new(x, y, w, h), all) is { Width: > 0 } last)
             rect = Local(last);
         else if (mode == Mode.Window && Grab.Describe(front) is { } f && Grab.Intersect(f.Rect, all).Width > 0)
         {
@@ -98,12 +132,12 @@ public static class Shooter
             rect = s.AllScreens ? new(0, 0, all.Width, all.Height) : Local(Grab.MonitorAt(mouse.X, mouse.Y));
         else
         {
-            var hint = mode == Mode.Text ? L.T("Text erkennen", "Recognise text") : mode == Mode.Code ? L.T("QR-Code lesen", "Read QR code") : mode == Mode.Scroll ? L.T("Was soll gescrollt werden?", "What should be scrolled?") : null;
+            var hint = mode == Mode.Text ? L.T("Text erkennen", "Recognise text") : mode == Mode.Code ? L.T("QR-Code lesen", "Read QR code") : mode == Mode.Compare ? L.T("Vorher aufnehmen", "Capture before") : mode == Mode.Scroll ? L.T("Was soll gescrollt werden?", "What should be scrolled?") : null;
             if (await Overlay.Ask(image, all, Grab.Windows(), mode is Mode.PickWindow or Mode.Scroll ? Pick.Window : mode == Mode.Element ? Pick.Element : Pick.Region, hint) is not { } picked) return null;
             rect = picked.Rect;
             window = picked.Window;
             if (mode == Mode.Scroll) return await Scrolled(new(rect.X + all.X, rect.Y + all.Y, rect.Width, rect.Height));
-            if (picked.Parts is { } parts)
+            if (picked.Parts is { } parts && mode != Mode.Compare)
             {
                 if (clean != null) image = Grab.Paste(image, clean, around.X - all.X, around.Y - all.Y);
                 if (!s.RoundCorners) parts = [.. parts.Select(p => p with { Radii = new double[4] })];
@@ -117,7 +151,7 @@ public static class Shooter
         }
         var cut = Grab.Crop(image, rect);
         // Nur wenn das Fenster ganz auf dem Bild ist, sonst bekäme die abgeschnittene Kante runde Ecken
-        if (window is { Rounded: true } && s.RoundCorners && rect.Width == window.Rect.Width && rect.Height == window.Rect.Height)
+        if (window is { Rounded: true } && s.RoundCorners && mode != Mode.Compare && rect.Width == window.Rect.Width && rect.Height == window.Rect.Height)
             cut = Grab.Rounded(cut, 8 * Grab.ScaleAt(window.Rect.X + rect.Width / 2, window.Rect.Y + rect.Height / 2));
         var title = window?.Title is { Length: > 0 } t ? t : Grab.Describe(front)?.Title ?? "";
         return new Shot(cut, title) { Origin = new(rect.X + all.X, rect.Y + all.Y, rect.Width, rect.Height) };

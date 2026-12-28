@@ -48,6 +48,10 @@ internal static class SelfCheck
         // Fenster einmal aufbauen: fehlende Stile oder DLLs fallen sonst erst beim Nutzer auf
         Design.Apply("dark");
         new EditorWindow(new Shot(img, "Test")).Measure(new(900, 600));
-        new SettingsWindow().Measure(new(900, 600));
+        foreach (var p in new[] { "capture", "history", "presets", "keys" }) new SettingsWindow(p).Measure(new(900, 600));
+        new HistoryWindow().Measure(new(900, 600));
+        new CompareWindow(new Shot(img, "a"), new Shot(flat, "b")).Measure(new(900, 600));
+        var pdf = Pdf.Guide("Prüfung", [("Schritt", flat)]);
+        Need(pdf.Length > 2000 && pdf[0] == '%', "PDF");
     }
 }

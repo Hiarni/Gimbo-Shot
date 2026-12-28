@@ -22,6 +22,8 @@ public sealed class SettingsWindow : Window
         ("capture", "\uE722", L.T("Aufnahme", "Capture"), L.T("Was auf das Bild kommt", "What ends up in the picture")),
         ("after", "\uE72A", L.T("Danach", "Afterwards"), L.T("Wohin eine Aufnahme geht", "Where a capture goes")),
         ("save", "\uE74E", L.T("Speichern", "Saving"), L.T("Ordner, Name und Format", "Folder, name and format")),
+        ("history", "\uE81C", L.T("Verlauf", "History"), L.T("Alte Aufnahmen, Fristen und Papierkorb", "Old captures, time limits and recycle bin")),
+        ("presets", "\uE734", L.T("Vorlagen", "Presets"), L.T("Aufnahme, Effekt und Ziel auf einer Taste", "Capture, effect and target on one key")),
         ("keys", "\uE765", L.T("Tasten", "Keys"), L.T("Gelten in allen Programmen", "Work in every program")),
         ("editor", "\uE70F", L.T("Editor", "Editor"), L.T("Verhalten beim Bearbeiten", "How editing behaves")),
         ("look", "\uE790", L.T("Darstellung", "Appearance"), L.T("Farben, Sprache und Start", "Colours, language and startup")),
@@ -105,6 +107,8 @@ public sealed class SettingsWindow : Window
                      "capture" => Capture(),
                      "after" => After(),
                      "save" => Saving(),
+                     "history" => HistoryPage(),
+                     "presets" => PresetsPage(),
                      "keys" => KeysPage(),
                      "editor" => EditorPage(),
                      "look" => Look(),
@@ -148,6 +152,10 @@ public sealed class SettingsWindow : Window
                 S.Sound = v;
                 if (v) App.Click();
             })));
+        yield return Ui.Group(L.T("Anleitung", "Guide"),
+            Ui.Row("\uE7F4", L.T("Bild je Klick", "Image per click"), L.T("Das Fenster, in das geklickt wird, oder der ganze Bildschirm", "The window that is clicked or the full screen"),
+                Ui.Segments([(false, L.T("Fenster", "Window")), (true, L.T("Bildschirm", "Screen"))], S.GuideScreen, Save<bool>(v => S.GuideScreen = v))),
+            Ui.Row("\uE8B0", L.T("Klickstelle markieren", "Mark the click"), L.T("Roter Ring dort, wo geklickt wurde", "Red ring where the click happened"), Sw(S.GuideMark, v => S.GuideMark = v)));
     }
 
     // ---- Danach
@@ -179,12 +187,7 @@ public sealed class SettingsWindow : Window
         yield return Ui.Group(L.T("Eigene Programme", "Your programs"), [.. apps]);
 
         yield return Ui.Group(L.T("Rückmeldung", "Feedback"),
-            Ui.Row("\uE7E7", L.T("Meldung nach dem Speichern", "Notify after saving"), L.T("Unten rechts, mit Vorschau. Fehler erscheinen immer", "Bottom right, with preview. Errors always show"), Sw(S.Notify, v => S.Notify = v)),
-            Ui.Row("\uE81C", L.T("Letzte Aufnahmen merken", "Remember recent captures"), L.T("In der Karte am Symbol im Infobereich", "In the card on the tray icon"), Sw(S.KeepHistory, v =>
-            {
-                S.KeepHistory = v;
-                if (!v) S.History.Clear();
-            })));
+            Ui.Row("\uE7E7", L.T("Meldung nach dem Speichern", "Notify after saving"), L.T("Unten rechts, mit Vorschau. Fehler erscheinen immer", "Bottom right, with preview. Errors always show"), Sw(S.Notify, v => S.Notify = v)));
     }
 
     private CheckBox Target(string id) => Sw(S.Targets.Contains(id), on =>
@@ -296,6 +299,224 @@ public sealed class SettingsWindow : Window
             Ui.Row("\uE71B", L.T("Pfad kopieren", "Copy the path"), L.T("Der Dateipfad liegt danach in der Zwischenablage", "The file path is then on the clipboard"), Sw(S.CopyPath, v => S.CopyPath = v)));
     }
 
+    // ---- Verlauf
+
+    private void Again(string page) => Dispatcher.BeginInvoke(() =>
+    {
+        if (_page == page) Open(page);
+    });
+
+    private IEnumerable<UIElement> HistoryPage()
+    {
+        var lib = App.Library;
+        FrameworkElement Days(int now, int fresh, string always, Action<int> set)
+        {
+            var p = Ui.Across(Ui.Segments([(false, always), (true, L.T("Nach Tagen", "After days"))], now > 0, v =>
+            {
+                set(v ? fresh : 0);
+                S.Save();
+                Again("history");
+            }));
+            if (now == 0) return p;
+            var n = Ui.Number(1, 3650, now, L.T("Tage", "days"), v =>
+            {
+                set(v);
+                S.Save();
+                Again("history");
+            });
+            n.Margin = new(12, 0, 0, 0);
+            p.Children.Add(n);
+            return p;
+        }
+        var open = Ui.Button(null, L.T("Anzeigen", "Show"), () => App.ShowHistory());
+        yield return Ui.Group(L.T("Verlauf", "History"),
+            Ui.Row("\uE81C", L.T("Verlauf führen", "Keep a history"), S.KeepHistory ? (lib.Entries.Count == 1 ? L.T("1 Aufnahme", "1 capture") : L.T($"{lib.Entries.Count} Aufnahmen", $"{lib.Entries.Count} captures")) : L.T("Aus: Gimbo Shot merkt sich keine Aufnahmen", "Off: Gimbo Shot doesn't remember captures"), Sw(S.KeepHistory, v =>
+            {
+                var own = lib.Entries.Count(e => e.Own);
+                if (!v && lib.Entries.Count > 0 && Ui.Ask(this, L.T("Verlauf abschalten und leeren?", "Turn off and clear the history?"), ClearText(own), L.T("Abschalten", "Turn off"), L.T("Abbrechen", "Cancel")) != 0) v = true;
+                else if (!v) lib.Forget(lib.Entries);
+                S.KeepHistory = v;
+                Again("history");
+            })),
+            !S.KeepHistory ? null : Ui.Row("\uE787", L.T("Einträge behalten", "Keep entries"), L.T("Danach verschwinden sie aus dem Verlauf, gespeicherte Bilder bleiben im Ordner", "After that they leave the history, saved images stay in their folder"), Days(S.HistoryDays, 90, L.T("Immer", "Forever"), v => S.HistoryDays = v)),
+            !S.KeepHistory ? null : Ui.Row("\uE8FD", L.T("Höchstens", "At most"), L.T("Die ältesten Einträge fallen heraus", "The oldest entries drop out"), Ui.Number(10, 5000, S.HistoryMax, L.T("Einträge", "entries"), v => S.HistoryMax = v)),
+            !S.KeepHistory ? null : Ui.Row("\uE721", L.T("Text im Bild durchsuchbar", "Search text in images"), lib.NoReader ? L.T("In Windows ist keine Texterkennung installiert", "Windows has no text recognition installed") : L.T("Gelesen wird nur auf deinem PC. Aus löscht den gelesenen Text", "Read on your PC only. Turning it off deletes the text"), Sw(S.SearchText, v =>
+            {
+                S.SearchText = v;
+                if (v) App.ReadSoon();
+                else lib.ForgetTexts();
+            })),
+            !S.KeepHistory ? null : Ui.Row("\uE7C3", L.T("Auch nicht Gespeichertes aufheben", "Keep unsaved captures too"), L.T("Legt eine Kopie an, etwa wenn du nur kopierst. Sie verschwindet mit dem Eintrag", "Stores a copy, for example when you only copy. It goes away with the entry"), Sw(S.KeepUnsaved, v => S.KeepUnsaved = v)),
+            Ui.Row(null, L.T("Alle Aufnahmen", "All captures"), null, Ui.Across(open, Clear())));
+
+        Button Clear()
+        {
+            var b = Ui.Button(null, L.T("Leeren …", "Clear …"), () =>
+            {
+                if (Ui.Ask(this, L.T("Verlauf leeren?", "Clear the history?"), ClearText(lib.Entries.Count(e => e.Own)), L.T("Leeren", "Clear"), L.T("Abbrechen", "Cancel")) != 0) return;
+                lib.Forget(lib.Entries);
+                Open("history");
+            });
+            b.Margin = new(8, 0, 0, 0);
+            b.IsEnabled = lib.Entries.Count > 0;
+            return b;
+        }
+
+        if (S.KeepHistory && S.HistoryDays > 0)
+            yield return Ui.Group(L.T("Aufräumen", "Tidying up"),
+                Ui.Row("\uEA99", L.T("Alte Bilder auch löschen", "Delete old images too"), L.T($"Nach {S.HistoryDays} Tagen auch die gespeicherte Datei, sofern sie seither nicht geändert wurde", $"After {S.HistoryDays} days the saved file goes too, unless it changed since"), Sw(S.DeleteOldFiles, v =>
+                {
+                    var n = lib.Expired(S.HistoryDays, DateTime.Now).Count;
+                    var where = S.TrashMode == "own" ? L.T("in den Papierkorb", "to the recycle bin") : S.TrashMode == "windows" ? L.T("in den Papierkorb von Windows", "to the Windows recycle bin") : L.T("endgültig gelöscht, der Papierkorb ist abgeschaltet", "deleted permanently, the recycle bin is off");
+                    if (v && Ui.Ask(this, L.T("Alte Bilder von selbst löschen?", "Delete old images automatically?"), L.T($"Bilder aus dem Verlauf, die älter als {S.HistoryDays} Tage sind, kommen {where}. Gerade wären das {n}.", $"Images in the history older than {S.HistoryDays} days go {where}. Right now that would be {n}."),
+                            L.T("Einschalten", "Turn on"), L.T("Abbrechen", "Cancel")) != 0) v = false;
+                    S.DeleteOldFiles = v;
+                    Again("history");
+                })));
+
+        var bin = lib.Trash.Count;
+        yield return Ui.Group(L.T("Papierkorb", "Recycle bin"),
+            Ui.Row("\uE74D", L.T("Gelöschte Bilder", "Deleted images"), S.TrashMode == "own" ? L.T("Bleiben eine Zeit lang im Verlauf unter „Papierkorb“", "Stay in the history under “Recycle bin” for a while") : S.TrashMode == "windows" ? L.T("Kommen in den Papierkorb von Windows", "Go to the Windows recycle bin") : L.T("Sind sofort endgültig weg", "Are gone for good at once"),
+                Ui.Segments([("own", "Gimbo Shot"), ("windows", "Windows"), ("none", L.T("Aus", "Off"))], S.TrashMode, v =>
+                {
+                    // Aufräumen ohne Papierkorb hieße: Bilder verschwinden von selbst für immer
+                    if (v == "none" && S.DeleteOldFiles && Ui.Ask(this, L.T("Papierkorb abschalten?", "Turn off the recycle bin?"), L.T("„Alte Bilder auch löschen“ ist an. Solche Bilder wären dann sofort endgültig weg.", "“Delete old images too” is on. Such images would then be gone for good at once."), L.T("Abschalten", "Turn off"), L.T("Abbrechen", "Cancel")) != 0) v = S.TrashMode;
+                    S.TrashMode = v;
+                    S.Save();
+                    Again("history");
+                })),
+            S.TrashMode == "own" || bin > 0 ? Ui.Row("\uE787", L.T("Endgültig löschen", "Delete permanently"), L.T("Leert den Papierkorb von selbst", "Empties the bin automatically"), Days(S.TrashDays, 30, L.T("Nie", "Never"), v => S.TrashDays = v)) : null,
+            bin > 0 ? Ui.Row(null, bin == 1 ? L.T("1 Bild im Papierkorb", "1 image in the bin") : L.T($"{bin} Bilder im Papierkorb", $"{bin} images in the bin"), null, Ui.Button(null, L.T("Anzeigen", "Show"), () => App.ShowHistory(trash: true))) : null);
+    }
+
+    private static string ClearText(int own) => L.T("Gespeicherte Bilder bleiben, wo sie sind.", "Saved images stay where they are.")
+        + (own > 0 ? own == 1 ? L.T(" 1 Aufnahme, die nirgends gespeichert ist, wird gelöscht.", " 1 capture that isn't saved anywhere will be deleted.") : L.T($" {own} Aufnahmen, die nirgends gespeichert sind, werden gelöscht.", $" {own} captures that aren't saved anywhere will be deleted.") : "");
+
+    // ---- Vorlagen
+
+    private IEnumerable<UIElement> PresetsPage()
+    {
+        var rows = S.Presets.Select(p =>
+        {
+            var key = Ui.Text(p.Key.Length > 0 ? Hotkeys.Show(p.Key) : "");
+            key.VerticalAlignment = VerticalAlignment.Center;
+            key.Margin = new(0, 0, 10, 0);
+            Button Do(string g, string n, Action run)
+            {
+                var b = Ui.Button(g, null, run, "Ghost");
+                Ui.Tip(b, n);
+                return b;
+            }
+            return (FrameworkElement?)Ui.Row("\uE734", p.Name, p.Summary, Ui.Across(key,
+                Do("\uE768", L.T("Jetzt aufnehmen", "Capture now"), () => Shooter.Take(p.Mode, p)),
+                Do("\uE70F", L.T("Ändern", "Edit"), () => EditPreset(p)),
+                Do("\uE74D", L.T("Entfernen", "Remove"), () =>
+                {
+                    if (Ui.Ask(this, L.T($"Vorlage „{p.Name}“ entfernen?", $"Remove the preset “{p.Name}”?"), L.T("Deine Bilder bleiben.", "Your images stay."), L.T("Entfernen", "Remove"), L.T("Abbrechen", "Cancel")) != 0) return;
+                    S.Presets.Remove(p);
+                    S.Save();
+                    App.BindKeys();
+                    Open("presets");
+                })));
+        }).ToList();
+        rows.Add(Ui.Row("\uE710", L.T("Neue Vorlage", "New preset"), L.T("Zum Beispiel: Bereich, mit Schatten, als PNG in einen eigenen Ordner", "For example: region, with shadow, as PNG into its own folder"), Ui.Button(null, L.T("Anlegen …", "Create …"), () => EditPreset(null))));
+        yield return Ui.Group(L.T("Deine Vorlagen", "Your presets"), [.. rows]);
+        var hint = Ui.Text(L.T("Vorlagen stehen auch im Menü am Symbol im Infobereich.", "Presets are also in the menu on the tray icon."));
+        hint.Margin = new(4, 12, 0, 0);
+        yield return hint;
+    }
+
+    internal static (FrameworkElement Body, Func<Preset> Read) PresetForm(Preset p, Func<string?>? pick = null)
+    {
+        var n = new Preset { Name = p.Name, Mode = p.Mode, Key = p.Key, Effect = p.Effect, Targets = [.. p.Targets], Folder = p.Folder, Format = p.Format, Delay = p.Delay };
+        var grid = new Grid { Width = 470 };
+        grid.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new());
+        void Line(string label, FrameworkElement e, bool top = false)
+        {
+            var r = grid.RowDefinitions.Count;
+            grid.RowDefinitions.Add(new() { Height = GridLength.Auto });
+            var t = Ui.Text(label);
+            t.Margin = new(0, top ? 12 : 5, 18, 5);
+            t.VerticalAlignment = top ? VerticalAlignment.Top : VerticalAlignment.Center;
+            e.Margin = new(0, 5, 0, 5);
+            System.Windows.Automation.AutomationProperties.SetName(e, label);
+            Grid.SetRow(t, r);
+            Grid.SetRow(e, r);
+            Grid.SetColumn(e, 1);
+            grid.Children.Add(t);
+            grid.Children.Add(e);
+        }
+        var name = new TextBox { Text = n.Name };
+        name.TextChanged += (_, _) => n.Name = name.Text.Trim();
+        Line(L.T("Name", "Name"), name);
+        ComboBox Pick<T>(IEnumerable<(T, string)> items, T now, Action<T> set)
+        {
+            var c = Ui.Choice(items, now, set, 240);
+            c.HorizontalAlignment = HorizontalAlignment.Left;
+            return c;
+        }
+        Line(L.T("Aufnehmen", "Capture"), Pick(Preset.Modes.Select(m => (m, Preset.NameOf(m))), n.Mode, v => n.Mode = v));
+        Line(L.T("Verzögerung", "Delay"), Pick(new[] { -1, 0, 1, 3, 5, 10 }.Append(n.Delay ?? -1).Distinct().Order().Select(d => (d, d < 0 ? L.T("Wie eingestellt", "As in settings") : d == 0 ? L.T("Keine", "None") : d + " s")), n.Delay ?? -1, v => n.Delay = v < 0 ? null : v));
+        Line(L.T("Effekt", "Effect"), Pick(Preset.Effects.Select(e => (e, Preset.NameOf(e))), n.Effect, v => n.Effect = v));
+        var targets = new WrapPanel();
+        foreach (var t in Targets.All())
+        {
+            var c = new CheckBox { Content = t.Name.TrimEnd('…', ' '), IsChecked = n.Targets.Contains(t.Id), Width = 172, Margin = new(0, 1, 0, 1) };
+            c.Click += (_, _) =>
+            {
+                n.Targets.Remove(t.Id);
+                if (c.IsChecked == true) n.Targets.Add(t.Id);
+            };
+            targets.Children.Add(c);
+        }
+        Line(L.T("Danach", "Afterwards"), targets, top: true);
+        Line(L.T("Format", "Format"), Pick(ImageFiles.Formats.Select(f => (f, f.ToUpperInvariant())).Prepend(("", L.T("Wie eingestellt", "As in settings"))), n.Format ?? "", v => n.Format = v.Length > 0 ? v : null));
+        var where = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 12.5 };
+        var reset = Ui.Button("\uE711", null, () => { }, "Ghost");
+        void Show()
+        {
+            where.Text = n.Folder ?? L.T("Wie eingestellt", "As in settings");
+            where.ToolTip = n.Folder;
+            reset.Visibility = n.Folder == null ? Visibility.Collapsed : Visibility.Visible;
+        }
+        reset.Click += (_, _) =>
+        {
+            n.Folder = null;
+            Show();
+        };
+        Ui.Tip(reset, L.T("Wie eingestellt", "As in settings"));
+        var choose = Ui.Button(null, L.T("Ändern …", "Change …"), () =>
+        {
+            if (pick?.Invoke() is { } f) n.Folder = f;
+            Show();
+        });
+        choose.Margin = new(8, 0, 0, 0);
+        Show();
+        Line(L.T("Ordner", "Folder"), new DockPanel { Children = { choose.At(Dock.Right), reset.At(Dock.Right), where } });
+        var key = new KeyField(n.Key, L.T("Taste", "Key"), v => n.Key = v) { HorizontalAlignment = HorizontalAlignment.Left };
+        Line(L.T("Taste", "Key"), key);
+        return (grid, () => n);
+    }
+
+    private void EditPreset(Preset? p)
+    {
+        var (body, read) = PresetForm(p ?? new(), () =>
+        {
+            var dlg = new OpenFolderDialog { InitialDirectory = Directory.Exists(S.Folder) ? S.Folder : "" };
+            return dlg.ShowDialog(this) == true ? dlg.FolderName : null;
+        });
+        if (Ui.Dialog(this, p == null ? L.T("Neue Vorlage", "New preset") : L.T("Vorlage ändern", "Edit preset"), body, L.T("Übernehmen", "Apply"), L.T("Abbrechen", "Cancel")) != 0) return;
+        var n = read();
+        if (n.Name.Length == 0) n.Name = Preset.NameOf(n.Mode);
+        if (p == null) S.Presets.Add(n);
+        else S.Presets[S.Presets.IndexOf(p)] = n;
+        S.Save();
+        App.BindKeys();
+        Open("presets");
+        if (App.KeyWarning != null && n.Key.Length > 0 && (App.Keys?.Taken.Contains(n.Key) == true || App.Keys?.Twice.Contains(n.Key) == true)) Ui.Ask(this, L.T("Taste geht so nicht", "That key won't work"), App.KeyWarning, "OK");
+    }
+
     // ---- Tasten
 
     private IEnumerable<UIElement> KeysPage()
@@ -337,7 +558,10 @@ public sealed class SettingsWindow : Window
             Key("\uE74B", L.T("Scrollend", "Scrolling"), L.T("Lange Seiten und Chats in einem Bild, Esc ist fertig", "Long pages and chats in one image, Esc finishes"), S.KeyScroll, v => S.KeyScroll = v),
             Key("\uE7F4", L.T("Ganzer Bildschirm", "Full screen"), null, S.KeyScreen, v => S.KeyScreen = v),
             Key("\uE8D2", L.T("Text vom Bildschirm holen", "Grab text from screen"), L.T("Bereich wählen, der Text landet in der Zwischenablage", "Pick a region, the text goes to the clipboard"), S.KeyText, v => S.KeyText = v),
-            Key("\uED14", L.T("QR-Code lesen", "Read QR code"), L.T("Bereich wählen, der Inhalt landet in der Zwischenablage", "Pick a region, the content goes to the clipboard"), S.KeyCode, v => S.KeyCode = v));
+            Key("\uED14", L.T("QR-Code lesen", "Read QR code"), L.T("Bereich wählen, der Inhalt landet in der Zwischenablage", "Pick a region, the content goes to the clipboard"), S.KeyCode, v => S.KeyCode = v),
+            Key("\uE8FD", L.T("Anleitung aufzeichnen", "Record a guide"), L.T("Jeder Klick wird ein Schritt, noch einmal drücken ist fertig", "Every click becomes a step, press again to finish"), S.KeyGuide, v => S.KeyGuide = v),
+            Key("\uE8AB", L.T("Vorher/Nachher", "Before/after"), L.T("Zweimal drücken, dazwischen etwas ändern", "Press twice, change something in between"), S.KeyCompare, v => S.KeyCompare = v),
+            Key("\uE81C", L.T("Verlauf öffnen", "Open history"), null, S.KeyHistory, v => S.KeyHistory = v));
         FrameworkElement Fix(string keys, string what)
         {
             var k = Ui.Text(keys, "Title");
@@ -403,7 +627,7 @@ public sealed class SettingsWindow : Window
         yield return Ui.Group(L.T("Einstellungen", "Settings"),
             Ui.Row("\uE72C", L.T("Auf Standard zurücksetzen", "Reset to defaults"), L.T("Aufnahmen bleiben, wo sie sind", "Your captures stay where they are"), Ui.Button(null, L.T("Zurücksetzen …", "Reset …"), () =>
             {
-                if (Ui.Ask(this, L.T("Alles zurücksetzen?", "Reset everything?"), L.T("Tasten, Ziele, Ordner und eigene Programme gehen auf den Anfangszustand.", "Keys, targets, folder and your programs return to their initial state."), L.T("Zurücksetzen", "Reset"), L.T("Abbrechen", "Cancel")) != 0) return;
+                if (Ui.Ask(this, L.T("Alles zurücksetzen?", "Reset everything?"), L.T("Tasten, Ziele, Ordner, Vorlagen und eigene Programme gehen auf den Anfangszustand. Verlauf und Papierkorb behalten ihre Bilder, die Fristen gehen auf 90 und 30 Tage.", "Keys, targets, folder, presets and your programs return to their initial state. History and recycle bin keep their images, the limits go back to 90 and 30 days."), L.T("Zurücksetzen", "Reset"), L.T("Abbrechen", "Cancel")) != 0) return;
                 App.Settings = new();
                 S.Save();
                 L.Use(S.Language);

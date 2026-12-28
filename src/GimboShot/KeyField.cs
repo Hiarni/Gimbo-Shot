@@ -26,6 +26,9 @@ public sealed class KeyField : Button
         PreviewKeyUp += (_, e) => Take(e, down: false);
     }
 
+    /// <summary>Wartet gerade auf Tasten; Esc gehört dann dem Feld und schließt kein Fenster.</summary>
+    internal bool Listening => _listening;
+
     private void Show()
     {
         Content = _listening ? L.T("Tasten drücken …", "Press keys …") : Hotkeys.Show(_value);

@@ -28,10 +28,12 @@ public sealed class EditorWindow : Window
         (Tool.Counter, Icons.Counter, Key.I, "Zähler", "Counter"),
         (Tool.Highlight, Icons.Highlight, Key.H, "Hervorheben", "Highlight"),
         (Tool.Obscure, Icons.Obscure, Key.O, "Unkenntlich machen", "Obscure"),
+        (Tool.Words, Icons.Words, Key.W, "Text im Bild markieren", "Select text in the image"),
         (Tool.Crop, Icons.Crop, Key.C, "Zuschneiden", "Crop"),
     ];
 
     private readonly Shot _shot;
+    private readonly Action<BitmapSource>? _back;
     private readonly Surface _surface = new();
     private readonly Grid _stage = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new(28) };
     private readonly ScrollViewer _scroll = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
@@ -58,11 +60,13 @@ public sealed class EditorWindow : Window
         ShowTitle();
     }
 
-    public EditorWindow(Shot shot, Doc? doc = null)
+    /// <param name="back">Statt zu speichern geht das fertige Bild hierhin zurück (Bild einer Anleitung).</param>
+    public EditorWindow(Shot shot, Doc? doc = null, Action<BitmapSource>? back = null)
     {
+        _back = back;
         _shot = shot;
         Doc = doc ?? new Doc(shot.Image);
-        _exported = shot.Path != null;
+        _exported = shot.Path != null || back != null;
         if (_exported) _fileRevision = Doc.Revision;
         Icon = new BitmapImage(new Uri("pack://application:,,,/GimboShot;component/Assets/icon-32.png"));
         var s = App.Settings;
@@ -83,8 +87,8 @@ public sealed class EditorWindow : Window
             Ui.Tip(b, name, key);
             return b;
         }
-        var save = Ui.Button("\uE74E", L.T("Speichern", "Save"), () => _ = Export("file"), "Primary");
-        Ui.Tip(save, L.T("Im Ordner speichern", "Save to folder"), L.T("Strg+S", "Ctrl+S"));
+        var save = Ui.Button(back != null ? "\uE73E" : "\uE74E", back != null ? L.T("Übernehmen", "Apply") : L.T("Speichern", "Save"), () => _ = Export("file"), "Primary");
+        Ui.Tip(save, back != null ? L.T("Zurück in die Anleitung", "Back to the guide") : L.T("Im Ordner speichern", "Save to folder"), L.T("Strg+S", "Ctrl+S"));
         var copy = Ui.Button("\uE8C8", L.T("Kopieren", "Copy"), () => _ = Export("clip"));
         copy.Margin = new(8, 0, 8, 0);
         Ui.Tip(copy, L.T("Fertiges Bild in die Zwischenablage", "Finished image to clipboard"), L.T("Strg+Umschalt+C", "Ctrl+Shift+C"));
@@ -216,6 +220,7 @@ public sealed class EditorWindow : Window
         _redo.IsEnabled = Doc.CanRedo;
         _info.Text = $"{Doc.Width} × {Doc.Height} px" + (Dirty ? L.T("  ·  nicht gespeichert", "  ·  not saved") : L.T("  ·  gespeichert", "  ·  saved"));
         _surface.Refresh();
+        if (_surface.Tool == Tool.Words && _wordsOf != Doc.Revision) _ = ReadWords(); // rückgängig oder gedreht: die Stellen passen nicht mehr
     }
 
     // ---- Werkzeuge und Eigenschaften
@@ -226,6 +231,43 @@ public sealed class EditorWindow : Window
         _surface.Tool = t;
         foreach (var (k, b) in _tools) b.IsChecked = k == t;
         ShowProps();
+        if (t == Tool.Words) _ = ReadWords();
+    }
+
+    private int _wordsOf = -1;
+
+    /// <summary>Gelesen wird das Bild, wie es zu sehen ist: Abgedecktes lässt sich nicht herauskopieren.</summary>
+    private async Task ReadWords()
+    {
+        var revision = _wordsOf = Doc.Revision;
+        _surface.Lines = null;
+        try
+        {
+            var lines = await Reader.Lines(Doc.Flatten());
+            if (IsLoaded && _surface.Tool == Tool.Words && _wordsOf == revision) _surface.Lines = lines;
+        }
+        catch (Exception e) when (e is InvalidOperationException or COMException)
+        {
+            App.Log(e);
+            if (!IsLoaded || _surface.Tool != Tool.Words) return;
+            Use(Tool.Select);
+            Ui.Ask(this, L.T("Das hat nicht geklappt", "That didn't work"), e.Message, "OK");
+        }
+    }
+
+    private async void CopyWords()
+    {
+        if (_surface.MarkedText is not { Length: > 0 } text) return;
+        try
+        {
+            await Targets.SetClipboard(new DataObject(DataFormats.UnicodeText, text));
+            _info.Text = L.T("Text kopiert", "Text copied");
+        }
+        catch (ExternalException e)
+        {
+            App.Log(e);
+            _info.Text = L.T("Nicht kopiert, ein anderes Programm hält die Zwischenablage fest", "Not copied, another program is holding the clipboard");
+        }
     }
 
     private Kind? ToolKind => Enum.TryParse<Kind>(_surface.Tool.ToString(), out var k) ? k : null;
@@ -252,6 +294,23 @@ public sealed class EditorWindow : Window
             var h = Ui.Text(t);
             h.VerticalAlignment = VerticalAlignment.Center;
             _props.Children.Add(h);
+        }
+        if (_surface.Tool == Tool.Words)
+        {
+            if (_surface.Lines is not { } lines)
+            {
+                Hint(L.T("Text wird gelesen …", "Reading text …"));
+                return;
+            }
+            if (lines.Count == 0)
+            {
+                Hint(L.T("Kein Text im Bild gefunden", "No text found in the image"));
+                return;
+            }
+            if (_surface.MarkedText.Length > 0) Add(null, Ui.Button("\uE8C8", L.T("Text kopieren", "Copy text"), CopyWords, "Primary"));
+            Add(null, Ui.Button("\uE8B3", L.T("Alles markieren", "Select all"), _surface.MarkAllText));
+            Hint(L.T("Mit der Maus über den Text ziehen, Strg+C kopiert. Dreifachklick nimmt die Zeile.", "Drag across the text, Ctrl+C copies. Triple-click takes the line."));
+            return;
         }
         if (_surface.Tool == Tool.Crop)
         {
@@ -690,6 +749,13 @@ public sealed class EditorWindow : Window
     private async Task<bool> Export(string target)
     {
         EndText();
+        if (target == "file" && _back != null)
+        {
+            _back(Doc.Flatten());
+            Done(Doc.Revision);
+            if (!_closing) Close();
+            return true;
+        }
         if (target == "file" && _projectPath != null) // ein geöffnetes Projekt bleibt ein Projekt
         {
             if (!SaveTo(_projectPath)) return false;
@@ -698,10 +764,16 @@ public sealed class EditorWindow : Window
         }
         _lastChange = default;
         var revision = Doc.Revision; // während E-Mail oder Programm läuft, kann weitergezeichnet werden
-        var shot = new Shot(Doc.Flatten(), _shot.Title);
+        var shot = new Shot(Doc.Flatten(), _shot.Title) { Folder = _shot.Folder, Format = _shot.Format };
+        if (target is "file" or "saveas") (shot.Kept, _shot.Kept) = (_shot.Kept, null);
         // Zeigt die gespeicherte Datei genau diesen Stand, nehmen Programme und E-Mail sie
         if (_fileRevision == revision && target is not ("file" or "saveas")) shot.Path = _shot.Path;
-        if (!await Targets.Run(target, shot, this)) return false;
+        if (!await Targets.Run(target, shot, this))
+        {
+            _shot.Kept ??= shot.Kept;
+            return false;
+        }
+        _shot.Kept ??= shot.Kept; // als Projekt gespeichert: die Kopie im Verlauf bleibt
         if (target is "text" or "code" or "print" or "pin") return true; // damit ist nichts gespeichert
         var project = target == "saveas" && shot.Path?.EndsWith(Project.Extension, StringComparison.OrdinalIgnoreCase) == true;
         if (project) _projectPath = shot.Path;
@@ -909,6 +981,8 @@ public sealed class EditorWindow : Window
             (true, false, Key.S) => () => _ = Export("file"),
             (true, true, Key.S) => () => _ = Export("saveas"),
             (true, true, Key.C) => () => _ = Export("clip"),
+            (true, false, Key.C) when _surface.Tool == Tool.Words && _surface.Lines != null && _surface.MarkedText.Length > 0 => CopyWords,
+            (true, false, Key.A) when _surface.Tool == Tool.Words => _surface.MarkAllText,
             (true, false, Key.C) => _surface.Selected.Count > 0 ? () => _ = CopyShapes() : () => _ = Export("clip"),
             (true, false, Key.X) when _surface.Selected.Count > 0 => Cut,
             (true, false, Key.V) => Paste,
@@ -963,7 +1037,9 @@ public sealed class EditorWindow : Window
         if (Dirty && App.Settings.AskOnClose)
         {
             Activate();
-            var a = Ui.Ask(this, L.T("Aufnahme speichern?", "Save the capture?"), L.T("Sie ist noch nirgends gespeichert oder seitdem geändert.", "It hasn't been saved yet, or it changed since."),
+            var a = _back != null ? Ui.Ask(this, L.T("Änderungen übernehmen?", "Apply the changes?"), L.T("Das Bild in der Anleitung bleibt sonst, wie es war.", "Otherwise the image in the guide stays as it was."),
+                L.T("Übernehmen", "Apply"), L.T("Nicht übernehmen", "Don't apply"), L.T("Abbrechen", "Cancel"))
+                : Ui.Ask(this, L.T("Aufnahme speichern?", "Save the capture?"), L.T("Sie ist noch nirgends gespeichert oder seitdem geändert.", "It hasn't been saved yet, or it changed since."),
                 L.T("Speichern", "Save"), L.T("Nicht speichern", "Don't save"), L.T("Abbrechen", "Cancel"));
             // Speichern läuft ohne Warten durch, das Ergebnis steht sofort fest
             _closing = true; // Speichern darf das Fenster nicht noch einmal schließen

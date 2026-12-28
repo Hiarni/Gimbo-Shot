@@ -42,6 +42,16 @@ public sealed class TrayMenu : TrayPane
         Add(Small(Icons.Scroll), L.T("Scrollend aufnehmen", "Scrolling capture"), Key(s.KeyScroll), () => Shooter.Take(Mode.Scroll));
         Glyph("\uE8D2", L.T("Text vom Bildschirm holen", "Grab text from screen"), () => Shooter.Take(Mode.Text));
         Glyph("\uED14", L.T("QR-Code lesen", "Read QR code"), () => Shooter.Take(Mode.Code));
+        if (s.Presets.Count > 0)
+        {
+            Rule();
+            foreach (var preset in s.Presets.Take(6)) Add(Ui.Glyph("\uE734", 15, "Link1"), preset.Name, Key(preset.Key), () => Shooter.Take(preset.Mode, preset));
+        }
+        Rule();
+        Add(Small(Icons.Steps), GuideBar.Running ? L.T("Anleitung fertigstellen", "Finish guide") : L.T("Anleitung aufzeichnen", "Record a guide"), Key(s.KeyGuide), GuideBar.Toggle);
+        Add(Small(Icons.Compare), Shooter.Before != null ? L.T("Nachher aufnehmen", "Capture after") : L.T("Vorher/Nachher vergleichen", "Compare before/after"), Key(s.KeyCompare), () => Shooter.Take(Mode.Compare));
+        if (Shooter.Before != null) Glyph("\uE711", L.T("Vergleich abbrechen", "Cancel comparison"), Shooter.ForgetBefore, "Text2");
+        Add(Ui.Glyph("\uE81C", 15, "Link1"), L.T("Verlauf", "History"), Key(s.KeyHistory), () => App.ShowHistory());
         Rule();
         Glyph("\uE8E5", L.T("Bild öffnen …", "Open image …"), App.OpenImage);
         Glyph("\uE77F", L.T("Bild aus der Zwischenablage", "Image from clipboard"), App.OpenClipboard);
@@ -51,7 +61,7 @@ public sealed class TrayMenu : TrayPane
         if (App.Updating) Glyph("\uE896", L.T("Update wird installiert …", "Installing update …"), () => { });
         else if (App.Update is { } u) Glyph("\uE896", L.T($"Update {u.VersionText} installieren", $"Install update {u.VersionText}"), () => _ = App.Me.InstallUpdate());
         Glyph("\uE7E8", L.T("Beenden", "Quit"), App.Me.Quit);
-        Body = p;
+        Body = new ScrollViewer { Content = p, MaxHeight = SystemParameters.WorkArea.Height - 24, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false }; // mit Vorlagen auf kleinen Bildschirmen
         Loaded += (_, _) =>
         {
             var m = Native.Mouse;
@@ -96,15 +106,14 @@ public sealed class Flyout : TrayPane
         Tile(Icons.Screen, L.T("Bildschirm", "Screen"), Mode.Screen);
 
         var p = Ui.Down(Ui.BrandLine(), head, tiles);
-        var recent = s.History.Where(File.Exists).Take(4).ToList();
+        var recent = App.Library.Entries.Take(40).Where(e => File.Exists(e.Path)).Take(4).ToList();
         if (recent.Count > 0)
         {
             var bar = new DockPanel { Margin = new(16, 2, 12, 4) };
-            bar.Children.Add(Ui.Button(null, L.T("Verlauf leeren", "Clear history"), () =>
+            bar.Children.Add(Ui.Button(null, L.T("Alle anzeigen", "Show all"), () =>
             {
-                s.History.Clear();
-                s.Save();
                 CloseOnce();
+                App.ShowHistory();
             }, "Link").At(Dock.Right));
             var t = Ui.Text(L.T("ZULETZT", "RECENT"), "Group");
             t.Margin = new(0);
@@ -157,12 +166,13 @@ public sealed class Flyout : TrayPane
         };
     }
 
-    private Button Recent(string file)
+    private Button Recent(Entry entry)
     {
+        var file = entry.Path;
         var d = new DockPanel();
-        d.Children.Add(new Border { Width = 52, Height = 34, CornerRadius = new(5), Margin = new(0, 0, 12, 0), Background = Thumb(file) is { } t ? new ImageBrush(t) { Stretch = Stretch.UniformToFill } : null });
-        d.Children.Add(Ui.Down(new TextBlock { Text = System.IO.Path.GetFileName(file), Style = Ui.Style("Title"), FontSize = 12.5, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis },
-            Ui.Text(File.GetLastWriteTime(file).ToString("g"))));
+        d.Children.Add(new Border { Width = 52, Height = 34, CornerRadius = new(5), Margin = new(0, 0, 12, 0), Background = HistoryWindow.Thumb(file, 160) is { } t ? new ImageBrush(t) { Stretch = Stretch.UniformToFill } : null });
+        d.Children.Add(Ui.Down(new TextBlock { Text = entry.Name, Style = Ui.Style("Title"), FontSize = 12.5, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis },
+            Ui.Text(entry.Time.ToString("g"))));
         var b = new Button { Style = Ui.Style("MenuRow"), Content = d, Padding = new(10, 5, 10, 5) };
         Ui.Tip(b, L.T("Im Editor öffnen; Rechtsklick für mehr", "Open in editor; right-click for more"));
         b.Click += (_, _) =>
@@ -187,26 +197,6 @@ public sealed class Flyout : TrayPane
         {
             App.Log(e);
             Toast.Show(null, L.T("Bild lässt sich nicht kopieren", "Can't copy the image"), System.IO.Path.GetFileName(file) + ": " + e.Message, null, error: true);
-        }
-    }
-
-    private static BitmapImage? Thumb(string file)
-    {
-        try
-        {
-            var b = new BitmapImage();
-            b.BeginInit();
-            b.CacheOption = BitmapCacheOption.OnLoad; // Datei nicht gesperrt halten
-            b.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
-            b.DecodePixelWidth = 160;
-            b.UriSource = new Uri(file);
-            b.EndInit();
-            b.Freeze();
-            return b;
-        }
-        catch (Exception e) when (e is IOException or NotSupportedException or UnauthorizedAccessException or ArgumentException or UriFormatException)
-        {
-            return null;
         }
     }
 }
@@ -303,7 +293,9 @@ public sealed class Toast : TrayPane
         if (path != null)
         {
             var links = Ui.Across(Ui.Button(null, L.T("Im Ordner zeigen", "Show in folder"), () => Go(() => App.Reveal(path)), "Link"),
-                Ui.Button(null, L.T("Bearbeiten", "Edit"), () => Go(() => App.Open(path)), "Link"));
+                path.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)
+                    ? Ui.Button(null, L.T("Öffnen", "Open"), () => Go(() => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose()), "Link")
+                    : Ui.Button(null, L.T("Bearbeiten", "Edit"), () => Go(() => App.Open(path)), "Link"));
             links.Margin = new(-5, 3, 0, -3);
             body.Children.Add(links);
         }

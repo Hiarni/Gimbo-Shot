@@ -16,6 +16,7 @@ public partial class App : Application
     private Tray? _tray;
     private SettingsWindow? _window;
     private readonly DispatcherTimer _updateTimer = new() { Interval = TimeSpan.FromHours(6) };
+    private readonly DispatcherTimer _tidyTimer = new() { Interval = TimeSpan.FromHours(1) };
     private static readonly HttpClient Http = AppUpdate.CreateClient();
     private static System.Media.SoundPlayer? _click;
 
@@ -33,6 +34,7 @@ public partial class App : Application
     public static event Action? UpdateChanged;
 
     public static Settings Settings { get; internal set; } = new();
+    public static Library Library { get; internal set; } = new(null);
     public static Hotkeys? Keys { get; private set; }
     /// <summary>Kurzer Satz, wenn ein Kürzel nicht zu haben war, sonst null.</summary>
     public static string? KeyWarning { get; private set; }
@@ -90,6 +92,8 @@ public partial class App : Application
         var first = Settings.FirstStart;
         Settings = Settings.Load();
         if (first) Settings.Save();
+        Library = new Library(Settings.Dir);
+        TakeOldHistory();
         L.Use(Settings.Language);
         Design.Apply(Settings.Theme);
         Design.Watch();
@@ -100,6 +104,9 @@ public partial class App : Application
         if (KeyWarning != null) Toast.Show(null, KeyWarning, L.T("Hier klicken, um die Tasten zu ändern", "Click here to change the keys"), null, error: true, click: () => ShowSettings("keys"));
         if (Environment.ProcessPath is { } exe && !Dev) AppUpdate.CleanupOld(exe);
         Task.Run(Targets.CleanTemp);
+        _tidyTimer.Tick += (_, _) => Tidy();
+        _tidyTimer.Start();
+        Dispatcher.BeginInvoke(Tidy, DispatcherPriority.ApplicationIdle);
         if (!Dev)
         {
             _updateTimer.Tick += (_, _) => _ = CheckUpdate(automatic: true);
@@ -170,6 +177,10 @@ public partial class App : Application
             (s.KeyCode, () => Shooter.Take(Mode.Code)),
             (s.KeyScroll, () => Shooter.Take(Mode.Scroll)),
             (s.KeyElement, () => Shooter.Take(Mode.Element)),
+            (s.KeyGuide, GuideBar.Toggle),
+            (s.KeyCompare, () => Shooter.Take(Mode.Compare)),
+            (s.KeyHistory, () => ShowHistory()),
+            .. s.Presets.Select(p => (p.Key, (Action)(() => Shooter.Take(p.Mode, p)))),
         ]);
         var rival = Keys.Taken.Count > 0 && Keys.Taken.Any(k => k.Contains("PrintScreen")) ? Hotkeys.Rival() : null;
         KeyWarning = Keys.Twice.Count > 0 ? L.T($"Doppelt vergeben: {string.Join(", ", Keys.Twice.Select(Hotkeys.Show))}", $"Used twice: {string.Join(", ", Keys.Twice.Select(Hotkeys.Show))}")
@@ -205,16 +216,61 @@ public partial class App : Application
         old.Close();
     }
 
-    public static void Remember(string path)
+    public static void Remember(Shot shot, string path)
     {
         var s = Settings;
+        _ = Library.Release(shot);
         if (s.KeepHistory)
         {
-            s.History.RemoveAll(p => p.Equals(path, StringComparison.OrdinalIgnoreCase));
-            s.History.Insert(0, path);
-            if (s.History.Count > 12) s.History.RemoveRange(12, s.History.Count - 12);
+            Library.Add(path, shot.Title, shot.Time, shot.Image.PixelWidth, shot.Image.PixelHeight);
+            ReadSoon();
         }
         s.Save();
+    }
+
+    private static DispatcherTimer? _readTimer;
+
+    /// <summary>Text für die Suche lesen, aber erst wenn gerade nichts mehr aufgenommen wird.</summary>
+    public static void ReadSoon()
+    {
+        if (Settings.ReadOnly || !Settings.SearchText) return;
+        if (_readTimer == null)
+        {
+            _readTimer = new() { Interval = TimeSpan.FromSeconds(4) };
+            _readTimer.Tick += (_, _) =>
+            {
+                if (Shooter.Busy) return;
+                _readTimer.Stop();
+                _ = Library.ReadTexts();
+            };
+        }
+        _readTimer.Stop();
+        _readTimer.Start();
+    }
+
+    /// <summary>Fristen für Verlauf und Papierkorb anwenden.</summary>
+    private static void Tidy()
+    {
+        Library.Clean(Settings, DateTime.Now);
+        ReadSoon();
+    }
+
+    private static void TakeOldHistory()
+    {
+        if (Settings.History is not { } old) return;
+        foreach (var f in old.AsEnumerable().Reverse().Where(File.Exists))
+            Library.Add(f, "", File.GetLastWriteTime(f), 0, 0);
+        Settings.History = null;
+        Settings.Save();
+    }
+
+    public static void ShowHistory(bool trash = false)
+    {
+        var w = Current.Windows.OfType<HistoryWindow>().FirstOrDefault();
+        if (w == null) (w = new HistoryWindow(trash)).Show();
+        else if (trash) w.Go(true);
+        if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal;
+        w.Activate();
     }
 
     public static void Open(string path)
@@ -293,7 +349,7 @@ public partial class App : Application
     /// <summary>Offene Editoren, angeheftete Bilder oder eine laufende Aufnahme gingen beim Neustart verloren: warten.</summary>
     private bool InUse(bool settings) => Shooter.Busy || Windows.OfType<Window>().Any(w => Holds(w, settings));
 
-    internal static bool Holds(Window w, bool settings) => w is EditorWindow or TargetMenu or PinWindow or Capture.Overlay || settings && w is SettingsWindow;
+    internal static bool Holds(Window w, bool settings) => w is EditorWindow or TargetMenu or PinWindow or Capture.Overlay or GuideBar or GuideWindow or CompareWindow || settings && w is SettingsWindow or HistoryWindow;
 
     /// <summary>Geladen, aber noch ist etwas offen.</summary>
     public static bool UpdateWaits { get; private set; }
@@ -368,6 +424,12 @@ public partial class App : Application
             w.Close();
             if (w.IsVisible) return;
         }
+        foreach (var w in Windows.OfType<GuideWindow>().ToArray())
+        {
+            w.Close();
+            if (w.IsVisible) return;
+        }
+        if (Windows.OfType<GuideBar>().FirstOrDefault() is { } bar && !bar.Discard()) return;
         _updateTimer.Stop();
         Keys?.Dispose();
         _tray?.Dispose();

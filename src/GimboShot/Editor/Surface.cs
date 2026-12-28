@@ -4,12 +4,12 @@ using System.Windows.Media;
 
 namespace GimboShot.Editor;
 
-public enum Tool { Select, Rect, Ellipse, Line, Arrow, Free, Text, Bubble, Counter, Highlight, Obscure, Crop }
+public enum Tool { Select, Rect, Ellipse, Line, Arrow, Free, Text, Bubble, Counter, Highlight, Obscure, Words, Crop }
 
 /// <summary>Zeichenfläche: zeigt das Bild und nimmt die Maus entgegen. Eine Einheit = ein Bildpixel.</summary>
 public sealed class Surface : FrameworkElement
 {
-    private enum Drag { None, Create, Move, Handle, Marquee, Crop }
+    private enum Drag { None, Create, Move, Handle, Marquee, Crop, Words }
 
     private Drag _drag;
     private int _handle;
@@ -27,6 +27,58 @@ public sealed class Surface : FrameworkElement
     public Rect? CropRect { get; private set; }
     /// <summary>0 frei, 1 senkrechter Streifen über die ganze Höhe, 2 waagrechter über die ganze Breite.</summary>
     public int CropMode { get; set; }
+    /// <summary>Erkannte Zeilen beim Werkzeug „Text“; null, solange gelesen wird.</summary>
+    public IReadOnlyList<Output.Word[]>? Lines
+    {
+        get => _lines;
+        set
+        {
+            _lines = value;
+            _words = value == null ? [] : [.. value.SelectMany((l, i) => l.Select(w => (w, i)))];
+            _from = _to = -1;
+            SelectionChanged?.Invoke();
+            InvalidateVisual();
+        }
+    }
+
+    private IReadOnlyList<Output.Word[]>? _lines;
+    private (Output.Word Word, int Line)[] _words = [];
+    private int _from = -1, _to = -1;
+
+    /// <summary>Markierter Text, Zeilen getrennt.</summary>
+    public string MarkedText
+    {
+        get
+        {
+            if (_from < 0) return "";
+            int a = Math.Min(_from, _to), b = Math.Max(_from, _to);
+            return string.Join(Environment.NewLine, _words[a..(b + 1)].GroupBy(w => w.Line).Select(g => string.Join(' ', g.Select(w => w.Word.Text))));
+        }
+    }
+
+    public void MarkAllText()
+    {
+        if (_words.Length == 0) return;
+        (_from, _to) = (0, _words.Length - 1);
+        SelectionChanged?.Invoke();
+        InvalidateVisual();
+    }
+
+    /// <summary>Das Wort an der Stelle, sonst das nächste derselben Zeile; -1 weitab von allem Text.</summary>
+    private int WordAt(Point p, bool near)
+    {
+        var best = -1;
+        var least = near ? double.MaxValue : 6 / _zoom + 4;
+        for (var i = 0; i < _words.Length; i++)
+        {
+            var b = _words[i].Word.Box;
+            double dx = Math.Max(0, Math.Max(b.Left - p.X, p.X - b.Right)), dy = Math.Max(0, Math.Max(b.Top - p.Y, p.Y - b.Bottom)), d = dx + dy * 6;
+            if (d >= least) continue;
+            (best, least) = (i, d);
+        }
+        return best;
+    }
+
     public Func<Kind, Shape> StyleOf { get; set; } = Shape.Default;
 
     public event Action? SelectionChanged, Changed;
@@ -53,7 +105,10 @@ public sealed class Surface : FrameworkElement
             _tool = value;
             CropRect = null;
             if (value is not Tool.Select) Selected.Clear();
-            Cursor = value == Tool.Select ? Cursors.Arrow : Cursors.Cross;
+            Cursor = value == Tool.Select ? Cursors.Arrow : value == Tool.Words ? Cursors.IBeam : Cursors.Cross;
+            _lines = null;
+            _words = [];
+            _from = _to = -1;
             SelectionChanged?.Invoke();
             InvalidateVisual();
         }
@@ -148,6 +203,19 @@ public sealed class Surface : FrameworkElement
             _drag = Drag.Crop;
             return;
         }
+        if (_tool == Tool.Words)
+        {
+            _from = _to = WordAt(p, false);
+            if (clicks == 3 && _from >= 0) // ganze Zeile
+            {
+                var line = _words[_from].Line;
+                (_from, _to) = (Array.FindIndex(_words, w => w.Line == line), Array.FindLastIndex(_words, w => w.Line == line));
+            }
+            else if (_from >= 0) _drag = Drag.Words;
+            SelectionChanged?.Invoke();
+            InvalidateVisual();
+            return;
+        }
         if (clicks == 2 && ShapeAt(p) is { HasText: true } t)
         {
             Pick(t);
@@ -199,6 +267,12 @@ public sealed class Surface : FrameworkElement
         var shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
         switch (_drag)
         {
+            case Drag.None when _tool == Tool.Words:
+                Cursor = WordAt(p, false) >= 0 ? Cursors.IBeam : Cursors.Arrow;
+                return;
+            case Drag.Words:
+                _to = WordAt(p, true);
+                break;
             case Drag.None:
                 Cursor = HandleAt(p) is >= 0 and var i ? HandleCursor(i) : Selected.Any(s => s.Hit(p, 4 / _zoom)) || _tool == Tool.Select && ShapeAt(p) != null ? Cursors.SizeAll
                     : _tool == Tool.Select ? Cursors.Arrow : Cursors.Cross;
@@ -337,7 +411,7 @@ public sealed class Surface : FrameworkElement
             case Drag.Marquee:
                 if (_marquee is { Width: > 2, Height: > 2 }) Pick([.. Doc.Shapes.Where(s => _marquee.Contains(s.Box))]);
                 break;
-            case Drag.Crop:
+            case Drag.Crop or Drag.Words:
                 SelectionChanged?.Invoke();
                 break;
             case Drag.Move or Drag.Handle when _marked:
@@ -412,6 +486,19 @@ public sealed class Surface : FrameworkElement
             foreach (var h in Handles(s)) dc.DrawEllipse(Brushes.White, new Pen(accent, 1.6 * u), h, 4.5 * u, 4.5 * u);
         }
         if (_drag == Drag.Marquee) dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(0x22, 0xE8, 0x8A, 0x4A)), dashed, _marquee);
+        for (var i = 0; i < _words.Length; i++)
+        {
+            var b = _words[i].Word.Box;
+            var on = _from >= 0 && i >= Math.Min(_from, _to) && i <= Math.Max(_from, _to);
+            if (on)
+            {
+                // Lücke zum nächsten markierten Wort derselben Zeile mitfärben
+                if (i < Math.Max(_from, _to) && _words[i + 1].Line == _words[i].Line) b.Union(new Point(_words[i + 1].Word.Box.Left, b.Top));
+                b.Inflate(0, 2);
+                dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(0x66, 0x2F, 0x80, 0xED)), null, b);
+            }
+            else dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(0x1C, 0x2F, 0x80, 0xED)), null, b);
+        }
         if (_tool != Tool.Crop) return;
         var dim = new SolidColorBrush(Color.FromArgb(0x80, 0, 0, 0));
         if (CropRect is not { } c) return;

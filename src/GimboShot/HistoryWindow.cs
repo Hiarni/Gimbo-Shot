@@ -1,0 +1,412 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using GimboShot.Output;
+using GimboShot.Services;
+
+namespace GimboShot;
+
+/// <summary>Alle Aufnahmen mit Suche über den Text im Bild, daneben der Papierkorb.</summary>
+public sealed class HistoryWindow : Window
+{
+    private const int Batch = 60;
+
+    private readonly TextBox _search = new() { VerticalAlignment = VerticalAlignment.Center, Padding = new(34, 7, 10, 7), VerticalContentAlignment = VerticalAlignment.Center };
+    private readonly ListBox _list = new() { SelectionMode = SelectionMode.Extended, BorderThickness = new(0), Background = Brushes.Transparent, Padding = new(14, 6, 6, 14) };
+    private readonly Border _tabs = new();
+    private readonly StackPanel _empty = new() { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 420 };
+    private readonly WrapPanel _actions = new() { HorizontalAlignment = HorizontalAlignment.Right };
+    private readonly TextBlock _info = Ui.Text("");
+    private readonly DispatcherTimer _typing = new() { Interval = TimeSpan.FromMilliseconds(180) };
+    private List<object> _all = [];
+    private bool _trash;
+    private int _run;
+
+    private static Library Lib => App.Library;
+
+    public HistoryWindow() : this(false) { }
+
+    public HistoryWindow(bool trash)
+    {
+        _trash = trash;
+        Title = L.T("Gimbo Shot · Verlauf", "Gimbo Shot · History");
+        Icon = new BitmapImage(new Uri("pack://application:,,,/GimboShot;component/Assets/icon-32.png"));
+        Width = Math.Min(1080, SystemParameters.WorkArea.Width - 40);
+        Height = Math.Min(740, SystemParameters.WorkArea.Height - 40);
+        MinWidth = 620;
+        MinHeight = 400;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Design.Dress(this);
+
+        var lens = Ui.Glyph("\uE721", 14, "Text2");
+        lens.HorizontalAlignment = HorizontalAlignment.Left;
+        lens.Margin = new(12, 0, 0, 0);
+        lens.IsHitTestVisible = false;
+        var hint = Ui.Text(L.T("Suchen: Text im Bild, Titel oder Datum", "Search: text in the image, title or date"));
+        hint.VerticalAlignment = VerticalAlignment.Center;
+        hint.Margin = new(36, 0, 0, 0);
+        hint.IsHitTestVisible = false;
+        _search.TextChanged += (_, _) =>
+        {
+            hint.Visibility = _search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            _typing.Stop();
+            _typing.Start();
+        };
+        System.Windows.Automation.AutomationProperties.SetName(_search, L.T("Suchen", "Search"));
+        _typing.Tick += (_, _) =>
+        {
+            _typing.Stop();
+            Fill();
+        };
+        var settings = Ui.Button("\uE713", null, () => App.Me.ShowSettings("history"), "Ghost");
+        Ui.Tip(settings, L.T("Fristen und Papierkorb einstellen", "Set time limits and recycle bin"));
+        settings.Margin = new(8, 0, 0, 0);
+        _tabs.Margin = new(0, 0, 14, 0);
+        var top = new DockPanel { Margin = new(20, 12, 16, 10) };
+        top.Children.Add(_tabs);
+        top.Children.Add(settings.At(Dock.Right));
+        top.Children.Add(new Grid { Children = { _search, hint, lens } });
+
+        var panel = new FrameworkElementFactory(typeof(WrapPanel));
+        _list.ItemsPanel = new(panel);
+        ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
+        System.Windows.Automation.AutomationProperties.SetName(_list, L.T("Aufnahmen", "Captures"));
+        _list.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, e) =>
+        {
+            if (e.VerticalOffset + e.ViewportHeight > e.ExtentHeight - 400) More();
+        }));
+        _list.SelectionChanged += (_, _) => ShowActions();
+        _list.MouseDoubleClick += (_, e) =>
+        {
+            if (e.ChangedButton == MouseButton.Left && (e.OriginalSource as DependencyObject) is { } o && ItemsControl.ContainerFromElement(_list, o) is ListBoxItem) OpenChosen();
+        };
+        _list.KeyDown += (_, e) =>
+        {
+            e.Handled = true;
+            if (e.Key == Key.Enter) OpenChosen();
+            else if (e.Key == Key.Delete) DeleteChosen();
+            else if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control && !_trash) CopyChosen();
+            else e.Handled = false;
+        };
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control || e.Key == Key.F3) _search.Focus();
+            else if (e.Key == Key.Escape && _search.Text.Length > 0) _search.Clear();
+            else if (e.Key == Key.Escape) Close();
+            else return;
+            e.Handled = true;
+        };
+
+        _info.VerticalAlignment = VerticalAlignment.Center;
+        _info.TextWrapping = TextWrapping.NoWrap;
+        _info.TextTrimming = TextTrimming.CharacterEllipsis;
+        var foot = new DockPanel { Margin = new(20, 8, 14, 8), MinHeight = 34 };
+        foot.Children.Add(_actions.At(Dock.Right));
+        foot.Children.Add(_info);
+        var root = new DockPanel();
+        root.Children.Add(top.At(Dock.Top));
+        root.Children.Add(new Border { BorderThickness = new(0, 1, 0, 0), Child = foot }.Res(Border.BorderBrushProperty, "Line1").At(Dock.Bottom));
+        root.Children.Add(new Border { BorderThickness = new(0, 1, 0, 0), Child = new Grid { Children = { _list, _empty } } }.Res(Border.BorderBrushProperty, "Line1").Res(Border.BackgroundProperty, "Side1"));
+        Content = root;
+
+        Lib.Changed += OnChanged;
+        Closed += (_, _) =>
+        {
+            Lib.Changed -= OnChanged;
+            _typing.Stop();
+        };
+        Loaded += (_, _) =>
+        {
+            _search.Focus();
+            if (!Settings.ReadOnly) _ = Lib.ReadTexts(); // Texte, die noch fehlen
+        };
+        Go(trash);
+    }
+
+    private bool _quiet;
+
+    private void OnChanged()
+    {
+        if (_quiet) return;
+        _quiet = true; // mehrere Änderungen hintereinander nur einmal zeigen
+        Dispatcher.BeginInvoke(() =>
+        {
+            _quiet = false;
+            if (IsLoaded) Fill(keep: true);
+        }, DispatcherPriority.Background);
+    }
+
+    public void Go(bool trash)
+    {
+        _trash = trash;
+        Tabs();
+        Fill();
+    }
+
+    private void Tabs()
+    {
+        var n = Lib.Trash.Count;
+        _tabs.Child = n > 0 || _trash || App.Settings.TrashMode == "own"
+            ? Ui.Segments([(false, L.T("Aufnahmen", "Captures")), (true, L.T("Papierkorb", "Recycle bin") + (n > 0 ? $" ({n})" : ""))], _trash, v => Dispatcher.BeginInvoke(() => Go(v)))
+            : null;
+    }
+
+    private void Fill(bool keep = false)
+    {
+        var chosen = keep ? _list.SelectedItems.OfType<ListBoxItem>().Select(i => i.Tag).ToHashSet() : [];
+        var shown = keep ? _list.Items.Count : 0;
+        var offset = keep && Scroller is { } s ? s.VerticalOffset : 0;
+        if (keep) Tabs();
+        var q = _search.Text.Trim();
+        var before = _all;
+        if (_trash)
+        {
+            var hit = Library.Search(Lib.Trash.Select(t => t.Entry), q).ToHashSet();
+            _all = [.. Lib.Trash.Where(t => hit.Contains(t.Entry)).OrderByDescending(t => t.Deleted)];
+        }
+        else _all = [.. Library.Search(Lib.Entries, q)];
+        if (keep && _all.SequenceEqual(before))
+        {
+            ShowActions(); // nur Text dazugekommen: die Bilder nicht neu laden
+            return;
+        }
+        _run++;
+        var focus = keep && _list.IsKeyboardFocusWithin ? Math.Max(0, _list.SelectedIndex) : -1;
+        _list.Items.Clear();
+        do More();
+        while (_list.Items.Count < Math.Min(shown, _all.Count));
+        foreach (ListBoxItem i in _list.Items)
+            if (chosen.Contains(i.Tag)) i.IsSelected = true;
+        if (keep) Scroller?.ScrollToVerticalOffset(offset);
+        else Scroller?.ScrollToTop();
+        // Nach dem Löschen geht es mit den Pfeiltasten an derselben Stelle weiter
+        if (focus >= 0 && _list.Items.Count > 0) Dispatcher.BeginInvoke(() => ((UIElement)_list.Items[Math.Min(focus, _list.Items.Count - 1)]!).Focus(), DispatcherPriority.Loaded);
+        Empty(q);
+        ShowActions();
+    }
+
+    private ScrollViewer? Scroller => VisualTreeHelper.GetChildrenCount(_list) > 0 ? Find(_list) : null;
+
+    private static ScrollViewer? Find(DependencyObject d)
+    {
+        if (d is ScrollViewer s) return s;
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++)
+            if (Find(VisualTreeHelper.GetChild(d, i)) is { } r) return r;
+        return null;
+    }
+
+    private void Empty(string q)
+    {
+        _empty.Children.Clear();
+        _empty.Visibility = _all.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_all.Count > 0) return;
+        var (glyph, title, text) = q.Length > 0 ? ("\uE721", L.T("Nichts gefunden", "Nothing found"), L.T("Probier ein kürzeres oder anderes Wort.", "Try a shorter or different word."))
+            : _trash ? ("\uE74D", L.T("Der Papierkorb ist leer", "The recycle bin is empty"), "")
+            : !App.Settings.KeepHistory ? ("\uE81C", L.T("Der Verlauf ist abgeschaltet", "History is turned off"), L.T("Einschalten kannst du ihn unter Einstellungen › Verlauf.", "Turn it on under Settings › History."))
+            : ("\uE81C", L.T("Noch keine Aufnahmen", "No captures yet"), L.T("Was du speicherst, erscheint hier.", "Whatever you save appears here."));
+        var g = Ui.Glyph(glyph, 34, "Text2");
+        g.Margin = new(0, 0, 0, 12);
+        var t = Ui.Text(title, "Title");
+        t.HorizontalAlignment = HorizontalAlignment.Center;
+        var b = Ui.Text(text);
+        b.TextAlignment = TextAlignment.Center;
+        b.Margin = new(0, 4, 0, 0);
+        _empty.Children.Add(g);
+        _empty.Children.Add(t);
+        _empty.Children.Add(b);
+    }
+
+    private void More()
+    {
+        var q = _search.Text.Trim();
+        foreach (var x in _all.Skip(_list.Items.Count).Take(Batch).ToList()) _list.Items.Add(Card(x, q));
+    }
+
+    // ---- Karten
+
+    private ListBoxItem Card(object x, string query)
+    {
+        var e = x as Entry ?? ((Trashed)x).Entry;
+        var file = x is Trashed t ? Lib.FileOf(t) : e.Path;
+        var pic = new Border { Height = 124, CornerRadius = new(7), ClipToBounds = true }.Res(Border.BackgroundProperty, "Field1");
+        var name = new TextBlock { Text = e.Name, Style = Ui.Style("Title"), FontSize = 12.5, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new(0, 8, 0, 0) };
+        var when = x is Trashed d ? Rest(d) : Day(e.Time) + (e.Own ? L.T("  ·  nicht gespeichert", "  ·  not saved") : "");
+        var body = Ui.Down(pic, name, One(when));
+        if (query.Length > 0 && Library.Snippet(e, query) is { } s) body.Children.Add(One(L.T($"„{s}“", $"“{s}”")));
+        var i = new ListBoxItem { Tag = x, Style = Ui.Style("Tile"), Width = 214, Margin = new(4), Padding = new(9), Content = body, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Top };
+        System.Windows.Automation.AutomationProperties.SetName(i, e.Name + ", " + when);
+        i.PreviewMouseRightButtonDown += (_, _) =>
+        {
+            if (!i.IsSelected)
+            {
+                _list.UnselectAll();
+                i.IsSelected = true;
+            }
+        };
+        i.ContextMenuOpening += (_, _) => i.ContextMenu = MenuFor();
+        i.ContextMenu = new();
+        Load(pic, file, _run);
+        return i;
+    }
+
+    private static TextBlock One(string s) => new() { Text = s, Style = Ui.Style("Sub"), TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis };
+
+    private static string Day(DateTime t)
+    {
+        var days = (DateTime.Today - t.Date).Days;
+        return (days == 0 ? L.T("Heute", "Today") : days == 1 ? L.T("Gestern", "Yesterday") : t.ToString("d")) + " · " + t.ToString("t");
+    }
+
+    private static string Rest(Trashed t)
+    {
+        if (App.Settings.TrashDays == 0) return L.T("gelöscht ", "deleted ") + t.Deleted.ToString("d");
+        var n = Math.Max(0, (int)Math.Ceiling((t.Deleted.AddDays(App.Settings.TrashDays) - DateTime.Now).TotalDays));
+        return n <= 1 ? L.T("noch bis morgen", "until tomorrow") : L.T($"noch {n} Tage", $"{n} days left");
+    }
+
+    private async void Load(Border pic, string file, int run)
+    {
+        var b = await Task.Run(() => run == _run ? Thumb(file) : null);
+        if (run != _run) return;
+        if (b == null)
+        {
+            var g = Ui.Glyph("\uEB90", 22, "Text2");
+            Ui.Tip(pic, L.T("Die Datei ist nicht (mehr) da", "The file isn't there (any more)"));
+            pic.Child = g;
+            return;
+        }
+        // Immer das ganze Bild; Kleines nicht aufblasen
+        var small = b.PixelWidth < 196 && b.PixelHeight < 124;
+        pic.Background = new ImageBrush(b) { Stretch = small ? Stretch.None : Stretch.Uniform };
+        RenderOptions.SetBitmapScalingMode(pic, BitmapScalingMode.HighQuality);
+    }
+
+    internal static BitmapSource? Thumb(string file, int width = 400)
+    {
+        try
+        {
+            // Datei ganz lesen und gleich wieder loslassen: sonst ließe sie sich nicht löschen
+            using var ms = new MemoryStream(File.ReadAllBytes(file));
+            var real = BitmapDecoder.Create(ms, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0].PixelWidth;
+            ms.Position = 0;
+            var b = new BitmapImage();
+            b.BeginInit();
+            b.CacheOption = BitmapCacheOption.OnLoad;
+            if (real > width) b.DecodePixelWidth = width;
+            b.StreamSource = ms;
+            b.EndInit();
+            b.Freeze();
+            return b;
+        }
+        catch (Exception e) when (e is IOException or NotSupportedException or UnauthorizedAccessException or ArgumentException or FileFormatException or OverflowException or System.Runtime.InteropServices.COMException)
+        {
+            return null;
+        }
+    }
+
+    // ---- Befehle
+
+    private List<T> Chosen<T>() => [.. _list.SelectedItems.OfType<ListBoxItem>().Select(i => i.Tag).OfType<T>()];
+
+    private (string Glyph, string Name, string? Key, Action Run)[] Commands()
+    {
+        if (_trash)
+            return
+            [
+                ("\uE7A7", L.T("Wiederherstellen", "Restore"), "Enter", OpenChosen),
+                ("\uE74D", L.T("Endgültig löschen", "Delete permanently"), L.T("Entf", "Del"), DeleteChosen),
+            ];
+        var one = _list.SelectedItems.Count == 1;
+        List<(string, string, string?, Action)> list = [("\uE70F", L.T("Öffnen", "Open"), "Enter", OpenChosen)];
+        if (one)
+        {
+            list.Add(("\uE8C8", L.T("Kopieren", "Copy"), L.T("Strg+C", "Ctrl+C"), CopyChosen));
+            if (Chosen<Entry>() is [{ Text.Length: > 0 } e]) list.Add(("\uE8D2", L.T("Text kopieren", "Copy text"), null, async () => await Targets.SetClipboard(new DataObject(DataFormats.UnicodeText, e.Text.ReplaceLineEndings()))));
+            if (Chosen<Entry>() is [{ Own: false } f]) list.Add(("\uE838", L.T("Im Ordner zeigen", "Show in folder"), null, () => App.Reveal(f.Path)));
+        }
+        list.Add(("\uE711", L.T("Nur aus dem Verlauf", "Only from history"), null, () => Lib.Forget(Chosen<Entry>())));
+        list.Add(("\uE74D", L.T("Löschen", "Delete"), L.T("Entf", "Del"), DeleteChosen));
+        return [.. list];
+    }
+
+    private ContextMenu MenuFor() => Ui.Menu([.. Commands().Select(c => ((string?)c.Glyph, c.Name, c.Key, (Action?)c.Run))]);
+
+    private void ShowActions()
+    {
+        _actions.Children.Clear();
+        var n = _list.SelectedItems.Count;
+        if (n > 0)
+            foreach (var c in Commands())
+            {
+                var b = Ui.Button(c.Glyph, c.Name, c.Run, "Ghost");
+                b.Margin = new(4, 0, 0, 0);
+                _actions.Children.Add(b);
+            }
+        else if (_trash && Lib.Trash.Count > 0) _actions.Children.Add(Ui.Button("\uE74D", L.T("Papierkorb leeren …", "Empty recycle bin …"), () => Purge([.. Lib.Trash]), "Ghost"));
+        var unread = !_trash && App.Settings.SearchText && !Lib.NoReader ? Lib.Entries.Count(e => e.Text == null) : 0;
+        _info.Text = n > 0 ? L.T($"{n} ausgewählt", $"{n} selected")
+            : (_all.Count == 1 ? L.T("1 Bild", "1 image") : L.T($"{_all.Count} Bilder", $"{_all.Count} images"))
+            + (Lib.NoReader && !_trash ? L.T("  ·  Windows hat keine Texterkennung installiert", "  ·  Windows has no text recognition installed") : unread > 0 ? L.T($"  ·  Text wird gelesen, noch {unread}", $"  ·  reading text, {unread} left") : "");
+    }
+
+    private void OpenChosen()
+    {
+        if (_trash)
+        {
+            var list = Chosen<Trashed>();
+            var bad = list.Count(t => !Lib.Restore(t));
+            if (bad > 0) Ui.Ask(this, L.T("Nicht alles wiederhergestellt", "Not everything was restored"), L.T($"{bad} Bild(er) sind noch im Papierkorb. Ist der alte Ordner erreichbar?", $"{bad} image(s) are still in the bin. Is the old folder reachable?"), "OK");
+            return;
+        }
+        foreach (var e in Chosen<Entry>().Take(8)) App.Open(e.Path);
+    }
+
+    private async void CopyChosen()
+    {
+        if (Chosen<Entry>() is not [{ } e]) return;
+        try
+        {
+            await Targets.Copy(ImageFiles.Read(e.Path));
+        }
+        catch (Exception x)
+        {
+            App.Log(x);
+            Ui.Ask(this, L.T("Bild lässt sich nicht kopieren", "Can't copy the image"), e.Name + ": " + x.Message, "OK");
+        }
+    }
+
+    private void DeleteChosen()
+    {
+        if (_trash)
+        {
+            Purge(Chosen<Trashed>());
+            return;
+        }
+        var list = Chosen<Entry>();
+        if (list.Count == 0) return;
+        var mode = App.Settings.TrashMode;
+        if (mode == "none" && Ui.Ask(this, list.Count == 1 ? L.T("Bild endgültig löschen?", "Delete the image permanently?") : L.T($"{list.Count} Bilder endgültig löschen?", $"Delete {list.Count} images permanently?"),
+                L.T("Der Papierkorb ist abgeschaltet, das lässt sich nicht rückgängig machen.", "The recycle bin is turned off, this can't be undone."), L.T("Löschen", "Delete"), L.T("Abbrechen", "Cancel")) != 0) return;
+        var failed = Lib.Delete(list, mode);
+        if (failed.Count > 0) Ui.Ask(this, L.T("Nicht alles gelöscht", "Not everything was deleted"), L.T("Noch in Benutzung oder geschützt: ", "Still in use or protected: ") + string.Join(", ", failed.Take(5).Select(f => f.Name)), "OK");
+    }
+
+    private void Purge(List<Trashed> list)
+    {
+        if (list.Count == 0) return;
+        if (Ui.Ask(this, list.Count == 1 ? L.T("Bild endgültig löschen?", "Delete the image permanently?") : L.T($"{list.Count} Bilder endgültig löschen?", $"Delete {list.Count} images permanently?"),
+                L.T("Das lässt sich nicht rückgängig machen.", "This can't be undone."), L.T("Löschen", "Delete"), L.T("Abbrechen", "Cancel")) == 0) Lib.Purge(list);
+    }
+
+    /// <summary>Für Bilder und Tests.</summary>
+    internal ListBox List => _list;
+    internal void Find(string text)
+    {
+        _search.Text = text;
+        _typing.Stop();
+        Fill();
+    }
+}

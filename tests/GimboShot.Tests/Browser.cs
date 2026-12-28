@@ -11,6 +11,22 @@ public sealed class LiveFactAttribute : FactAttribute
     public LiveFactAttribute()
     {
         if (Environment.GetEnvironmentVariable("GIMBO_SHOT_LIVE") != "1") Skip = "Nur mit GIMBO_SHOT_LIVE=1";
+        else if (Idle < 20) Skip = "Der PC wird gerade benutzt: Maus und Fenster kämen sich in die Quere";
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LastInput { public uint Size, Time; }
+
+    [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInput i);
+
+    // Einmal beim Start gemessen: danach zählen auch die Klicks der Tests selbst
+    private static readonly double Idle = Measure();
+
+    private static double Measure()
+    {
+        if (Environment.GetEnvironmentVariable("CI") == "true") return double.MaxValue;
+        var i = new LastInput { Size = 8 };
+        return GetLastInputInfo(ref i) ? unchecked((uint)Environment.TickCount - i.Time) / 1000.0 : 0;
     }
 }
 

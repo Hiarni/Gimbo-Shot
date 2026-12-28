@@ -14,14 +14,16 @@ public sealed record Word(string Text, Rect Box);
 /// <summary>Texterkennung von Windows, ganz ohne Internet.</summary>
 public static class Reader
 {
+    public static bool Available => OcrEngine.TryCreateFromUserProfileLanguages() != null;
+
     /// <summary>Zeilen von oben nach unten. Hohe Bilder werden in Streifen gelesen, sonst müsste die Schrift dafür zu klein werden.</summary>
     public static async Task<List<Word[]>> Lines(BitmapSource img)
     {
         var engine = OcrEngine.TryCreateFromUserProfileLanguages()
             ?? throw new InvalidOperationException(L.T("In Windows ist keine Texterkennung installiert (Einstellungen › Zeit und Sprache › Sprache).", "Windows has no text recognition installed (Settings › Time & language › Language)."));
         const int overlap = 120;
-        double max = OcrEngine.MaxImageDimension, scale = Math.Min(2, max / img.PixelWidth); // Bildschirmschrift ist klein: doppelt so groß wird sie deutlich besser erkannt
-        int strip = Math.Min(4000, (int)(max / scale)), step = strip - overlap, h = img.PixelHeight;
+        double max = OcrEngine.MaxImageDimension, scale = Math.Min(3, max / img.PixelWidth); // Bildschirmschrift ist klein: dreimal so groß wird sie deutlich besser erkannt
+        int strip = Math.Min(2000, (int)(max / scale)), step = strip - overlap, h = img.PixelHeight;
         var opaque = ImageFiles.Opaque(img);
         var lines = new List<Word[]>();
         for (var top = 0; ; top += step)
@@ -29,13 +31,14 @@ public static class Reader
             var last = top + strip >= h;
             var part = h <= strip ? opaque : Grab.Crop(opaque, new(0, top, img.PixelWidth, Math.Min(strip, h - top)));
             var big = new FormatConvertedBitmap(new TransformedBitmap(part, new ScaleTransform(scale, scale)), PixelFormats.Bgra32, null, 0);
-            var px = new byte[big.PixelWidth * 4 * big.PixelHeight];
-            big.CopyPixels(px, big.PixelWidth * 4, 0);
-            using var soft = SoftwareBitmap.CreateCopyFromBuffer(px.AsBuffer(), BitmapPixelFormat.Bgra8, big.PixelWidth, big.PixelHeight, BitmapAlphaMode.Premultiplied);
+            int bw = big.PixelWidth, bh = big.PixelHeight; // nach dem Warten geht es vielleicht in einem anderen Thread weiter, dort ist das Bild tabu
+            var px = new byte[bw * 4 * bh];
+            big.CopyPixels(px, bw * 4, 0);
+            using var soft = SoftwareBitmap.CreateCopyFromBuffer(px.AsBuffer(), BitmapPixelFormat.Bgra8, bw, bh, BitmapAlphaMode.Premultiplied);
             var result = await engine.RecognizeAsync(soft);
             // Bei schiefen Fotos liefert Windows die Stellen im gerade gedrehten Bild: zurück auf das echte
             var turn = Matrix.Identity;
-            turn.RotateAt(result.TextAngle ?? 0, big.PixelWidth / 2.0, big.PixelHeight / 2.0);
+            turn.RotateAt(result.TextAngle ?? 0, bw / 2.0, bh / 2.0);
             foreach (var line in result.Lines)
             {
                 var words = line.Words.Select(w =>

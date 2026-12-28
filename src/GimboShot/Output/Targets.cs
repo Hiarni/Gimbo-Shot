@@ -14,11 +14,16 @@ public sealed class Shot(BitmapSource image, string title)
 {
     public BitmapSource Image { get; set; } = image;
     public string Title { get; } = title;
-    public DateTime Time { get; } = DateTime.Now;
+    public DateTime Time { get; init; } = DateTime.Now;
     /// <summary>Wo das Bild schon liegt, sonst null.</summary>
     public string? Path { get; set; }
     /// <summary>Wo auf dem Bildschirm das Bild herkommt, in Pixeln; null bei Dateien und bearbeiteten Bildern.</summary>
     public Int32Rect? Origin { get; init; }
+    /// <summary>Ordner und Format einer Vorlage; null heißt wie eingestellt.</summary>
+    public string? Folder { get; set; }
+    public string? Format { get; set; }
+    /// <summary>Kopie im Verlauf, solange die Aufnahme nirgends gespeichert ist.</summary>
+    public (Services.Entry Entry, Task Writing)? Kept { get; set; }
 }
 
 /// <summary>Wohin eine Aufnahme gehen kann.</summary>
@@ -45,11 +50,12 @@ public static class Targets
     }
 
     /// <summary>Alle gewählten Ziele der Reihe nach; steht das Auswahlmenü dabei oder ist nichts gewählt, fragt es.</summary>
-    public static async Task RunChosen(Shot shot)
+    public static async Task RunChosen(Shot shot, List<string>? chosen = null)
     {
+        chosen ??= App.Settings.Targets;
         var known = All().Select(t => t.Id).ToHashSet();
-        var ids = App.Settings.Targets.Where(known.Contains).ToList();
-        if (ids.Count == 0 || App.Settings.Targets.Contains("picker"))
+        var ids = chosen.Where(known.Contains).ToList();
+        if (ids.Count == 0 || chosen.Contains("picker"))
         {
             new TargetMenu(shot).Open();
             return;
@@ -115,7 +121,7 @@ public static class Targets
     public static void Save(Shot shot)
     {
         var s = App.Settings;
-        var path = ImageFiles.Free(System.IO.Path.Combine(s.Folder, ImageFiles.Name(s.Pattern, shot.Title, shot.Time, s.Counter) + "." + s.Format));
+        var path = ImageFiles.Free(System.IO.Path.Combine(shot.Folder ?? s.Folder, ImageFiles.Name(s.Pattern, shot.Title, shot.Time, s.Counter) + "." + (shot.Format ?? s.Format)));
         ImageFiles.Write(shot.Image, path, s.Quality);
         if (s.Pattern.Contains("${NUM}")) s.Counter++;
         Saved(shot, path);
@@ -124,7 +130,7 @@ public static class Targets
     private static void Saved(Shot shot, string path)
     {
         shot.Path = path;
-        App.Remember(path);
+        App.Remember(shot, path);
         if (App.Settings.CopyPath) _ = SetClipboard(new DataObject(DataFormats.UnicodeText, path));
     }
 
@@ -189,7 +195,7 @@ public static class Targets
     private static string Temp(Shot shot)
     {
         var name = System.IO.Path.GetFileName(ImageFiles.Name(App.Settings.Pattern, shot.Title, shot.Time, App.Settings.Counter));
-        var path = ImageFiles.Free(System.IO.Path.Combine(TempDir, name + "." + App.Settings.Format));
+        var path = ImageFiles.Free(System.IO.Path.Combine(TempDir, name + "." + (shot.Format ?? App.Settings.Format)));
         ImageFiles.Write(shot.Image, path, App.Settings.Quality);
         return path;
     }

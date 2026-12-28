@@ -37,6 +37,10 @@ public sealed class Settings
     public string KeyCode { get; set; } = "";
     public string KeyScroll { get; set; } = "";
     public string KeyElement { get; set; } = "";
+    public string KeyGuide { get; set; } = "";
+    public string KeyCompare { get; set; } = "";
+    public string KeyHistory { get; set; } = "";
+    public List<Preset> Presets { get; set; } = [];
 
     // Aufnahme
     public bool Cursor { get; set; } = true;
@@ -52,8 +56,27 @@ public sealed class Settings
     public List<string> Targets { get; set; } = ["picker"];
     public List<ExternalApp> Apps { get; set; } = [new() { Name = "Paint", Exe = "mspaint.exe" }];
     public bool Notify { get; set; } = true;
+
+    // Verlauf und Papierkorb; 0 Tage heißt: ohne Frist
     public bool KeepHistory { get; set; } = true;
-    public List<string> History { get; set; } = [];
+    public int HistoryDays { get; set; } = 90;
+    public int HistoryMax { get; set; } = 1000;
+    /// <summary>Text auf den Bildern lesen, damit die Suche ihn findet.</summary>
+    public bool SearchText { get; set; } = true;
+    /// <summary>Auch Aufnahmen aufheben, die nirgends gespeichert werden.</summary>
+    public bool KeepUnsaved { get; set; }
+    /// <summary>Nach der Frist nicht nur den Eintrag, sondern auch das gespeicherte Bild löschen.</summary>
+    public bool DeleteOldFiles { get; set; }
+    public string TrashMode { get; set; } = "own"; // own, windows, none
+    public int TrashDays { get; set; } = 30;
+    /// <summary>Liste der Fassung 1.0; wird beim ersten Start in den neuen Verlauf übernommen.</summary>
+    public List<string>? History { get; set; }
+
+    // Anleitung
+    public bool GuideScreen { get; set; }
+    public bool GuideMark { get; set; } = true;
+
+    public int CompareTolerance { get; set; } = 24;
 
     // Speichern
     public string Folder { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Gimbo Shot");
@@ -117,7 +140,12 @@ public sealed class Settings
         var d = new Settings();
         Targets ??= d.Targets;
         Apps ??= [];
-        History ??= [];
+        Presets = [.. (Presets ?? []).OfType<Preset>().Select(p => p.Checked())];
+        HistoryDays = Math.Clamp(HistoryDays, 0, 3650);
+        HistoryMax = Math.Clamp(HistoryMax, 10, 5000);
+        TrashDays = Math.Clamp(TrashDays, 0, 3650);
+        if (TrashMode is not ("own" or "windows" or "none")) TrashMode = d.TrashMode;
+        CompareTolerance = Math.Clamp(CompareTolerance, 0, 120);
         Styles ??= [];
         RecentColors ??= [];
         if (string.IsNullOrWhiteSpace(Folder)) Folder = d.Folder;

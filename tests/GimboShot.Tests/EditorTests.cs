@@ -10,7 +10,7 @@ public class EditorTests
 {
     private static Doc White(int w = 100, int h = 80) => new(Wpf.Plain(w, h, Colors.White));
 
-    private static Surface On(Doc doc, Tool tool)
+    internal static Surface On(Doc doc, Tool tool)
     {
         var s = new Surface();
         s.Set(doc);
