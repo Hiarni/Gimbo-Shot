@@ -108,13 +108,17 @@ public class LiveTests
     });
 
     // Deckt kurz alle Bildschirme zu, darum nur auf Wunsch: GIMBO_SHOT_LIVE=1
-    [Fact]
+    [LiveFact]
     public void AuswahlLiegtGenauUeberAllenBildschirmen() => Wpf.Do(() =>
     {
-        if (Environment.GetEnvironmentVariable("GIMBO_SHOT_LIVE") != "1") return;
         var all = Grab.Everything;
-        var ask = Overlay.Ask(Wpf.Plain(all.Width, all.Height, Colors.SlateGray), all, []);
-        Pump(() => false, 300);
+        // Die Auswahl schließt sich mit Absicht, wenn ein anderes Fenster nach vorn kommt, etwa weil gerade ein Testbrowser zuging
+        var ask = Task.FromResult<Picked?>(null);
+        for (var i = 0; i < 3 && ask.IsCompleted; i++)
+        {
+            ask = Overlay.Ask(Wpf.Plain(all.Width, all.Height, Colors.SlateGray), all, []);
+            Pump(() => ask.IsCompleted, 300);
+        }
         var o = Application.Current.Windows.OfType<Overlay>().Single();
         GetWindowRect(new WindowInteropHelper(o).Handle, out var r);
         var view = Find(o)!;

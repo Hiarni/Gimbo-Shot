@@ -146,10 +146,9 @@ public class ElementTests
     }
 
     // Echter Browser mit eigenem leerem Profil, darum nur auf Wunsch: GIMBO_SHOT_LIVE=1
-    [Fact]
+    [LiveFact]
     public void KnopfAufEinerWebseite() => Wpf.Do(() =>
     {
-        if (!Browser.Wanted) return;
         using var browser = new Browser("GimboShotProbe", "<body style='margin:0;background:#fff'><div><div><button style='position:absolute;left:60px;top:80px;width:200px;height:60px;border:0;border-radius:16px;background:#d00000;color:#fff'>Kaufen</button></div></div>", 500, 400, Color.FromRgb(0xD0, 0, 0));
         var info = browser.Window;
         var img = Grab.Pixels(info.Rect, false);

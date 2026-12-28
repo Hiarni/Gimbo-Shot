@@ -107,10 +107,9 @@ public class ScrollTests
     });
 
     // Bewegt kurz die echte Maus, darum nur auf Wunsch: GIMBO_SHOT_LIVE=1
-    [Fact]
+    [LiveFact]
     public void EchtesFenster() => Wpf.Do(() =>
     {
-        if (Environment.GetEnvironmentVariable("GIMBO_SHOT_LIVE") != "1") return;
         const int total = 2600;
         var list = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = new Image { Source = Filters.Image(Page(total), W, total), Stretch = Stretch.None, HorizontalAlignment = HorizontalAlignment.Left } };
         var w = new Window { WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, Topmost = true, Left = 60, Top = 60, Content = list };
@@ -139,10 +138,9 @@ public class ScrollTests
     });
 
     // Echter Browser mit eigenem leerem Profil: fester Kopf und sanftes Scrollen
-    [Fact]
+    [LiveFact]
     public void WebseiteMitFestemKopf() => Wpf.Do(() =>
     {
-        if (!Browser.Wanted) return;
         var rows = string.Concat(Enumerable.Range(1, 80).Select(i => $"<p style='margin:0;height:40px;font:18px Segoe UI'>Zeile {i}: {string.Concat(Enumerable.Repeat("Wort ", i * 7 % 11 + 1))}<i style='position:absolute;left:0;width:12px;height:20px;background:rgb({i * 3},0,0)'></i></p>"));
         using var browser = new Browser("GimboScrollProbe", $"<body style='margin:0;padding-top:60px;background:#fff'><header style='position:fixed;top:0;left:0;right:0;height:60px;z-index:9;background:#0a0'>Kopf</header><main style='position:relative;padding-left:30px'>{rows}</main>", 700, 640, Color.FromRgb(0, 0xAA, 0));
         var info = browser.Window;

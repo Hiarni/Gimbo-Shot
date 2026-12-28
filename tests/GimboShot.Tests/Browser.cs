@@ -5,11 +5,18 @@ using GimboShot.Capture;
 
 namespace GimboShot.Tests;
 
+/// <summary>Braucht den echten Bildschirm. Ohne GIMBO_SHOT_LIVE=1 sichtbar übersprungen statt still bestanden.</summary>
+public sealed class LiveFactAttribute : FactAttribute
+{
+    public LiveFactAttribute()
+    {
+        if (Environment.GetEnvironmentVariable("GIMBO_SHOT_LIVE") != "1") Skip = "Nur mit GIMBO_SHOT_LIVE=1";
+    }
+}
+
 /// <summary>Echter Browser mit eigenem, leerem Profil. Nur mit GIMBO_SHOT_LIVE=1; fehlt dann ein Browser, schlägt der Test fehl, statt still zu bestehen.</summary>
 internal sealed class Browser : IDisposable
 {
-    public static bool Wanted => Environment.GetEnvironmentVariable("GIMBO_SHOT_LIVE") == "1";
-
     private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("gimboshot");
     private readonly Process _process;
 
