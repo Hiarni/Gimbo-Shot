@@ -305,6 +305,69 @@ public class NewsTests
         }
     });
 
+    /// <summary>Beenden, während das PDF noch geschrieben wird: warten, bei einem Fehler nichts verlieren, und ein Editor von zwischendurch fragt auch noch.</summary>
+    [Fact]
+    public void BeendenWartetAufDasPdf() => Wpf.Do(() =>
+    {
+        var g = Guide(Wpf.Plain(60, 40, Colors.Red));
+        var dir = Directory.CreateTempSubdirectory("gimboshot").FullName;
+        var file = Path.Combine(dir, "a.pdf");
+        var asked = new List<string>();
+        try
+        {
+            // Datei gesperrt: gleich beim Melden gilt sie wieder als ungespeichert, dann „Abbrechen“
+            Ui.Answer = q =>
+            {
+                Assert.True(g.Unsaved);
+                asked.Add(q);
+                return 2;
+            };
+            using (var held = File.Create(file))
+            {
+                var run = g.SaveTo(file);
+                g.Close();
+                g.Close(); // zweimal: Going bleibt das laufende
+                Assert.False(g.Going.IsCompleted);
+                var quit = App.CloseAll();
+                LiveTests.Pump(() => quit.IsCompleted, 15000);
+                Assert.False(quit.Result);
+                Assert.True(g.IsVisible && g.Unsaved);
+                Assert.Equal([L.T("Nicht gespeichert", "Not saved"), L.T("Anleitung speichern?", "Save the guide?")], asked);
+            }
+
+            // „Als PDF speichern“, währenddessen einen Schritt schwärzen: Der Editor fragt noch
+            asked.Clear();
+            g.Target = file;
+            Ui.Answer = q =>
+            {
+                asked.Add(q);
+                return q == L.T("Anleitung speichern?", "Save the guide?") ? 0 : 2;
+            };
+            var again = App.CloseAll();
+            var w = Edit(g);
+            Redact(w);
+            LiveTests.Pump(() => again.IsCompleted, 15000);
+            Assert.False(again.Result);
+            Assert.True(g.IsVisible && w.IsVisible);
+            Assert.Equal(L.T("Änderungen übernehmen?", "Apply the changes?"), asked[^1]);
+
+            // Übernehmen und speichern: jetzt geht alles zu
+            Ui.Answer = _ => 0;
+            var last = App.CloseAll();
+            LiveTests.Pump(() => last.IsCompleted, 15000);
+            Assert.True(last.Result);
+            Assert.False(g.IsVisible || w.IsVisible);
+            Assert.True(new FileInfo(file).Length > 0);
+        }
+        finally
+        {
+            Ui.Answer = _ => 1;
+            g.Close();
+            Ui.Answer = null;
+            Directory.Delete(dir, true);
+        }
+    });
+
     [Fact]
     public void GesperrtesPdfLaesstNichtsLiegen() => Wpf.Do(() =>
     {

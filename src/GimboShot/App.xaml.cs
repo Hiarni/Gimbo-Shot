@@ -416,7 +416,7 @@ public partial class App : Application
             do
             {
                 while (InUse(settings: automatic)) await Task.Delay(TimeSpan.FromSeconds(automatic ? 5 : 1));
-                await Settle(); // sonst wartet das neue Gimbo Shot auf dieses
+                await Settle(stop: false); // sonst wartet das neue Gimbo Shot auf dieses
             }
             while (InUse(settings: automatic)); // inzwischen kann wieder etwas offen sein
             UpdateWaits = false;
@@ -479,43 +479,58 @@ public partial class App : Application
     private bool _quitting;
 
     /// <summary>Was nebenher noch schreibt, verschiebt oder wegräumt, darf fertig werden.</summary>
-    private static async Task Settle()
+    private static async Task Settle(bool stop)
     {
         await Video.VideoWindow.Settled();
-        await Library.Settled();
+        await Library.Settled(stop);
+    }
+
+    /// <summary>Editoren, Anleitungen und Videos schließen; was dabei noch speichert, wird abgewartet.</summary>
+    /// <returns>false: Der Nutzer hat abgebrochen.</returns>
+    internal static async Task<bool> CloseAll()
+    {
+        static bool Open(Window w) => Current.Windows.OfType<Window>().Contains(w);
+        static Task Going(Window w) => w is GuideWindow g ? g.Going : w is Video.VideoWindow v ? v.Going : Task.CompletedTask;
+
+        // Jedes Mal neu nachsehen: Während eines langen Speicherns kann etwas dazugekommen sein. Editoren zuerst
+        while (Current.Windows.OfType<Window>().Where(w => w is EditorWindow or GuideWindow or Video.VideoWindow).OrderBy(w => w is not EditorWindow).FirstOrDefault() is { } next)
+        {
+            next.Close();
+            Task last;
+            do await (last = Going(next));
+            while (last != Going(next));
+            if (Open(next)) return false;
+        }
+        return true;
     }
 
     public async void Quit()
     {
         if (_quitting) return;
-        // Editoren zuerst: dort kann man das Beenden noch abbrechen, wenn etwas ungespeichert ist
-        foreach (var w in Windows.OfType<EditorWindow>().ToArray())
-        {
-            w.Close();
-            if (w.IsVisible) return;
-        }
-        foreach (var w in Windows.OfType<Window>().Where(w => w is GuideWindow or Video.VideoWindow).ToArray())
-        {
-            w.Close();
-            _quitting = true;
-            await (w is GuideWindow g ? g.Going : ((Video.VideoWindow)w).Going); // „Speichern“ läuft nebenher
-            _quitting = false;
-            if (w.IsVisible) return;
-        }
-        if (Windows.OfType<Video.VideoBar>().FirstOrDefault() is { } film)
-        {
-            if (!film.Discard()) return;
-            _quitting = true;
-            await film.Gone(); // sonst böte der nächste Start das Verworfene wieder an
-            _quitting = false;
-        }
-        if (Windows.OfType<GuideBar>().FirstOrDefault() is { } bar && !bar.Discard()) return;
         _quitting = true;
-        await Settle();
-        _updateTimer.Stop();
-        Keys?.Dispose();
-        _tray?.Dispose();
-        _single?.Dispose();
-        Shutdown();
+        try
+        {
+            do
+            {
+                if (!await CloseAll()) return;
+                if (Windows.OfType<Video.VideoBar>().FirstOrDefault() is { } film)
+                {
+                    if (!film.Discard()) return;
+                    await film.Gone(); // sonst böte der nächste Start das Verworfene wieder an
+                }
+                if (Windows.OfType<GuideBar>().FirstOrDefault() is { } bar && !bar.Discard()) return;
+                await Settle(stop: true);
+            }
+            while (Windows.OfType<Window>().Any(w => w is EditorWindow or GuideWindow or GuideBar or Video.VideoWindow or Video.VideoBar)); // Shutdown schlösse sie, ohne auf „Abbrechen“ zu hören
+            _updateTimer.Stop();
+            Keys?.Dispose();
+            _tray?.Dispose();
+            _single?.Dispose();
+            Shutdown();
+        }
+        finally
+        {
+            _quitting = false;
+        }
     }
 }

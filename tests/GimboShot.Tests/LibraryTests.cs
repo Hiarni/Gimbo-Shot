@@ -380,7 +380,7 @@ public class LibraryTests
     public void VorDemBeendenIstDieKopieGeschrieben() => With((dir, lib) =>
     {
         lib.Keep(new Shot(Wpf.Plain(3000, 3000, Colors.Red), "x"));
-        var done = lib.Settled();
+        var done = lib.Settled(stop: true);
         LiveTests.Pump(() => done.IsCompleted, 20000);
         Assert.True(File.Exists(lib.Entries[0].Path));
     });
@@ -390,7 +390,7 @@ public class LibraryTests
     {
         lib.Keep(new Shot(Wpf.Plain(3000, 3000, Colors.Red), "x")); // schreibt noch
         lib.Forget(lib.Entries);
-        var done = lib.Settled();
+        var done = lib.Settled(stop: true);
         LiveTests.Pump(() => done.IsCompleted, 20000);
         Assert.Empty(Again(dir).Entries);
     });
@@ -417,5 +417,53 @@ public class LibraryTests
         Assert.True(lib.Restore(t).Result);
         Assert.Single(lib.Entries);
         Assert.Single(Directory.GetFiles(Path.Combine(dir, "bilder")));
+    });
+
+    /// <summary>Während ein langes Löschen läuft, aus dem Verlauf genommen: diese Datei bleibt.</summary>
+    [Fact]
+    public void WaehrendDesLoeschensHerausgenommen() => With((dir, lib) =>
+    {
+        Entry a = Put(dir, lib, "a.png", 1), b = Put(dir, lib, "b.png", 2);
+        lib.Far = true;
+        var run = lib.Delete([a, b], "own");
+        lib.Forget([b]);
+        LiveTests.Pump(() => run.IsCompleted, 10000);
+        Assert.False(File.Exists(a.Path));
+        Assert.True(File.Exists(b.Path));
+        Assert.Equal([a], lib.Trash.Select(t => t.Entry));
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BeendenHaeltLangesLoeschenAnEinUpdateNicht(bool stop) => With((dir, lib) =>
+    {
+        var all = Enumerable.Range(0, 5).Select(i => Put(dir, lib, i + ".png", 1)).ToList();
+        lib.Far = true;
+        var changed = 0;
+        lib.Changed += () => changed++;
+        var run = lib.Delete(all, "own");
+        var done = lib.Settled(stop);
+        LiveTests.Pump(() => done.IsCompleted, 10000);
+        Assert.True(run.IsCompletedSuccessfully);
+        Assert.Equal(1, changed); // nicht nach jeder Datei
+        Assert.Equal(stop ? 4 : 0, lib.Entries.Count);
+        Assert.All(lib.Entries, e => Assert.True(File.Exists(e.Path)));
+        var again = Again(dir);
+        Assert.Equal(stop ? 1 : 5, again.Trash.Count);
+        Assert.All(again.Trash, t => Assert.Contains("bilder", t.Entry.Path)); // mit altem Ort
+    });
+
+    [Fact]
+    public void AufraeumenHoertAufWennAbgeschaltet() => With((dir, lib) =>
+    {
+        Put(dir, lib, "a.png", 100);
+        Put(dir, lib, "b.png", 101);
+        lib.Far = true;
+        var s = new Settings { HistoryDays = 30, DeleteOldFiles = true, KeepHistory = true, TrashMode = "own" };
+        var run = lib.Clean(s, Now);
+        s.DeleteOldFiles = false;
+        LiveTests.Pump(() => run.IsCompleted, 10000);
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(dir, "bilder")).Length);
     });
 }

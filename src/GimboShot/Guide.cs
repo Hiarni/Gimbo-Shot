@@ -264,7 +264,7 @@ public sealed class GuideWindow : Window
     private readonly StackPanel _list = new() { MaxWidth = 1000 };
     private readonly TextBox _title = new() { FontSize = 18, FontWeight = FontWeights.SemiBold, Padding = new(10, 7, 10, 7) };
     private readonly Button _save;
-    private bool _dirty = true, _busy, _sure, _closed;
+    private bool _dirty = true, _busy, _later, _closed;
     private readonly SemaphoreSlim _two = new(2);
 
     internal bool Unsaved => _busy || _dirty && _steps.Count > 0;
@@ -305,11 +305,11 @@ public sealed class GuideWindow : Window
         };
         Closing += (_, e) =>
         {
-            if (_sure || App.Ending || !IsLoaded) return;
+            if (App.Ending || !IsLoaded) return;
             if (_busy)
             {
                 e.Cancel = true;
-                Going = CloseLater(); // erst fertig speichern
+                if (!_later) Going = CloseLater(); // erst fertig speichern
                 return;
             }
             if (!EditorsDone(all: true)) // WPF schlösse die Editoren sonst, ohne auf „Abbrechen“ zu hören
@@ -468,26 +468,24 @@ public sealed class GuideWindow : Window
 
     private async Task CloseLater()
     {
-        if (_later) return;
         _later = true;
         while (_busy) await Task.Delay(50);
         _later = false;
         Close();
     }
 
-    private bool _later;
+
 
     private async Task SaveAndClose()
     {
         await System.Windows.Threading.Dispatcher.Yield(); // Close() geht erst, wenn dieses Schließen abgebrochen ist
-        if (!await SavePdf() || _dirty) return;
-        _sure = true;
-        Close();
+        if (await SavePdf() && !_dirty) Close(); // ein inzwischen geöffneter Editor fragt noch
     }
 
     private async Task<bool> SavePdf()
     {
         if (_busy || _steps.Count == 0 || !EditorsDone(all: false)) return false;
+        if (Target != null) return await SaveTo(Target);
         var dlg = new SaveFileDialog { Filter = "PDF|*.pdf", FileName = FileName + ".pdf", AddExtension = true, DefaultExt = ".pdf", InitialDirectory = Directory.Exists(App.Settings.Folder) ? App.Settings.Folder : "" };
         if (dlg.ShowDialog(this) != true) return false;
         return await SaveTo(dlg.FileName);
@@ -498,11 +496,7 @@ public sealed class GuideWindow : Window
         var (title, mark) = (_title.Text, App.Settings.GuideMark);
         List<GuideStep> steps = [.. _steps.Select(s => s.Copy())]; // währenddessen lässt sich weiter ändern
         _dirty = false;
-        if (!await Try(() => Write(file, title, steps, mark)))
-        {
-            _dirty = true;
-            return false;
-        }
+        if (!await Try(() => Write(file, title, steps, mark), () => _dirty = true)) return false;
         Toast.Show(null, L.T("Anleitung gespeichert", "Guide saved"), Path.GetFileName(file), file);
         return true;
     }
@@ -510,6 +504,7 @@ public sealed class GuideWindow : Window
     /// <summary>Für Bilder und Tests.</summary>
     internal string Heading { init => _title.Text = value; }
     internal void Saved() => _dirty = false;
+    internal string? Target { get; set; }
     internal Task Drawn { get; private set; } = Task.CompletedTask;
     internal Border CardAt(int i) => (Border)_list.Children[i];
     internal void Write(string path) => Write(path, _title.Text, _steps, App.Settings.GuideMark);
@@ -555,7 +550,8 @@ public sealed class GuideWindow : Window
             })) Toast.Show(null, L.T($"{steps.Count} Bilder gespeichert", $"{steps.Count} images saved"), dlg.FolderName, first);
     }
 
-    private async Task<bool> Try(Action a)
+    /// <param name="failed">Läuft, bevor das Fenster wieder schließen darf.</param>
+    private async Task<bool> Try(Action a, Action? failed = null)
     {
         _busy = true;
         Number();
@@ -572,6 +568,7 @@ public sealed class GuideWindow : Window
         catch (Exception e) // auch was beim Zeichnen schiefgeht: sonst gälte die Anleitung still als gespeichert
         {
             App.Log(e);
+            failed?.Invoke();
             Cursor = null;
             Ui.Ask(this, L.T("Nicht gespeichert", "Not saved"), e.Message, "OK");
             return false;

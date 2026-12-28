@@ -117,6 +117,14 @@ public class VideoTests
                 Assert.StartsWith("Gespeichert. Das ganze Video", w.Note);
                 w.Bar.Set(0, film.Length);
                 Assert.True(w.Unsaved);
+                // Beenden während des Speicherns: erst fertig, dann zu
+                w.Bar.Set(0, 2);
+                run = w.Save();
+                var quit = App.CloseAll();
+                Assert.False(quit.IsCompleted || run.IsCompleted);
+                LiveTests.Pump(() => quit.IsCompleted, 30000);
+                Assert.True(quit.Result && run.Result);
+                Assert.False(w.IsVisible);
             }
             finally
             {

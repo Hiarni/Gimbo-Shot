@@ -372,14 +372,15 @@ public sealed class VideoWindow : Window
         else Options();
     }
 
-    private bool _sure, _part, _whole;
+    private bool _later, _part, _whole;
 
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        if (_sure || App.Ending || !IsLoaded) return;
+        if (App.Ending || !IsLoaded) return;
         if (_working != null)
         {
-            e.Cancel = true; // erst fertig speichern oder mit Esc abbrechen
+            e.Cancel = true;
+            if (!_later) Going = CloseLater(); // erst fertig speichern oder mit Esc abbrechen
             return;
         }
         if (!_dirty) return;
@@ -397,8 +398,14 @@ public sealed class VideoWindow : Window
     private async Task SaveAndClose()
     {
         await System.Windows.Threading.Dispatcher.Yield(); // Close() geht erst, wenn dieses Schließen abgebrochen ist
-        if (!await Save()) return;
-        _sure = true;
+        if (await Save()) Close();
+    }
+
+    private async Task CloseLater()
+    {
+        _later = true;
+        while (_working != null) await Task.Delay(50);
+        _later = false;
         Close();
     }
 

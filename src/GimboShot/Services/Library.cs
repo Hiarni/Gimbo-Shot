@@ -156,12 +156,13 @@ public sealed class Library
     }
 
     /// <summary>Vor dem Beenden: Kopien fertig schreiben und fertig verschieben.</summary>
-    public async Task Settled()
+    /// <param name="stop">Nichts Neues mehr anfangen und höchstens 15 Sekunden warten; sonst, bis alles erledigt ist.</param>
+    public async Task Settled(bool stop)
     {
-        _stopping = true; // nichts Neues mehr anfangen
+        _stopping = stop;
         try
         {
-            var end = Task.Delay(TimeSpan.FromSeconds(15));
+            var end = Task.Delay(stop ? TimeSpan.FromSeconds(15) : Timeout.InfiniteTimeSpan);
             while (!end.IsCompleted)
             {
                 Task[] open;
@@ -182,9 +183,18 @@ public sealed class Library
 
     /// <summary>Auf anderen Laufwerken heißt Verschieben Kopieren, und ein Netzlaufwerk antwortet vielleicht gar nicht: nicht im Faden der Oberfläche.</summary>
     private Task<T> Aside<T>(IEnumerable<string> paths, Func<T> work) =>
-        _dir == null || paths.All(p => Same(Path.GetPathRoot(p) ?? "", Path.GetPathRoot(_dir) ?? "")) ? Task.FromResult(work()) : Task.Run(work);
+        _dir == null || !Far && paths.All(p => Same(Path.GetPathRoot(p) ?? "", Path.GetPathRoot(_dir) ?? "")) ? Task.FromResult(work()) : Task.Run(work);
+
+    /// <summary>Für Tests: alles gilt als anderes Laufwerk.</summary>
+    internal bool Far { get; set; }
 
     private void Save()
+    {
+        Write();
+        Changed?.Invoke();
+    }
+
+    private void Write()
     {
         if (_dir != null && !_unread)
             try
@@ -198,7 +208,6 @@ public sealed class Library
             {
                 App.Log(e);
             }
-        Changed?.Invoke();
     }
 
     // ---- Aufnehmen
@@ -408,15 +417,18 @@ public sealed class Library
 
     private readonly HashSet<Entry> _leaving = [];
 
-    private async Task<List<Entry>> DeleteAll(List<Entry> list, string mode)
+    /// <param name="still">Gilt der Auftrag noch? Bei vielen Dateien auf einem Netzlaufwerk dauert er Minuten.</param>
+    private async Task<List<Entry>> DeleteAll(List<Entry> list, string mode, Func<bool>? still = null)
     {
+        var written = DateTime.UtcNow;
         list = [.. list.Where(_leaving.Add)]; // schon unterwegs: nicht zweimal
         var failed = new List<Entry>();
         try
         {
             foreach (var e in list)
             {
-                if (_stopping) break; // der Rest bleibt, wie er war
+                if (_stopping || still?.Invoke() == false) break; // der Rest bleibt, wie er war
+                if (!_data.Entries.Contains(e)) continue; // inzwischen aus dem Verlauf genommen: die Datei soll bleiben
                 // Einzeln und gleich eingetragen: wird das Programm mittendrin beendet, kennt die Liste schon alles Verschobene
                 var work = Aside([e.Path], () => (Ok: Dispose(e, mode, out var f), File: f));
                 var far = !work.IsCompleted;
@@ -424,7 +436,9 @@ public sealed class Library
                 if (file != null) _data.Trash.Insert(0, new() { Entry = e, File = file, Deleted = DateTime.Now });
                 if (ok) _data.Entries.Remove(e);
                 else failed.Add(e);
-                if (far) Save();
+                if (!far || !_stopping && DateTime.UtcNow - written < TimeSpan.FromSeconds(1)) continue;
+                Write(); // ohne Changed: der Verlauf lüde sonst nach jeder Datei alle Vorschaubilder neu
+                written = DateTime.UtcNow;
             }
         }
         finally
@@ -604,9 +618,9 @@ public sealed class Library
         {
             var days = s.HistoryDays;
             var old = await Expired(days, now);
-            old.RemoveAll(e => !_data.Entries.Contains(e)); // während der Prüfung aus dem Verlauf genommen: die Datei soll bleiben
+
             // Inzwischen abgeschaltet oder eine andere Frist: dafür galt das Ja nicht
-            if (s is { DeleteOldFiles: true, KeepHistory: true } && s.HistoryDays == days && old.Count > 0) await Delete(old, s.TrashMode);
+            if (old.Count > 0) await DeleteAll(old, s.TrashMode, () => s is { DeleteOldFiles: true, KeepHistory: true } && s.HistoryDays == days);
             limit = now.AddDays(-s.HistoryDays);
         }
         // Was gerade nicht erreichbar oder gesperrt ist, soll das Aufräumen später noch finden
