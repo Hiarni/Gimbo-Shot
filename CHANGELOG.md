@@ -12,6 +12,17 @@
 
 </div>
 
+## 1.1.0
+
+- Bildschirm als Video aufnehmen: Bereich, Fenster oder alles, mit Ton vom PC und Mikrofon
+- Videos am Filmstreifen kürzen und als MP4 oder GIF speichern, FFmpeg ist eingebaut
+- Verlauf aller Aufnahmen, durchsuchbar auch nach dem Text auf den Bildern
+- Papierkorb und Fristen für den Verlauf, in Tagen einstellbar oder ganz aus
+- Anleitungen aufzeichnen: Jeder Klick wird ein Schritt mit Bild und Text, fertig als PDF
+- Vorher und Nachher vergleichen, jede Änderung wird eingerahmt
+- Text auf einem Bild im Editor markieren und kopieren wie in einem Dokument
+- Vorlagen: Aufnahmeart, Effekt, Ordner und Ziel auf einer eigenen Taste
+
 ## 1.0.0
 
 - Bereich, Fenster, ganzen Bildschirm oder den letzten Bereich mit einer Taste aufnehmen

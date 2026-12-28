@@ -8,7 +8,7 @@
 
 **Bildschirm aufnehmen, bearbeiten, weitergeben.**
 
-Bereich, Fenster oder ganzer Bildschirm mit einer Taste · mit Editor und Texterkennung · kostenlos, ohne Werbung und Hochladen
+Bild oder Video von Bereich, Fenster und Bildschirm · mit Editor, Texterkennung und Verlauf · kostenlos, ohne Werbung und Hochladen
 
 ![Version](https://img.shields.io/github/v/release/Hiarni/Gimbo-Shot?label=Version&color=b5693f)
 ![Windows](https://img.shields.io/badge/Windows-10%2F11-0078d4?logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCAyNCAyNCcgZmlsbD0nd2hpdGUnPjxwYXRoIGQ9J00zIDNoMThhMSAxIDAgMCAxIDEgMXYxMmExIDEgMCAwIDEtMSAxaC03djJoM3YySDd2LTJoM3YtMkgzYTEgMSAwIDAgMS0xLTFWNGExIDEgMCAwIDEgMS0xem0xIDJ2MTBoMTZWNXonLz48L3N2Zz4%3D&logoColor=white)
@@ -32,6 +32,22 @@ Bereich, Fenster oder ganzer Bildschirm mit einer Taste · mit Editor und Texter
 > SmartScreen-Warnung: *Weitere Informationen* → *Trotzdem ausführen*. Gimbo Shot hat kein gekauftes Zertifikat; Updates sind mit dem Gimbo-Schlüssel signiert.
 
 > Die Druck-Taste kann nur ein Programm haben. Läuft noch Greenshot, ShareX oder das Snipping Tool, sagt Gimbo Shot Bescheid; unter *Einstellungen › Tasten* lässt sich alles ändern.
+
+## Als Video
+
+Rechtsklick auf das Symbol im Infobereich, **Video aufnehmen**, Bereich aufziehen oder Fenster anklicken: Gimbo Shot zählt herunter und nimmt auf, auf Wunsch mit dem Ton vom PC und deinem Mikrofon.
+
+<p align="center"><img src="docs/video-beispiel.gif" width="720" alt="Aufnahme als GIF: die Maus wandert zu einem Knopf und klickt"></p>
+
+- **Pause und Fertig** stehen in einer kleinen Leiste. Auf dem Video ist sie nicht zu sehen.
+- **Kürzen:** Anfang und Ende am Filmstreifen ziehen, oder mit **I** und **O** setzen.
+- **MP4 oder GIF:** beim GIF stellst du Breite und Bilder pro Sekunde selbst ein.
+- **Standbild:** **B** öffnet das gezeigte Bild im Editor.
+- Nach einem Absturz oder Stromausfall bietet Gimbo Shot die Aufnahme beim nächsten Start wieder an.
+
+<p align="center"><img src="docs/video.png" width="820" alt="Fertiges Video mit Filmstreifen, zwei Griffen zum Kürzen und der Wahl zwischen MP4 und GIF"></p>
+
+> FFmpeg ist eingebaut, du musst nichts nachladen. Beim ersten Video wird es entpackt und belegt etwa 230 MB.
 
 ## Nur den Knopf, bitte
 
@@ -72,6 +88,32 @@ Der Chat ist länger als sein Fenster? Rechtsklick auf das Symbol im Infobereich
 
 <p align="center"><img src="docs/hintergrund.png" width="900" alt="Drei Aufnahmen auf Farbverläufen in Kupfer, Blau und Abendrot"></p>
 
+## Wiederfinden
+
+Der **Verlauf** zeigt alle Aufnahmen und durchsucht auch den Text darauf. Du bestimmst, wie viele Tage und wie viele Einträge er behält, oder schaltest ihn ab. Gelöschtes liegt im Papierkorb, bis deine Frist um ist.
+
+<p align="center"><img src="docs/verlauf.png" width="820" alt="Verlauf mit der Suche nach „Regenjacke“, gefunden im Text dreier Bilder"></p>
+
+## Anleitung zum Mitklicken
+
+**Anleitung aufzeichnen** starten und den Ablauf einmal vormachen: Jeder Klick wird ein Bild mit Markierung und einem passenden Satz. Danach ordnen, ergänzen, Vertrauliches abdecken und als PDF speichern.
+
+<p align="center"><img src="docs/anleitung.png" width="760" alt="Anleitung mit zwei Schritten, die Klickstellen sind rot eingekreist"></p>
+
+> Getipptes wird nicht mitgeschrieben. Auf den Bildern kann es aber zu sehen sein, schau sie vor dem Weitergeben durch.
+
+## Was hat sich geändert?
+
+**Vorher/Nachher** nimmt dieselbe Stelle zweimal auf und rahmt jede Änderung ein. Wahlweise nebeneinander oder mit Schieber.
+
+<p align="center"><img src="docs/vergleich.png" width="760" alt="Vergleich zweier Aufnahmen, die geänderte Uhrzeit und der geänderte Preis sind rot eingerahmt"></p>
+
+## Text im Bild markieren
+
+Das Textwerkzeug im Editor macht Schrift auf einem Bild auswählbar wie in einem Dokument: mit der Maus darüberziehen, **Strg + C**, fertig.
+
+<p align="center"><img src="docs/text.png" width="820" alt="Editor mit drei markierten Textzeilen auf einem Bild"></p>
+
 ## Tasten
 
 | Taste | Nimmt auf |
@@ -90,6 +132,9 @@ Beim Auswählen: Pfeiltasten rücken pixelweise, **Umschalt** hält ein Quadrat,
 | Bereich | Was es tut |
 |---|---|
 | **Aufnahme** | Mehrere Bildschirme, auch mit verschiedener Skalierung; Verzögerung, Mauszeiger, einzelne Elemente freistellen, runde Fensterecken durchsichtig |
+| **Video** | Bereich, Fenster oder Bildschirm mit 15, 30 oder 60 Bildern pro Sekunde, Ton vom PC und Mikrofon, Pause; über die Grafikkarte, wenn sie es kann |
+| **Vorlagen** | Aufnahmeart, Effekt, Ordner und Ziel auf einer eigenen Taste |
+| **Verlauf** | Suche nach Titel, Datum und Text im Bild; Fristen und Papierkorb einstellbar oder aus |
 | **Scrollend** | Lange Seiten und Chats in einem Bild: Fenster oder Teil anklicken, Gimbo Shot scrollt bis zum Ende, **Esc** hört früher auf |
 | **Anheften** | Eine Aufnahme bleibt über allen Fenstern liegen; Mausrad ändert die Größe, mit **Strg** die Deckkraft, Doppelklick schließt |
 | **Ziele** | Editor, Datei, Zwischenablage, Drucker, E-Mail und eigene Programme wie Paint.NET; jedes Mal fragen oder fest einstellen, auch mehrere zugleich |
@@ -111,7 +156,9 @@ Dunkel, Hell, Warm oder wie Windows:
 
 Alles bleibt auf deinem PC. Ins Internet geht nur die Suche nach Updates bei GitHub. Verpixeltes ist im gespeicherten Bild wirklich weg, in einer Projektdatei (`.gimboshot`) steckt dagegen das Original. Das gilt auch für Geschwärztes.
 
-Einstellungen liegen unter `%APPDATA%\Gimbo Shot`.
+Für die Suche liest Gimbo Shot den Text auf deinen Bildern und merkt ihn sich unverschlüsselt in `verlauf.json`. Das lässt sich unter *Einstellungen › Verlauf* abschalten, der gelesene Text wird dabei gelöscht.
+
+Einstellungen, Verlauf und Papierkorb liegen unter `%APPDATA%\Gimbo Shot`, FFmpeg und laufende Videoaufnahmen unter `%LOCALAPPDATA%\Gimbo Shot`.
 
 ## Selbst bauen
 
@@ -120,8 +167,8 @@ dotnet test tests/GimboShot.Tests -c Release
 dotnet publish src/GimboShot -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
 ```
 
-Braucht das .NET-10-SDK, sonst nichts. Mit `GIMBO_SHOT_LIVE=1` laufen auch die Tests am echten Bildschirm, sie bewegen kurz die Maus.
+Braucht das .NET-10-SDK. FFmpeg packt nur der Bau auf GitHub ein; deine eigene Fassung nimmt eines aus `FFMPEG_DIR` oder dem Suchpfad. Mit `GIMBO_SHOT_LIVE=1` laufen auch die Tests am echten Bildschirm, sie bewegen kurz die Maus.
 
 ## Lizenz
 
-[GPL-3.0](LICENSE). Der Funktionsumfang orientiert sich an [Greenshot](https://getgreenshot.org); Code daraus ist nicht enthalten. QR-Codes liest [ZXing.Net](https://github.com/micjahn/ZXing.Net) (Apache 2.0).
+[GPL-3.0](LICENSE). Der Funktionsumfang orientiert sich an [Greenshot](https://getgreenshot.org); Code daraus ist nicht enthalten. Videos macht [FFmpeg](https://ffmpeg.org) (GPL-3.0), Ton [NAudio](https://github.com/naudio/NAudio) (MIT), QR-Codes liest [ZXing.Net](https://github.com/micjahn/ZXing.Net) (Apache 2.0). Einzelheiten: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

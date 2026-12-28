@@ -12,6 +12,17 @@
 
 </div>
 
+## 1.1.0
+
+- Record the screen as a video: a region, a window or everything, with PC sound and microphone
+- Trim videos on the film strip and save them as MP4 or GIF, FFmpeg is built in
+- History of all captures, searchable by the text in the images too
+- Recycle bin and time limits for the history, set in days or turned off
+- Record guides: every click becomes a step with image and text, ready as a PDF
+- Compare before and after, every change is framed
+- Select and copy text in an image in the editor, just like in a document
+- Presets: kind of capture, effect, folder and target on a key of its own
+
 ## 1.0.0
 
 - Capture a region, a window, the full screen or the last region with one key

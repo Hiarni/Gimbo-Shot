@@ -54,7 +54,7 @@ public sealed class TrayMenu : TrayPane
         if (Shooter.Before != null) Glyph("\uE711", L.T("Vergleich abbrechen", "Cancel comparison"), Shooter.ForgetBefore, "Text2");
         Add(Ui.Glyph("\uE81C", 15, "Link1"), L.T("Verlauf", "History"), Key(s.KeyHistory), () => App.ShowHistory());
         Rule();
-        Glyph("\uE8E5", L.T("Bild öffnen …", "Open image …"), App.OpenImage);
+        Glyph("\uE8E5", L.T("Bild oder Video öffnen …", "Open image or video …"), App.OpenImage);
         Glyph("\uE77F", L.T("Bild aus der Zwischenablage", "Image from clipboard"), App.OpenClipboard);
         Glyph("\uE8B7", L.T("Ordner öffnen", "Open folder"), App.OpenFolder);
         Rule();
