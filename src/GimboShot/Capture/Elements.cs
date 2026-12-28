@@ -22,25 +22,36 @@ public sealed class Elements : IDisposable
     ];
 
     private readonly Action<Chain> _found;
+    private readonly Action<Int32Rect[]>? _alike;
     private readonly AutoResetEvent _wake = new(false);
     private readonly Dictionary<AutomationElement, (long At, List<Node> Nodes)> _children = [];
     private readonly CacheRequest _cache = new() { TreeFilter = Automation.ControlViewCondition, AutomationElementMode = AutomationElementMode.Full };
     private readonly Lock _lock = new();
     private (IntPtr Window, int X, int Y)? _ask;
+    private (IntPtr Window, int X, int Y, Int32Rect Rect)? _like;
     private volatile bool _stop;
 
-    public Elements(Action<Chain> found)
+    public Elements(Action<Chain> found, Action<Int32Rect[]>? alike = null)
     {
         _found = found;
+        _alike = alike;
         _cache.Add(AutomationElement.BoundingRectangleProperty);
         _cache.Add(AutomationElement.ControlTypeProperty);
         _cache.Add(AutomationElement.IsOffscreenProperty);
+        _cache.Add(AutomationElement.ClassNameProperty);
         new Thread(Work) { IsBackground = true, Name = "Elemente" }.Start();
     }
 
     public void Ask(IntPtr window, int x, int y)
     {
         lock (_lock) _ask = (window, x, y);
+        _wake.Set();
+    }
+
+    /// <summary>Alle Elemente desselben Fensters suchen, die so sind wie das an dieser Stelle.</summary>
+    public void AskAlike(IntPtr window, int x, int y, Int32Rect rect)
+    {
+        lock (_lock) _like = (window, x, y, rect);
         _wake.Set();
     }
 
@@ -51,14 +62,47 @@ public sealed class Elements : IDisposable
             // Auch ohne Mausbewegung ab und zu nachsehen: Browser legen ihre Elemente erst nach der ersten Frage an
             _wake.WaitOne(400);
             (IntPtr Window, int X, int Y)? ask;
-            lock (_lock) ask = _ask;
+            (IntPtr Window, int X, int Y, Int32Rect Rect)? like;
+            lock (_lock) (ask, like, _like) = (_ask, _like, null);
+            if (!_stop && like is { } l)
+            {
+                var same = Alike(l.Window, l.X, l.Y, l.Rect);
+                if (!_stop) _alike?.Invoke(same);
+            }
             if (_stop || ask is not { } a) continue;
             var chain = Find(a.Window, a.X, a.Y);
             if (!_stop) _found(chain);
         }
     }
 
-    public Chain Find(IntPtr window, int x, int y)
+    /// <summary>Gleiche Art, gleiche Klasse und gleiche Höhe; die Breite hängt meist nur an der Aufschrift.</summary>
+    public Int32Rect[] Alike(IntPtr window, int x, int y, Int32Rect rect)
+    {
+        try
+        {
+            var path = Path(window, x, y);
+            // Von gleich großen Hüllen das eigentliche Bedienelement nehmen
+            if ((path.LastOrDefault(n => n.Rect.Equals(rect) && Whole.Contains(n.Type)) ?? path.LastOrDefault(n => n.Rect.Equals(rect))) is not { } model) return [];
+            var name = model.Element.Cached.ClassName;
+            using (_cache.Activate())
+                return [.. AutomationElement.FromHandle(window).FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, model.Type)).Cast<AutomationElement>()
+                    .Where(e => !e.Cached.IsOffscreen && e.Cached.ClassName == name).Select(e => ToPixels(e.Cached.BoundingRectangle))
+                    .Where(r => r.Width >= 6 && Math.Abs(r.Height - rect.Height) <= 3).Distinct().Take(300)];
+        }
+        catch (Exception e) when (Gone(e))
+        {
+            return [];
+        }
+    }
+
+    private static Int32Rect ToPixels(Rect r)
+    {
+        if (r.IsEmpty || double.IsInfinity(r.Width)) return default;
+        int l = (int)Math.Round(r.Left), t = (int)Math.Round(r.Top);
+        return new(l, t, (int)Math.Round(r.Right) - l, (int)Math.Round(r.Bottom) - t);
+    }
+
+    private List<Node> Path(IntPtr window, int x, int y)
     {
         var path = new List<Node>();
         try
@@ -73,6 +117,12 @@ public sealed class Elements : IDisposable
         {
             // Fenster eben geschlossen oder antwortet nicht: es bleibt bei dem, was schon da ist
         }
+        return path;
+    }
+
+    public Chain Find(IntPtr window, int x, int y)
+    {
+        var path = Path(window, x, y);
         // Gleich große Hüllen übereinander sind für den Nutzer ein Element
         var list = new List<(Int32Rect Rect, bool Whole)>();
         foreach (var n in path)
@@ -107,10 +157,8 @@ public sealed class Elements : IDisposable
             using (_cache.Activate())
                 foreach (AutomationElement e in parent.FindAll(TreeScope.Children, System.Windows.Automation.Condition.TrueCondition))
                 {
-                    var r = e.Cached.BoundingRectangle;
-                    if (e.Cached.IsOffscreen || r.IsEmpty || double.IsInfinity(r.Width)) continue;
-                    int l = (int)Math.Round(r.Left), t = (int)Math.Round(r.Top);
-                    nodes.Add(new(e, new(l, t, (int)Math.Round(r.Right) - l, (int)Math.Round(r.Bottom) - t), e.Cached.ControlType));
+                    var r = ToPixels(e.Cached.BoundingRectangle);
+                    if (!e.Cached.IsOffscreen && r.Width > 0) nodes.Add(new(e, r, e.Cached.ControlType));
                 }
         }
         catch (Exception e) when (Gone(e))

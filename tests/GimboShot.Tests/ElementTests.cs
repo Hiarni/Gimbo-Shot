@@ -102,7 +102,7 @@ public class ElementTests
             var info = Grab.Describe(new WindowInteropHelper(w).Handle)!;
             var view = new OverlayView(Grab.Pixels(all, false), all, [info]) { Mode = Pick.Element };
             Chain? chain = null;
-            using var find = new Elements(c => w.Dispatcher.BeginInvoke(() => view.Show(chain = c)));
+            using var find = new Elements(c => w.Dispatcher.BeginInvoke(() => view.Show(chain = c)), r => w.Dispatcher.BeginInvoke(() => view.MarkAll(r)));
             foreach (var button in new[] { a, b })
             {
                 var p = button.PointToScreen(new(button.ActualWidth / 2, button.ActualHeight / 2));
@@ -121,12 +121,30 @@ public class ElementTests
             Assert.Equal(2, view.Marked.Count);
             view.Mark();
             Assert.Single(view.Marked);
+            // Vom zweiten Knopf aus alle gleichartigen
+            view.Unmark();
+            find.AskAlike(info.Handle, chain!.X, chain.Y, view.Raw!.Value);
+            LiveTests.Pump(() => view.Marked.Count == 2);
+            Assert.Equal(2, view.Marked.Count);
         }
         finally
         {
             w.Close();
         }
     });
+
+    [Fact]
+    public void AbstaendeZwischenElementen()
+    {
+        var a = new Int32Rect(10, 10, 40, 20);
+        Assert.Equal(14, Assert.Single(OverlayView.Gaps(a, new(64, 10, 30, 20))).Px);
+        Assert.Equal(14, Assert.Single(OverlayView.Gaps(new(64, 10, 30, 20), a)).Px);
+        Assert.Equal(5, Assert.Single(OverlayView.Gaps(a, new(20, 35, 90, 20))).Px);
+        Assert.Equal([14, 5], OverlayView.Gaps(a, new(64, 35, 30, 20)).Select(g => g.Px)); // schräg: beide Richtungen
+        Assert.Equal([10, 50, 10, 70], OverlayView.Gaps(new(0, 0, 100, 100), a).Select(g => g.Px)); // innen
+        Assert.Empty(OverlayView.Gaps(a, new(30, 15, 40, 20)));
+        Assert.Empty(OverlayView.Gaps(a, a));
+    }
 
     // Echter Browser mit eigenem leerem Profil, darum nur auf Wunsch: GIMBO_SHOT_LIVE=1
     [Fact]

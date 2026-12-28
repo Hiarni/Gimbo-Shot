@@ -108,7 +108,7 @@ public sealed class Overlay : Window
         var p = Native.Mouse;
         _view.MoveTo(p.X - _all.X, p.Y - _all.Y, Keyboard.IsKeyDown(Key.Space), (Keyboard.Modifiers & ModifierKeys.Shift) != 0);
         if (_view.Mode != Pick.Element) return;
-        _elements ??= new(c => Dispatcher.BeginInvoke(() => _view.Show(c)));
+        _elements ??= new(c => Dispatcher.BeginInvoke(() => _view.Show(c)), r => Dispatcher.BeginInvoke(() => _view.MarkAll(r)));
         _elements.Ask(_view.Target?.Handle ?? 0, p.X, p.Y);
     }
 
@@ -133,6 +133,16 @@ public sealed class Overlay : Window
                 Switch(_view.Mode == Pick.Region ? Pick.Window : _view.Mode == Pick.Window ? Pick.Element : Pick.Region);
                 break;
             case Key.E when !_view.Dragging: Switch(Pick.Element); break;
+            case Key.A when _view.Raw is { } raw && _view.Target is { } win:
+                var at = Native.Mouse;
+                _view.Mark(only: true);
+                _elements?.AskAlike(win.Handle, at.X, at.Y, raw);
+                break;
+            case Key.C when !_view.Dragging:
+                var color = _view.ColorAt;
+                Stop();
+                CopyColor(color);
+                break;
             case Key.PageDown: _view.Level++; break;
             case Key.PageUp: _view.Level--; break;
             case Key.M or Key.Z:
@@ -149,6 +159,22 @@ public sealed class Overlay : Window
                 else _view.Begin();
                 break;
             default: e.Handled = false; break;
+        }
+    }
+
+    private static async void CopyColor(Color c)
+    {
+        var text = $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+        try
+        {
+            await Output.Targets.SetClipboard(new DataObject(DataFormats.UnicodeText, text));
+            var px = new[] { c.B, c.G, c.R, (byte)255 };
+            Toast.Show(BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgra32, null, px, 4), text, L.T($"Farbe kopiert  ·  RGB {c.R}, {c.G}, {c.B}", $"Colour copied  ·  RGB {c.R}, {c.G}, {c.B}"), null);
+        }
+        catch (System.Runtime.InteropServices.ExternalException e)
+        {
+            App.Log(e);
+            Toast.Show(null, L.T("Farbe nicht kopiert", "Colour not copied"), e.Message, null, error: true);
         }
     }
 
@@ -245,14 +271,67 @@ public sealed class OverlayView : Grid
         get
         {
             if (_mode != Pick.Element) return null;
-            int x = _x + _all.X, y = _y + _all.Y;
-            Int32Rect r;
-            if (_chain is { Rects.Length: > 0 } c && Inside(c.Rects[Math.Clamp(c.Start + _level, 0, c.Rects.Length - 1)], x, y)) r = c.Rects[Math.Clamp(c.Start + _level, 0, c.Rects.Length - 1)];
-            else if (Target is not null) r = Parts() is { Length: > 0 } p ? p[^1] : Target.Rect;
-            else return null;
-            if (!_outlines.TryGetValue(r, out var o)) _outlines[r] = o = Outline.Of(_image, new(r.X - _all.X, r.Y - _all.Y, r.Width, r.Height));
-            return o.Rect.Width > 0 ? o : null;
+            if (Raw is { } raw) return OutlineOf(raw);
+            if (Target is null) return null;
+            return OutlineOf(Parts() is { Length: > 0 } p ? p[^1] : Target.Rect);
         }
+    }
+
+    /// <summary>Das Element unter der Maus so, wie Windows es meldet, in Bildschirmpixeln.</summary>
+    public Int32Rect? Raw =>
+        _mode == Pick.Element && _chain is { Rects.Length: > 0 } c && c.Rects[Math.Clamp(c.Start + _level, 0, c.Rects.Length - 1)] is var r && Inside(r, _x + _all.X, _y + _all.Y) ? r : null;
+
+    private Outline? OutlineOf(Int32Rect r)
+    {
+        if (!_outlines.TryGetValue(r, out var o)) _outlines[r] = o = Outline.Of(_image, new(r.X - _all.X, r.Y - _all.Y, r.Width, r.Height));
+        return o.Rect.Width > 0 ? o : null;
+    }
+
+    /// <summary>Gleichartige dazunehmen; was ein anderes Fenster verdeckt, bleibt weg.</summary>
+    public void MarkAll(Int32Rect[] rects)
+    {
+        if (_mode != Pick.Element) return;
+        foreach (var r in rects)
+        {
+            int cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2;
+            if (_windows.FirstOrDefault(w => Inside(w.Rect, cx, cy)) is { } top && top != Target) continue;
+            if (OutlineOf(r) is { } o && !Marked.Contains(o)) Marked.Add(o);
+        }
+        _layer.InvalidateVisual();
+    }
+
+    public Color ColorAt
+    {
+        get
+        {
+            var px = new byte[4];
+            new CroppedBitmap(_image, new(_x, _y, 1, 1)).CopyPixels(px, 4, 0);
+            return Color.FromRgb(px[2], px[1], px[0]);
+        }
+    }
+
+    /// <summary>Abstände in Pixeln zwischen zwei Elementen; liegt eines im anderen, zu allen vier Kanten.</summary>
+    public static List<(Point From, Point To, int Px)> Gaps(Int32Rect a, Int32Rect b)
+    {
+        var list = new List<(Point, Point, int)>();
+        int ar = a.X + a.Width, ab = a.Y + a.Height, br = b.X + b.Width, bb = b.Y + b.Height;
+        // Auf Höhe der gemeinsamen Strecke messen, sonst in der Mitte zwischen beiden
+        double midY = (Math.Max(a.Y, b.Y) + Math.Min(ab, bb)) / 2.0, midX = (Math.Max(a.X, b.X) + Math.Min(ar, br)) / 2.0;
+        void H(int from, int to) => list.Add((new(from, midY), new(to, midY), to - from));
+        void V(int from, int to) => list.Add((new(midX, from), new(midX, to), to - from));
+        if (ar <= b.X) H(ar, b.X);
+        else if (br <= a.X) H(br, a.X);
+        if (ab <= b.Y) V(ab, b.Y);
+        else if (bb <= a.Y) V(bb, a.Y);
+        if (list.Count > 0) return list;
+        var (o, i) = (long)a.Width * a.Height >= (long)b.Width * b.Height ? (a, b) : (b, a);
+        int or = o.X + o.Width, ob = o.Y + o.Height, ir = i.X + i.Width, ib = i.Y + i.Height;
+        if (i.X < o.X || i.Y < o.Y || ir > or || ib > ob || o.Equals(i)) return list; // überlappen nur teilweise
+        H(o.X, i.X);
+        H(ir, or);
+        V(o.Y, i.Y);
+        V(ib, ob);
+        return list;
     }
 
     /// <summary>Element dazunehmen oder wieder weglassen; „only“ lässt nie etwas weg.</summary>
@@ -385,6 +464,16 @@ public sealed class OverlayView : Grid
             if (hover == null) return;
             if (!v.Marked.Contains(hover)) dc.DrawGeometry(null, new Pen(Accent, pen.Thickness) { DashStyle = v.Marked.Count > 0 ? DashStyles.Dash : DashStyles.Solid }, hover.Shape());
             Label(dc, $"{hover.Rect.Width} × {hover.Rect.Height}", hover.Rect.X, hover.Rect.Y, hover.Rect.Y + hover.Rect.Height, s);
+            if (v.Marked.Count == 0 || v.Marked[^1].Equals(hover)) return;
+            foreach (var (from, to, px) in Gaps(v.Marked[^1].Rect, hover.Rect))
+            {
+                if (px == 0) continue;
+                dc.DrawLine(new Pen(Brushes.White, Math.Max(1, Math.Round(s))), from, to);
+                var f = Text($"{px}", 12 * s, Brushes.Black);
+                var c = from + (to - from) / 2;
+                dc.DrawRoundedRectangle(Accent, null, new(c.X - f.Width / 2 - 5 * s, c.Y - f.Height / 2 - 1 * s, f.Width + 10 * s, f.Height + 2 * s), 5 * s, 5 * s);
+                dc.DrawText(f, new(c.X - f.Width / 2, c.Y - f.Height / 2));
+            }
         }
 
         private FormattedText Text(string t, double size, Brush b, FontWeight? weight = null) =>
@@ -421,9 +510,7 @@ public sealed class OverlayView : Grid
             dc.DrawRectangle(CrossDark, null, new(x, cy + cell / 2 - 1, size, 2));
             dc.DrawRectangle(CrossDark, null, new(cx + cell / 2 - 1, y, 2, size));
             dc.DrawRectangle(null, new Pen(Accent, 2), new(cx, cy, cell, cell));
-            var px = new byte[4];
-            new CroppedBitmap(v._image, new(v._x, v._y, 1, 1)).CopyPixels(px, 4, 0);
-            var color = Color.FromRgb(px[2], px[1], px[0]);
+            var color = v.ColorAt;
             dc.DrawRoundedRectangle(new SolidColorBrush(color), new Pen(Cross, 1), new(x + 9 * s, y + size + 7 * s, 12 * s, 12 * s), 3 * s, 3 * s);
             dc.DrawText(Text($"#{color.R:X2}{color.G:X2}{color.B:X2}", 11 * s, Brushes.White), new(x + 27 * s, y + size + 5 * s));
             var pos = Text($"{v._x + v._all.X}, {v._y + v._all.Y}", 11 * s, Cross, FontWeights.Normal);
@@ -438,11 +525,11 @@ public sealed class OverlayView : Grid
             var m = Grab.MonitorAt(v._x + v._all.X, v._y + v._all.Y);
             var t = v._mode == Pick.Element
                 ? v.Marked.Count > 0
-                    ? L.T($"{v.Marked.Count} gewählt  ·  Strg+Klick: mehr oder weniger  ·  Enter: fertig  ·  Rechtsklick: neu", $"{v.Marked.Count} selected  ·  Ctrl+click: add or remove  ·  Enter: done  ·  Right-click: clear")
-                    : L.T("Element anklicken  ·  Strg+Klick: mehrere  ·  Bild auf/ab: größer, kleiner  ·  Leertaste: Bereich  ·  Esc", "Click an element  ·  Ctrl+click: several  ·  Page up/down: larger, smaller  ·  Space: region  ·  Esc")
+                    ? L.T($"{v.Marked.Count} gewählt  ·  Strg+Klick: mehr oder weniger  ·  A: alle gleichartigen  ·  Enter: fertig  ·  Rechtsklick: neu", $"{v.Marked.Count} selected  ·  Ctrl+click: add or remove  ·  A: all alike  ·  Enter: done  ·  Right-click: clear")
+                    : L.T("Element anklicken  ·  Strg+Klick: mehrere  ·  A: alle gleichartigen  ·  Bild auf/ab: größer, kleiner  ·  Leertaste: Bereich  ·  Esc", "Click an element  ·  Ctrl+click: several  ·  A: all alike  ·  Page up/down: larger, smaller  ·  Space: region  ·  Esc")
                 : v._mode == Pick.Window
                 ? L.T("Fenster anklicken  ·  Bild ab/auf: Teile davon  ·  Leertaste: Elemente  ·  F: Bildschirm  ·  Esc", "Click a window  ·  Page down/up: parts of it  ·  Space: elements  ·  F: screen  ·  Esc")
-                : L.T("Bereich aufziehen  ·  Leertaste: Fenster  ·  E: Elemente  ·  F: Bildschirm  ·  M: Lupe  ·  Esc", "Drag a region  ·  Space: window  ·  E: elements  ·  F: screen  ·  M: magnifier  ·  Esc");
+                : L.T("Bereich aufziehen  ·  Leertaste: Fenster  ·  E: Elemente  ·  F: Bildschirm  ·  M: Lupe  ·  C: Farbe  ·  Esc", "Drag a region  ·  Space: window  ·  E: elements  ·  F: screen  ·  M: magnifier  ·  C: colour  ·  Esc");
             var f = Text(v.Hint is null ? t : v.Hint + "  ·  " + t, 12.5 * s, Brushes.White);
             f.MaxTextWidth = Math.Max(200, m.Width - 80 * s);
             double bw = f.Width + 28 * s, bh = f.Height + 14 * s, x = m.X - v._all.X + (m.Width - bw) / 2, y = m.Y - v._all.Y + 24 * s;

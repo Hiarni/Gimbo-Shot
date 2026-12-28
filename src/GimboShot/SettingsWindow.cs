@@ -350,6 +350,8 @@ public sealed class SettingsWindow : Window
             Fix(L.T("Bild auf / ab", "Page up / down"), L.T("Teile eines Fensters, größeres oder kleineres Element", "Parts of a window, larger or smaller element")),
             Fix(L.T("Umschalt", "Shift"), L.T("Quadrat", "Square")),
             Fix(L.T("Pfeiltasten", "Arrow keys"), L.T("Pixelgenau rücken", "Move pixel by pixel")),
+            Fix("A", L.T("Bei Elementen: alle gleichartigen dazunehmen", "With elements: add all alike")),
+            Fix("C", L.T("Farbe unter der Maus kopieren", "Copy the colour under the mouse")),
             Fix("F", L.T("Ganzer Bildschirm", "Full screen")),
             Fix("M", L.T("Lupe an oder aus", "Magnifier on or off")),
             Fix(L.T("Esc, Rechtsklick", "Esc, right-click"), L.T("Abbrechen", "Cancel")));
