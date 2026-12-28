@@ -39,6 +39,7 @@ public sealed class Stitcher(int width, int height)
         // Sonst dürfen zwei Stellen abweichen: eine Bildlaufleiste läuft oft über Kopf- und Fußzeile
         bool Fixed(int y) => _fine ? Different(rows, y, _lastRows, y, Blocks - 3) == 0 : Different(rows, y, _lastRows, y) <= 2;
         if (Enumerable.Range(0, height).All(y => Different(rows, y, _lastRows, y, Blocks - 3) == 0)) return Refresh(px, rows); // höchstens die Leiste blendet sich aus
+        var still = Enumerable.Range(0, height).All(y => Different(rows, y, _lastRows, y) <= 2); // höchstens etwas Schmales hat sich geändert
         while (head < limit && Fixed(head)) head++;
         while (foot < limit && Fixed(height - 1 - foot)) foot++;
         if (_foot >= 0) foot = _foot; // muss für alle Nähte gleich bleiben
@@ -65,10 +66,20 @@ public sealed class Stitcher(int width, int height)
             all.AsSpan(0, Blocks - 2).Fill(true);
             var (dAll, fitAll) = Shift(rows, _lastRows, 0, low, all);
             var (upAll, fitUpAll) = Shift(_lastRows, rows, 0, low, all);
+            // Ein blinkender Cursor oder ein drehendes Rädchen auf stehender Seite
+            if (still && dAll == 0 && fitAll >= Math.Max(0.7, fitUpAll)) return Refresh(px, rows);
             if (fitAll >= fitUpAll ? dAll > 0 && fitAll >= 0.98 : upAll > 0 && fitUpAll >= 0.98)
                 (d, fit, up, fitUp, margin, foot) = (dAll, fitAll, upAll, fitUpAll, 0.002, low);
         }
-        if (Math.Max(fit, fitUp) < 0.7) return Step.Lost;
+        if (Math.Max(fit, fitUp) < 0.7)
+        {
+            if (still) return Refresh(px, rows);
+            // Steht der größte Teil, läuft dort nur ein kleines Video
+            var whole = new bool[Blocks];
+            whole.AsSpan(0, Blocks - 2).Fill(true);
+            var (stay, share) = Shift(rows, _lastRows, 0, Math.Max(0, _foot), whole);
+            return stay == 0 && share >= 0.5 ? Refresh(px, rows) : Step.Lost;
+        }
         if (d == 0 && fit >= fitUp) return Refresh(px, rows); // nur etwas Bewegtes im Bild
         if (fitUp > fit + margin && up > 0) return Step.Back;
         if (d == 0) return Refresh(px, rows);
@@ -103,7 +114,7 @@ public sealed class Stitcher(int width, int height)
     {
         int end = height - foot, least = Math.Max(12, (end - head) / 12);
         bool[] ink = Ink(now), inkBefore = Ink(before);
-        float[] ground = Ground(now, active), groundBefore = Ground(before, active);
+        var half = active.Count(a => a) / 2;
         // Nur Zeilen mit Inhalt sagen etwas aus, leere passen überall
         var telling = new bool[height];
         var count = 0;
@@ -120,13 +131,13 @@ public sealed class Stitcher(int width, int height)
             for (var y = Math.Max(1, head); y < end; y++) telling[y] = Different(now, y, now, y - 1) > Blocks / 2;
         double Match(int y, int yb)
         {
-            // Ein breiter Balken gilt selbst als Grund und fiele beim Vergleich der Inhalte heraus
-            if (Math.Abs(ground[y] - groundBefore[yb]) > Tolerance) return 0;
-            int bad = 0, all = 0;
+            int bad = 0, all = 0, other = 0;
             for (var b = 0; b < Blocks; b++)
             {
                 if (!active[b]) continue;
                 int i = y * Blocks + b, j = yb * Blocks + b;
+                // Ein breiter Balken gilt selbst als Grund und fiele beim Vergleich der Inhalte heraus
+                if (Math.Abs(now[i] - before[j]) > Tolerance && ++other > half) return 0;
                 // Leere Fläche zählt nicht mit, sonst wären alle kurzen Zeilen einander ähnlich
                 if (!stripes && !ink[i] && !inkBefore[j]) continue;
                 all++;
@@ -177,24 +188,6 @@ public sealed class Stitcher(int width, int height)
         for (var i = 0; i < blocks; i++)
             if (Math.Abs(a[ya * Blocks + i] - b[yb * Blocks + i]) > 1) n++;
         return n;
-    }
-
-    /// <summary>Mittlerer Wert je Zeile, nur in den bewegten Spalten.</summary>
-    private float[] Ground(float[] rows, bool[] active)
-    {
-        var ground = new float[height];
-        var n = active.Count(a => a);
-        if (n == 0) return ground;
-        Parallel.For(0, height, y =>
-        {
-            Span<float> sorted = stackalloc float[Blocks];
-            var i = 0;
-            for (var b = 0; b < Blocks; b++)
-                if (active[b]) sorted[i++] = rows[y * Blocks + b];
-            sorted[..n].Sort();
-            ground[y] = sorted[n / 2];
-        });
-        return ground;
     }
 
     /// <summary>Wo etwas anderes steht als der Grund der Zeile.</summary>

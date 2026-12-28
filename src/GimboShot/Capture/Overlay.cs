@@ -438,15 +438,16 @@ public sealed class OverlayView : Grid
         y = Math.Clamp(y, 0, _all.Height - 1);
         if (Dragging && shift) // Leertaste beim Ziehen: den ganzen Bereich verschieben
         {
-            _sx = Math.Clamp(_sx + x - _x, 0, _all.Width - 1);
-            _sy = Math.Clamp(_sy + y - _y, 0, _all.Height - 1);
+            // Der Anfang darf dabei über den Rand hinaus: so kommt beim Zurückschieben die ganze Größe wieder
+            _sx += x - _x;
+            _sy += y - _y;
         }
         else if (Dragging && square)
         {
             // Nur so weit, wie auf beiden Seiten Platz ist: sonst läge die Ecke außerhalb des Bildes
-            var d = Math.Min(Math.Max(Math.Abs(x - _sx), Math.Abs(y - _sy)), Math.Min(x < _sx ? _sx : _all.Width - 1 - _sx, y < _sy ? _sy : _all.Height - 1 - _sy));
-            x = _sx + (x < _sx ? -d : d);
-            y = _sy + (y < _sy ? -d : d);
+            var d = Math.Min(Math.Max(Math.Abs(x - _sx), Math.Abs(y - _sy)), Math.Max(0, Math.Min(x < _sx ? _sx : _all.Width - 1 - _sx, y < _sy ? _sy : _all.Height - 1 - _sy)));
+            x = Math.Clamp(_sx + (x < _sx ? -d : d), 0, _all.Width - 1);
+            y = Math.Clamp(_sy + (y < _sy ? -d : d), 0, _all.Height - 1);
         }
         _x = x;
         _y = y;

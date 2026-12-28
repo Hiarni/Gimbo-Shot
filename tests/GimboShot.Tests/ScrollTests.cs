@@ -97,6 +97,30 @@ public class ScrollTests
         Assert.Equal(Step.Same, s.Add(gone));
     });
 
+    // Cursor, Rädchen oder Uhr auf einer Seite, die am Ende steht
+    [Theory]
+    [InlineData(2, 18, 8), InlineData(2, 18, 200), InlineData(12, 16, 8), InlineData(14, 14, 60), InlineData(14, 60, 300), InlineData(120, 80, 150)]
+    public void BlinkendesIstKeineBewegung(int w, int h, int x) => Wpf.Do(() =>
+    {
+        byte[] page = Page(900), blank = Filters.Pixels(Wpf.Plain(W, 900, Colors.White));
+        byte[] At(byte[] p, int y, byte v)
+        {
+            var f = Frame(p, y);
+            for (var yy = 100; yy < Math.Min(H, 100 + h); yy++) f.AsSpan((yy * W + x) * 4, w * 4).Fill(v);
+            return f;
+        }
+        var s = new Stitcher(W, H) { Expected = 100 };
+        s.Add(At(page, 0, 0));
+        Assert.Equal(Step.Same, s.Add(At(page, 0, 160)));
+        Assert.Equal(Step.Moved, s.Add(At(page, 100, 0)));
+        for (var i = 1; i < 5; i++) Assert.Equal(Step.Same, s.Add(At(page, 100, (byte)(i % 2 * 160))));
+        Assert.Equal(H + 100, s.Height);
+        if (w > 20) return;
+        s = new Stitcher(W, H);
+        s.Add(At(blank, 0, 0));
+        Assert.Equal(Step.Same, s.Add(At(blank, 0, 160)));
+    });
+
     [Fact]
     public void FremdesBildWirdNichtAngenaeht() => Wpf.Do(() =>
     {

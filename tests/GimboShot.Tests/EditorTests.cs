@@ -237,6 +237,15 @@ public class EditorTests
         v.MoveTo(160, 0, false, true);
         _ = v.ColorAt;
         Assert.True(v.Selection is { Width: > 0, Height: > 0 });
+        // An den Rand geschoben und zurück: die Größe kommt wieder
+        v.Cancel();
+        v.MoveTo(150, 50, false, false);
+        v.Begin();
+        v.MoveTo(50, 20, false, false);
+        v.MoveTo(140, 20, true, false);
+        Assert.Equal(60, v.Selection.Width);
+        v.MoveTo(50, 20, true, false);
+        Assert.Equal(101, v.Selection.Width);
     });
 
     [Fact]

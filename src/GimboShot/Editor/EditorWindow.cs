@@ -483,10 +483,13 @@ public sealed class EditorWindow : Window
         ShowState();
     }
 
+    private static void TellBaked() => Toast.Show(null, L.T("Elemente fest ins Bild übernommen", "Elements merged into the image"),
+        L.T("Sonst käme zum Vorschein, was sie verdecken. Strg+Z macht es rückgängig.", "Otherwise what they cover would show. Ctrl+Z undoes it."), null);
+
     private void Turn(bool right)
     {
         EndText();
-        Doc.Rotate(right);
+        if (Doc.Rotate(right)) TellBaked();
         Reset();
         Fit();
     }
@@ -531,7 +534,7 @@ public sealed class EditorWindow : Window
         var x = new TextBlock { Text = "×", Margin = new(10, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
         if (Ui.Dialog(this, L.T("Größe in Pixeln", "Size in pixels"), Ui.Down(Ui.Across(w, x, h), keep), L.T("Ändern", "Resize"), L.T("Abbrechen", "Cancel")) != 0) return;
         if (!int.TryParse(w.Text, out var nw) || !int.TryParse(h.Text, out var nh) || nw < 1 || nh < 1 || nw > 20000 || nh > 20000 || (long)nw * nh > 200_000_000) return;
-        Doc.Resize(nw, nh);
+        if (Doc.Resize(nw, nh)) TellBaked();
         Reset();
         Fit();
     }

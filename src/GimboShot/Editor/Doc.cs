@@ -92,7 +92,7 @@ public sealed class Doc(BitmapSource image)
     }
 
     /// <summary>Deckt eine Fläche ein Element ab, das beim Umbau nicht genau mitgeht? Dann käme das Verdeckte zum Vorschein.</summary>
-    private bool Covered(Func<Shape, bool> stays) => Shapes.Where((s, i) => stays(s) && Shapes.Skip(i + 1).Any(c => Covers(c, s) && c.Bounds.IntersectsWith(s.Bounds))).Any();
+    private bool Covered(int i) => Shapes.Skip(i + 1).Any(c => Covers(c, Shapes[i]) && c.Bounds.IntersectsWith(Shapes[i].Bounds));
 
     // Ein dünner Rahmen oder Pfeil verdeckt nichts, ein Strich ab halber Schrifthöhe schon
     private static bool Covers(Shape c, Shape text) => c.IsFilter || c.Kind == Kind.Image || Filled(c) // auch ein schwarzer Textmarker verdeckt
@@ -100,8 +100,23 @@ public sealed class Doc(BitmapSource image)
 
     private static bool Filled(Shape s) => s.Kind is Kind.Rect or Kind.Ellipse or Kind.Text or Kind.Bubble or Kind.Counter && Painter.Color(s.Fill).A > 0;
 
-    /// <summary>Alle Elemente fest ins Bild rechnen.</summary>
-    private void Bake() => (Image, Shapes) = (Flatten(), []);
+    // Aufrecht bleibendes, das selbst etwas im Bild verdeckt: gefüllt, mit breitem Rand oder aus Blockzeichen
+    private static bool Hides(Shape s) => s.HasText && (Filled(s) || s.Thick >= 6 && Painter.Color(s.Stroke).A > 0 || s.Text?.Any(c => c is >= '\u2580' and <= '\u25FF') == true)
+        || s.Kind == Kind.Counter && Filled(s) && Math.Abs(Math.Abs(s.W) - Math.Abs(s.H)) > 1;
+
+    /// <summary>Alles bis zum letzten Element, das nicht genau mitgehen kann, fest ins Bild rechnen; was darüber liegt, bleibt beweglich.</summary>
+    private bool Bake(Func<int, bool> stuck)
+    {
+        var count = Enumerable.Range(0, Shapes.Count).LastOrDefault(stuck, -1) + 1;
+        if (count == 0) return false;
+        // Zähler nummerieren sich nach ihrer Reihenfolge und würden sonst neu beginnen
+        if (Shapes.Take(count).Any(s => s.Kind == Kind.Counter) && Shapes.Skip(count).Any(s => s.Kind == Kind.Counter)) count = Shapes.Count;
+        var rest = Shapes[count..];
+        Shapes = Shapes[..count];
+        Image = Flatten();
+        Shapes = rest;
+        return true;
+    }
 
     // Jede Drehung nur einmal je Bild aufheben: nach vier Vierteln ist es wieder das erste
     private static readonly Dictionary<string, (string First, int Quarter)> Origin = [];
@@ -126,11 +141,12 @@ public sealed class Doc(BitmapSource image)
         return Grab.Crop(t, new(0, 0, t.PixelWidth, t.PixelHeight));
     }
 
-    public void Rotate(bool right)
+    /// <returns>Ob dafür Elemente fest ins Bild übernommen wurden.</returns>
+    public bool Rotate(bool right)
     {
         Mark();
         // Aufrecht Bleibendes gibt frei, was darunter liegt, und steht unter seiner Abdeckung hervor
-        if (Shapes.Any(s => s.HasText && Filled(s)) || Covered(s => s.HasText || s.Kind == Kind.Counter)) Bake();
+        var baked = Bake(i => Hides(Shapes[i]) || (Shapes[i].HasText || Shapes[i].Kind == Kind.Counter) && Covered(i));
         double w = Width, h = Height;
         Image = Turned(Image, right);
         foreach (var s in Shapes)
@@ -153,14 +169,16 @@ public sealed class Doc(BitmapSource image)
             (s.TailX, s.TailY) = (tail.X - s.X, tail.Y - s.Y);
             if (s.Points is { } p) s.Points = [.. p.Select(q => right ? new Point(1 - q.Y, q.X) : new Point(q.Y, 1 - q.X))];
         }
+        return baked;
     }
 
-    public void Resize(int w, int h)
+    /// <returns>Ob dafür Elemente fest ins Bild übernommen wurden.</returns>
+    public bool Resize(int w, int h)
     {
         Mark();
         double kx = (double)w / Width, ky = (double)h / Height, k = Math.Min(kx, ky), most = Math.Max(kx, ky);
         // Text bricht in anderer Größe anders um als seine Abdeckung; sehr grob Verpixeltes lässt sich nicht noch gröber rechnen
-        if (Covered(s => s.HasText) || Shapes.Any(s => s.Kind == Kind.Obscure && s.Amount * most > 200)) Bake();
+        var baked = Bake(i => Shapes[i].HasText && Covered(i) || Shapes[i].Kind == Kind.Obscure && Shapes[i].Amount * most > 200);
         Image = Effects.Scale(Image, w, h);
         foreach (var s in Shapes)
         {
@@ -169,7 +187,14 @@ public sealed class Doc(BitmapSource image)
             s.Size = Math.Max(4, s.Size * k);
             if (s.Thick > 0) s.Thick = Math.Max(1, s.Thick * most); // ein Strich über einer Zeile deckt sie sonst nicht mehr
             if (s.Kind == Kind.Obscure) s.Amount *= Math.Max(1, most); // sonst wäre das Vergrößerte wieder lesbar
+            if (s.Kind == Kind.Bubble && k < 1)
+            {
+                // Die runden Ecken bleiben gleich groß und gäben beim Verkleinern sonst einen Rand frei
+                var more = 4 * (1 - k);
+                (s.X, s.Y, s.W, s.H, s.TailX, s.TailY) = (s.X - more, s.Y - more, s.W + 2 * more, s.H + 2 * more, s.TailX + more, s.TailY + more);
+            }
         }
+        return baked;
     }
 
     /// <summary>Nummer eines Zählers: seine Stelle unter allen Zählern.</summary>

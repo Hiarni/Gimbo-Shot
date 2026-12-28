@@ -148,6 +148,40 @@ public class KeepTests
         Assert.Equal(k == Kind.Counter, doc.Shapes.Count == 1);
     });
 
+    [Theory]
+    [InlineData("rahmen", Kind.Text), InlineData("rahmen", Kind.Bubble), InlineData("zeichen", Kind.Text), InlineData("oval", Kind.Counter), InlineData("klein", Kind.Bubble)]
+    public void AuchUngewoehnlicheAbdeckungHaelt(string how, Kind k) => Wpf.Do(() =>
+    {
+        var s = Box(k, 100, 100, 200, how == "oval" ? 60 : 50, how is "rahmen" or "zeichen" ? "#00FFFFFF" : "#FF000000");
+        (s.Text, s.TailX, s.TailY, s.Size) = (how == "zeichen" ? "██████" : " ", 40, 90, 40);
+        if (how == "rahmen") s.Thick = 30;
+        // Rot genau dort, wo das Element deckt
+        var probe = new Doc(Wpf.Plain(400, 300, Colors.White));
+        probe.Shapes.Add(s.Clone());
+        var px = Filters.Pixels(probe.Flatten());
+        for (var i = 0; i < px.Length; i += 4) (px[i], px[i + 1], px[i + 2]) = px[i + 2] == 0 ? ((byte)0, (byte)0, (byte)255) : ((byte)255, (byte)255, (byte)255);
+        var doc = new Doc(Filters.Image(px, 400, 300));
+        doc.Shapes.Add(s);
+        Assert.False(Has(doc.Flatten(), Colors.Red));
+        if (how == "klein") Assert.False(doc.Resize(160, 120));
+        else Assert.True(doc.Rotate(true));
+        Assert.False(Has(doc.Flatten(), Colors.Red));
+    });
+
+    [Fact]
+    public void NurDasNoetigeWirdFestUebernommen() => Wpf.Do(() =>
+    {
+        var doc = new Doc(Wpf.Plain(400, 300, Colors.White));
+        doc.Shapes.AddRange([Box(Kind.Rect, 10, 10, 30, 30), Box(Kind.Bubble, 100, 100, 80, 40, "#FFFFFFFF"), Box(Kind.Rect, 200, 10, 30, 30), Box(Kind.Counter, 300, 10, 30, 30)]);
+        Assert.True(doc.Rotate(true));
+        Assert.Equal([Kind.Rect, Kind.Counter], doc.Shapes.Select(s => s.Kind));
+        doc.Undo();
+        Assert.Equal(4, doc.Shapes.Count);
+        doc.Shapes.Insert(0, Box(Kind.Counter, 5, 200, 30, 30));
+        Assert.True(doc.Rotate(true)); // sonst stünde auf dem zweiten Zähler wieder eine 1
+        Assert.Empty(doc.Shapes);
+    });
+
     [Fact]
     public void SchwarzerTextmarkerDecktWeiter() => Wpf.Do(() =>
     {
