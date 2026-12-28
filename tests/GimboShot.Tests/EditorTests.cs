@@ -144,6 +144,24 @@ public class EditorTests
     });
 
     [Fact]
+    public void HintergrundRuecktElementeMit() => Wpf.Do(() =>
+    {
+        var doc = new Doc(Wpf.Plain(200, 120, Colors.Lime));
+        foreach (var l in Backdrop.Looks)
+        {
+            var b = Backdrop.Apply(doc.Image, l.Id, 40, 20);
+            Assert.Equal((280, 200), (b.PixelWidth, b.PixelHeight));
+            Assert.Equal(255, Wpf.At(b, 0, 0).A);
+            Assert.Equal(Colors.Lime, Wpf.At(b, 140, 100));
+            Assert.Equal(Colors.Lime, Wpf.At(b, 40, 100)); // Rand genau auf dem Pixel
+            Assert.NotEqual(Colors.Lime, Wpf.At(b, 41, 41)); // runde Ecke
+        }
+        var s = new Settings { BackMargin = 0, BackRadius = 0 };
+        Backdrop.Panel(doc.Image, s).Measure(new(420, 600));
+        Assert.Equal(Colors.Lime, Wpf.At(Backdrop.Apply(doc.Image, "gibt es nicht", 0, 0), 0, 0));
+    });
+
+    [Fact]
     public void EinfarbigerRand() => Wpf.Do(() =>
     {
         var doc = White();

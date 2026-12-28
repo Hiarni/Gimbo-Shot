@@ -69,6 +69,9 @@ public sealed class Settings
     public bool EditorMaximized { get; set; }
     /// <summary>Zuletzt benutzte Farben, Stärken und Schriften je Werkzeug.</summary>
     public Dictionary<string, Shape> Styles { get; set; } = [];
+    public string BackLook { get; set; } = "copper";
+    public int BackMargin { get; set; } = 60;
+    public int BackRadius { get; set; } = 12;
     public List<string> RecentColors { get; set; } = [];
 
     public bool AutoUpdate { get; set; } = true;

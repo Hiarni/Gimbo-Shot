@@ -516,6 +516,21 @@ public sealed class EditorWindow : Window
         Fit();
     }
 
+    private void SetBackdrop()
+    {
+        EndText();
+        var s = App.Settings;
+        var before = (s.BackLook, s.BackMargin, s.BackRadius);
+        if (Ui.Dialog(this, L.T("Hintergrund", "Background"), Backdrop.Panel(Doc.Flatten(), s), L.T("Übernehmen", "Apply"), L.T("Abbrechen", "Cancel")) != 0)
+        {
+            (s.BackLook, s.BackMargin, s.BackRadius) = before;
+            return;
+        }
+        s.Save();
+        Apply(b => Backdrop.Apply(b, s.BackLook, s.BackMargin, s.BackRadius), s.BackMargin);
+        Fit();
+    }
+
     private bool _reading;
 
     /// <summary>Mailadressen, Telefonnummern und Ähnliches suchen; abgedeckt wird nur, was im Fenster angehakt bleibt.</summary>
@@ -567,6 +582,7 @@ public sealed class EditorWindow : Window
     private ContextMenu EffectsMenu() => Ui.Menu(
         ("\uE7C5", L.T("Schatten", "Drop shadow"), null, () => Apply(Effects.Shadow, Effects.ShadowMargin)),
         ("\uE7E6", L.T("Abgerissener Rand", "Torn edge"), null, () => Apply(Effects.Torn, Effects.ShadowMargin)),
+        ("\uE771", L.T("Hintergrund …", "Background …"), L.T("Strg+B", "Ctrl+B"), SetBackdrop),
         ("\uE739", L.T("Rahmen", "Border"), null, () => Apply(b => Effects.Border(b, Colors.Black, 2), 2)),
         (null, "-", null, null),
         ("\uE7A1", L.T("Graustufen", "Greyscale"), null, () => Apply(Effects.Gray)),
@@ -826,6 +842,7 @@ public sealed class EditorWindow : Window
             (true, false, Key.E) => () => _ = Export("mail"),
             (true, false, Key.T) => () => _ = Export("text"),
             (true, false, Key.O) => App.OpenImage,
+            (true, false, Key.B) => SetBackdrop,
             (true, false, Key.R) => () => _ = Redact(),
             (true, false, Key.Z) => Undo,
             (true, false, Key.Y) or (true, true, Key.Z) => Redo,
