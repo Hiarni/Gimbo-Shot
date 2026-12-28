@@ -128,6 +128,83 @@ public class KeepTests
     });
 
     [Theory]
+    [InlineData(Kind.Text)]
+    [InlineData(Kind.Bubble)]
+    [InlineData(Kind.Counter)]
+    public void GefuelltesDecktNachDemDrehenNochImmer(Kind k) => Wpf.Do(() =>
+    {
+        // Rote Zeile fest im Bild, darüber ein gefülltes Element
+        var px = Filters.Pixels(Wpf.Plain(400, 300, Colors.White));
+        var w = k == Kind.Counter ? 14 : 200;
+        for (var y = 110; y < 120; y++)
+            for (var x = 100; x < 100 + w; x++) (px[(y * 400 + x) * 4], px[(y * 400 + x) * 4 + 1]) = (0, 0);
+        var doc = new Doc(Filters.Image(px, 400, 300));
+        var s = k == Kind.Counter ? Box(k, 92, 100, 30, 30) : Box(k, 95, 95, w + 10, 40);
+        (s.Text, s.Stroke, s.TailX, s.TailY) = (" ", "#FF000000", 20, 60);
+        doc.Shapes.Add(s);
+        Assert.False(Has(doc.Flatten(), Colors.Red));
+        doc.Rotate(true);
+        Assert.False(Has(doc.Flatten(), Colors.Red));
+        Assert.Equal(k == Kind.Counter, doc.Shapes.Count == 1);
+    });
+
+    [Fact]
+    public void DickerStrichDecktWeiter() => Wpf.Do(() =>
+    {
+        var doc = new Doc(Wpf.Plain(400, 300, Colors.White));
+        doc.Shapes.Add(new() { Kind = Kind.Text, Text = "MMMMMM", Size = 24, Stroke = "#FFFF0000", X = 60, Y = 60, W = 200, H = 34, Thick = 0, Shadow = false });
+        doc.Shapes.Add(new() { Kind = Kind.Line, X = 40, Y = 77, W = 260, H = 0, Thick = 40, Stroke = "#FF000000", Shadow = false });
+        Assert.False(Has(doc.Flatten(), Colors.Red));
+        doc.Rotate(false);
+        Assert.False(Has(doc.Flatten(), Colors.Red));
+
+        var px = Filters.Pixels(Wpf.Plain(400, 300, Colors.White));
+        for (var y = 65; y < 90; y++)
+            for (var x = 60; x < 260; x++) (px[(y * 400 + x) * 4], px[(y * 400 + x) * 4 + 1]) = (0, 0);
+        doc = new Doc(Filters.Image(px, 400, 300));
+        doc.Shapes.Add(new() { Kind = Kind.Line, X = 40, Y = 77, W = 260, H = 0, Thick = 34, Stroke = "#FF000000", Shadow = false });
+        doc.Resize(200, 300);
+        Assert.False(Has(doc.Flatten(), Colors.Red));
+    });
+
+    [Theory]
+    [InlineData(Filter.Pixelate, 12)]
+    [InlineData(Filter.Blur, 8)]
+    [InlineData(Filter.Pixelate, 80)]
+    public void VergroessernMachtNichtsLesbar(Filter f, double amount) => Wpf.Do(() =>
+    {
+        var px = new byte[240 * 120 * 4];
+        for (var i = 0; i < 240 * 120; i++) px.AsSpan(i * 4, 4).Fill((i % 240 / 6 + i / 240 / 6) % 2 == 0 ? (byte)255 : (byte)0);
+        for (var i = 3; i < px.Length; i += 4) px[i] = 255;
+        var doc = new Doc(Filters.Image(px, 240, 120));
+        var s = Box(Kind.Obscure, 0, 0, 240, 120);
+        (s.Filter, s.Amount) = (f, amount);
+        doc.Shapes.Add(s);
+        int Contrast(int margin)
+        {
+            var p = Filters.Pixels(doc.Flatten());
+            var v = Enumerable.Range(margin, doc.Height - 2 * margin).SelectMany(y => Enumerable.Range(margin, doc.Width - 2 * margin).Select(x => p[(y * doc.Width + x) * 4])).ToArray();
+            return v.Max() - v.Min();
+        }
+        var before = Contrast(12);
+        doc.Resize(960, 480);
+        Assert.InRange(Contrast(48), 0, before + 6);
+    });
+
+    [Fact]
+    public void DrehenSammeltKeineBilderAn() => Wpf.Do(() =>
+    {
+        var doc = new Doc(Wpf.Plain(60, 40, Colors.White));
+        var id = Doc.AddPicture(Wpf.Grid(8, 5));
+        doc.Shapes.Add(new() { Kind = Kind.Image, Picture = id, W = 8, H = 5 });
+        var before = Doc.Pictures.Count;
+        for (var i = 0; i < 20; i++) doc.Rotate(i % 7 != 3);
+        Assert.InRange(Doc.Pictures.Count - before, 1, 3);
+        while (doc.Shapes[0].Picture != id) doc.Rotate(true);
+        Assert.Equal((8, 5), (doc.Shapes[0].W, doc.Shapes[0].H));
+    });
+
+    [Theory]
     [InlineData(Filter.Pixelate)]
     [InlineData(Filter.Blur)]
     public void VerpixeltDecktAuchAufDurchsichtigem(Filter f) => Wpf.Do(() =>
@@ -225,6 +302,26 @@ public class KeepTests
         Assert.True(w.Doc.CanUndo);
         w.Doc.Undo();
         Assert.Equal("bleib", Assert.Single(w.Doc.Shapes).Text);
+    });
+
+    [Fact]
+    public void LeerGelassenerTextHinterlaesstNichts() => InEditor(w =>
+    {
+        w.Doc.Mark();
+        w.Doc.Shapes.Add(Box(Kind.Rect, 5, 5, 10, 10));
+        w.Doc.Undo();
+        var revision = w.Doc.Revision;
+        w.Surface.Tool = Tool.Text;
+        w.Surface.Press(new(40, 40));
+        w.Surface.Release();
+        Assert.NotNull(w.Typing);
+        var change = typeof(EditorWindow).GetMethods(BindingFlags.NonPublic | BindingFlags.Instance).Single(m => m.Name == "Change" && m.GetParameters().Length == 2);
+        change.Invoke(w, ["stroke", (Action<Shape>)(s => s.Stroke = "#FF00FF00")]);
+        Press(w, Key.Escape);
+        Assert.Null(w.Typing);
+        Assert.Equal(revision, w.Doc.Revision);
+        Assert.False(w.Doc.CanUndo);
+        Assert.True(w.Doc.CanRedo);
     });
 
     [Fact]

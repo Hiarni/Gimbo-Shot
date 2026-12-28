@@ -293,7 +293,7 @@ public sealed class EditorWindow : Window
             if (s.Filter == Filter.Marker) Add(L.T("Farbe", "Colour"), new ColorButton(s.Fill, false, L.T("Farbe", "Colour"), v => Change("fill", s.Kind, x => x.Fill = v)));
             else if (s.Filter == Filter.Magnify) Add(L.T("Vergrößerung", "Zoom"), Ui.Range(2, 8, s.Amount, v => $"{v:0}×", v => Change("amount", s.Kind, x => x.Amount = v)));
             else if (s.Filter != Filter.Grayscale)
-                Add(s.Filter == Filter.Pixelate ? L.T("Kästchen", "Blocks") : L.T("Stärke", "Strength"), Ui.Range(s.Filter == Filter.Lighten ? 10 : 4, s.Filter == Filter.Lighten ? 90 : 40, s.Amount, v => $"{v:0}", v => Change("amount", s.Kind, x => x.Amount = v)));
+                Add(s.Filter == Filter.Pixelate ? L.T("Kästchen", "Blocks") : L.T("Stärke", "Strength"), Ui.Range(s.Filter == Filter.Lighten ? 10 : 4, s.Filter == Filter.Lighten ? 90 : Math.Max(40, s.Amount), s.Amount, v => $"{v:0}", v => Change("amount", s.Kind, x => x.Amount = v)));
             if (s.Kind == Kind.Obscure) Add(null, Ui.Button("\uE72E", L.T("Von selbst suchen …", "Find automatically …"), () => _ = Redact()));
             return;
         }
@@ -338,7 +338,8 @@ public sealed class EditorWindow : Window
         if (chosen.Count > 0)
         {
             // Ein Zug am Regler ist ein Schritt für Rückgängig, nicht hundert
-            if (_lastChange.Name != name || DateTime.UtcNow - _lastChange.At > TimeSpan.FromMilliseconds(800)) Doc.Mark();
+            // Ein gerade erst begonnener Text ist schon ein Schritt; bleibt er leer, verschwindet er spurlos
+            if (_text is not { Tag: null } && (_lastChange.Name != name || DateTime.UtcNow - _lastChange.At > TimeSpan.FromMilliseconds(800))) Doc.Mark();
             _lastChange = (name, DateTime.UtcNow);
             foreach (var s in chosen) set(s);
         }
@@ -617,8 +618,8 @@ public sealed class EditorWindow : Window
         var any = _surface.Selected.Count > 0;
         Action? If(Action a) => any ? a : null;
         return Ui.Menu(
-            ("\uE8C6", L.T("Ausschneiden", "Cut"), L.T("Strg+X", "Ctrl+X"), If(() => { CopyShapes(); Delete(); })),
-            ("\uE8C8", L.T("Element kopieren", "Copy element"), L.T("Strg+C", "Ctrl+C"), If(CopyShapes)),
+            ("\uE8C6", L.T("Ausschneiden", "Cut"), L.T("Strg+X", "Ctrl+X"), If(Cut)),
+            ("\uE8C8", L.T("Element kopieren", "Copy element"), L.T("Strg+C", "Ctrl+C"), If(() => _ = CopyShapes())),
             ("\uE77F", L.T("Einfügen", "Paste"), L.T("Strg+V", "Ctrl+V"), Paste),
             ("\uE8C8", L.T("Verdoppeln", "Duplicate"), L.T("Strg+D", "Ctrl+D"), If(Duplicate)),
             ("\uE8B3", L.T("Alles auswählen", "Select all"), L.T("Strg+A", "Ctrl+A"), () => _surface.Pick([.. Doc.Shapes])),
@@ -653,7 +654,9 @@ public sealed class EditorWindow : Window
             FileName = _projectPath != null ? System.IO.Path.GetFileName(_projectPath) : System.IO.Path.GetFileName(ImageFiles.Name(App.Settings.Pattern, _shot.Title, _shot.Time, App.Settings.Counter)),
             InitialDirectory = _projectPath != null ? System.IO.Path.GetDirectoryName(_projectPath) : Directory.Exists(App.Settings.Folder) ? App.Settings.Folder : "",
         };
-        if (dlg.ShowDialog(this) == true) SaveTo(dlg.FileName);
+        if (dlg.ShowDialog(this) != true) return;
+        var path = ImageFiles.WithExtension(dlg.FileName, Project.Extension);
+        SaveTo(path == dlg.FileName ? path : ImageFiles.Free(path));
     }
 
     private bool SaveTo(string path)
@@ -702,11 +705,27 @@ public sealed class EditorWindow : Window
         return true;
     }
 
-    private void CopyShapes()
+    private async void Cut()
+    {
+        var chosen = _surface.Selected.ToArray();
+        if (await CopyShapes() && chosen.SequenceEqual(_surface.Selected)) Delete();
+    }
+
+    private async Task<bool> CopyShapes()
     {
         var d = new DataObject();
         d.SetData(ShapesFormat, JsonSerializer.Serialize(_surface.Selected));
-        _ = Targets.SetClipboard(d);
+        try
+        {
+            await Targets.SetClipboard(d);
+            return true;
+        }
+        catch (System.Runtime.InteropServices.ExternalException e)
+        {
+            App.Log(e);
+            Toast.Show(null, L.T("Nicht kopiert", "Not copied"), L.T("Ein anderes Programm hält die Zwischenablage gerade fest", "Another program is holding the clipboard right now"), null, error: true);
+            return false;
+        }
     }
 
     public static BitmapSource? ClipboardImage()
@@ -882,8 +901,8 @@ public sealed class EditorWindow : Window
             (true, false, Key.S) => () => _ = Export("file"),
             (true, true, Key.S) => () => _ = Export("saveas"),
             (true, true, Key.C) => () => _ = Export("clip"),
-            (true, false, Key.C) => _surface.Selected.Count > 0 ? CopyShapes : () => _ = Export("clip"),
-            (true, false, Key.X) when _surface.Selected.Count > 0 => () => { CopyShapes(); Delete(); },
+            (true, false, Key.C) => _surface.Selected.Count > 0 ? () => _ = CopyShapes() : () => _ = Export("clip"),
+            (true, false, Key.X) when _surface.Selected.Count > 0 => Cut,
             (true, false, Key.V) => Paste,
             (true, false, Key.D) => Duplicate,
             (true, false, Key.A) => () => _surface.Pick([.. Doc.Shapes]),

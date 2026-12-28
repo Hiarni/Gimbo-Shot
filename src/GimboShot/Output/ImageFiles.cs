@@ -121,9 +121,9 @@ public static partial class ImageFiles
         _ => "png",
     };
 
-    /// <summary>Hängt die gewählte Endung an, wenn der Name keine bekannte hat. Ein Punkt im Fenstertitel („Main.cs – Editor“) ist keine.</summary>
+    /// <summary>Hängt die gewählte Endung an, wenn der Name keine passende hat; ein Projekt bekommt immer die eigene. Ein Punkt im Fenstertitel („Main.cs – Editor“) ist keine.</summary>
     public static string WithExtension(string path, string wanted, params string[] others) =>
-        Formats.Append("jpeg").Append("tiff").Select(f => "." + f).Concat(others).Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase)) ? path : path + wanted;
+        (Formats.Contains(wanted[1..]) ? Formats.Append("jpeg").Append("tiff").Select(f => "." + f).Concat(others) : [wanted]).Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase)) ? path : path + wanted;
 
     public static void Write(BitmapSource img, string path, int quality)
     {

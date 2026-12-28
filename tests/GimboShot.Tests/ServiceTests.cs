@@ -87,6 +87,7 @@ public class ServiceTests
             {
                 var s = Settings.Load(file);
                 Assert.True(s.Unread);
+                Assert.False(s.AutoUpdate); // ob er das will, steht in der gesperrten Datei
                 Assert.Equal(90, s.Quality);
             }
             Assert.False(File.Exists(file + ".kaputt"));
@@ -118,6 +119,10 @@ public class ServiceTests
     [Theory]
     [InlineData("Main.cs – Editor", "Main.cs – Editor.png"), InlineData("Bild.JPG", "Bild.JPG"), InlineData("Bild.jpeg", "Bild.jpeg"), InlineData("Version 1.0", "Version 1.0.png"), InlineData("a.gimboshot", "a.gimboshot")]
     public void EndungNachWahl(string typed, string want) => Assert.Equal(want, ImageFiles.WithExtension(typed, ".png", ".gimboshot"));
+
+    [Theory]
+    [InlineData("Main.cs – Editor", "Main.cs – Editor.gimboshot"), InlineData("foto.jpg", "foto.jpg.gimboshot"), InlineData("a.GimboShot", "a.GimboShot")]
+    public void ProjektBekommtSeineEndung(string typed, string want) => Assert.Equal(want, ImageFiles.WithExtension(typed, ".gimboshot", ".gimboshot"));
 
     [Fact]
     public void MisslungenesSpeichernLaesstDasAlteHeil() => Wpf.Do(() =>

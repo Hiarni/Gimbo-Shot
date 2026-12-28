@@ -92,11 +92,33 @@ public sealed class Doc(BitmapSource image)
     }
 
     /// <summary>Deckt eine Fläche ein Element ab, das beim Umbau nicht genau mitgeht? Dann käme das Verdeckte zum Vorschein.</summary>
-    private bool Covered(Func<Shape, bool> stays) => Shapes.Where((s, i) => stays(s) && Shapes.Skip(i + 1).Any(c =>
-        (c.Kind is Kind.Obscure or Kind.Image || c.Kind is Kind.Rect or Kind.Ellipse && Painter.Color(c.Fill).A > 0) && c.Bounds.IntersectsWith(s.Bounds))).Any();
+    private bool Covered(Func<Shape, bool> stays) => Shapes.Where((s, i) => stays(s) && Shapes.Skip(i + 1).Any(c => Covers(c, s) && c.Bounds.IntersectsWith(s.Bounds))).Any();
+
+    // Ein dünner Rahmen oder Pfeil verdeckt nichts, ein Strich ab halber Schrifthöhe schon
+    private static bool Covers(Shape c, Shape text) => c.Kind is Kind.Obscure or Kind.Image || Filled(c)
+        || !c.IsFilter && Painter.Color(c.Stroke).A > 0 && c.Thick >= text.Size / 2;
+
+    private static bool Filled(Shape s) => s.Kind is Kind.Rect or Kind.Ellipse or Kind.Text or Kind.Bubble or Kind.Counter && Painter.Color(s.Fill).A > 0;
 
     /// <summary>Alle Elemente fest ins Bild rechnen.</summary>
     private void Bake() => (Image, Shapes) = (Flatten(), []);
+
+    // Jede Drehung nur einmal je Bild aufheben: nach vier Vierteln ist es wieder das erste
+    private static readonly Dictionary<string, (string First, int Quarter)> Origin = [];
+    private static readonly Dictionary<(string First, int Quarter), string> Turns = [];
+
+    private static string TurnedPicture(string id, bool right)
+    {
+        var (first, quarter) = Origin.TryGetValue(id, out var o) ? o : (id, 0);
+        Turns[(first, quarter)] = id;
+        var want = (first, (quarter + (right ? 1 : 3)) % 4);
+        if (!Turns.TryGetValue(want, out var to))
+        {
+            Turns[want] = to = AddPicture(Turned(Pictures[id], right));
+            Origin[to] = want;
+        }
+        return to;
+    }
 
     private static BitmapSource Turned(BitmapSource b, bool right)
     {
@@ -107,8 +129,8 @@ public sealed class Doc(BitmapSource image)
     public void Rotate(bool right)
     {
         Mark();
-        if (Covered(s => s.HasText || s.Kind == Kind.Counter)) Bake();
-        var pictures = new Dictionary<string, string>();
+        // Aufrecht Bleibendes gibt frei, was darunter liegt, und steht unter seiner Abdeckung hervor
+        if (Shapes.Any(s => s.HasText && Filled(s)) || Covered(s => s.HasText || s.Kind == Kind.Counter)) Bake();
         double w = Width, h = Height;
         Image = Turned(Image, right);
         foreach (var s in Shapes)
@@ -125,8 +147,7 @@ public sealed class Doc(BitmapSource image)
             var tail = Turn(s.X + s.TailX, s.Y + s.TailY);
             // Text bleibt lesbar aufrecht, alles andere dreht sich mit
             var keep = s.HasText || s.Kind is Kind.Counter;
-            if (s.Picture is { } id && Pictures.TryGetValue(id, out var picture))
-                s.Picture = pictures.TryGetValue(id, out var known) ? known : pictures[id] = AddPicture(Turned(picture, right));
+            if (s.Picture is { } id && Pictures.ContainsKey(id)) s.Picture = TurnedPicture(id, right);
             var (nw, nh) = keep ? (box.Width, box.Height) : (box.Height, box.Width);
             (s.X, s.Y, s.W, s.H) = (c.X - nw / 2, c.Y - nh / 2, nw, nh);
             (s.TailX, s.TailY) = (tail.X - s.X, tail.Y - s.Y);
@@ -137,15 +158,17 @@ public sealed class Doc(BitmapSource image)
     public void Resize(int w, int h)
     {
         Mark();
-        if (Covered(s => s.HasText)) Bake(); // Text bricht in anderer Größe anders um als seine Abdeckung
-        double kx = (double)w / Width, ky = (double)h / Height, k = Math.Min(kx, ky);
+        double kx = (double)w / Width, ky = (double)h / Height, k = Math.Min(kx, ky), most = Math.Max(kx, ky);
+        // Text bricht in anderer Größe anders um als seine Abdeckung; sehr grob Verpixeltes lässt sich nicht noch gröber rechnen
+        if (Covered(s => s.HasText) || Shapes.Any(s => s.Kind == Kind.Obscure && s.Amount * most > 200)) Bake();
         Image = Effects.Scale(Image, w, h);
         foreach (var s in Shapes)
         {
             (s.X, s.Y, s.W, s.H) = (s.X * kx, s.Y * ky, s.W * kx, s.H * ky);
             (s.TailX, s.TailY) = (s.TailX * kx, s.TailY * ky);
             s.Size = Math.Max(4, s.Size * k);
-            if (s.Thick > 0) s.Thick = Math.Max(1, s.Thick * k);
+            if (s.Thick > 0) s.Thick = Math.Max(1, s.Thick * most); // ein Strich über einer Zeile deckt sie sonst nicht mehr
+            if (s.Kind == Kind.Obscure) s.Amount *= Math.Max(1, most); // sonst wäre das Vergrößerte wieder lesbar
         }
     }
 

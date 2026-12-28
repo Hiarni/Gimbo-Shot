@@ -12,6 +12,21 @@ public static class Project
     public static void Save(Doc doc, string path)
     {
         var tmp = path + ".tmp";
+        try
+        {
+            Write(doc, tmp);
+            File.Move(tmp, path, true);
+        }
+        catch
+        {
+            try { File.Delete(tmp); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
+    }
+
+    private static void Write(Doc doc, string tmp)
+    {
         using (var zip = new ZipArchive(File.Create(tmp), ZipArchiveMode.Create))
         {
             void Add(string name, byte[] data)
@@ -24,7 +39,6 @@ public static class Project
             foreach (var id in doc.Shapes.Select(s => s.Picture).OfType<string>().Distinct())
                 if (Doc.Pictures.TryGetValue(id, out var b)) Add($"bilder/{id}.png", ImageFiles.Encode(b, "png", 100));
         }
-        File.Move(tmp, path, true);
     }
 
     public static Doc Load(string path)
