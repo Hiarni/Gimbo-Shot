@@ -81,7 +81,7 @@ public sealed class PinWindow : Window
         Size();
     }
 
-    private new void Size()
+    private void Size()
     {
         RenderOptions.SetBitmapScalingMode(_image, _scale >= 1 ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
         _image.Width = _shot.Image.PixelWidth * _scale / Dpi;

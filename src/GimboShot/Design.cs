@@ -46,6 +46,12 @@ public static class Design
         ["SliderTrackValueFill"] = "Accent1",
         ["SliderThumbBackground"] = "Accent1",
         ["TextControlFocusedBorderBrush"] = "Accent1",
+        ["CheckBoxCheckBackgroundFillChecked"] = "Accent1",
+        ["CheckBoxCheckBackgroundFillCheckedPointerOver"] = "Accent1",
+        ["CheckBoxCheckBackgroundFillCheckedPressed"] = "Accent1",
+        ["CheckBoxCheckBackgroundStrokeChecked"] = "Accent1",
+        ["CheckBoxCheckBackgroundStrokeCheckedPointerOver"] = "Accent1",
+        ["CheckBoxCheckBackgroundStrokeCheckedPressed"] = "Accent1",
         ["SubtleFillColorSecondaryBrush"] = "Hover1",
         ["SubtleFillColorTertiaryBrush"] = "Press1",
     };
@@ -87,6 +93,7 @@ public static class Design
             b.Freeze();
             app.Resources[key] = b;
         }
+        app.Resources["CheckBoxCheckGlyphForeground"] = app.Resources["CheckBoxCheckGlyphForegroundPressed"] = Brushes.White; // wie die Schrift auf Kupfer
         foreach (var (key, from) in Fluent) app.Resources[key] = app.Resources[from];
         foreach (Window w in app.Windows) Frame(w);
         Changed?.Invoke();
