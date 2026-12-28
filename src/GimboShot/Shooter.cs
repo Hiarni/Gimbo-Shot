@@ -54,10 +54,12 @@ public static class Shooter
         int cx = area.X + area.Width / 2, cy = area.Y + area.Height / 2;
         var window = Grab.Windows().FirstOrDefault(w => cx >= w.Rect.X && cy >= w.Rect.Y && cx < w.Rect.X + w.Rect.Width && cy < w.Rect.Y + w.Rect.Height);
         var (image, end) = await Scroller.Run(area, window?.Handle ?? 0);
-        if (image.PixelHeight == area.Height && end is not (Ending.Stopped or Ending.Lost))
+        if (image.PixelHeight == area.Height && end is not (Ending.Stopped or Ending.Lost or Ending.Blocked))
             Toast.Show(image, L.T("Hier ließ sich nichts scrollen", "Nothing to scroll here"), L.T("Aufgenommen ist nur, was zu sehen war", "Only the visible part was captured"), null);
         else if (end == Ending.Lost)
             Toast.Show(image, L.T("Nicht bis zum Ende gekommen", "Didn't reach the end"), L.T("Der Inhalt hat sich beim Scrollen zu stark verändert", "The content changed too much while scrolling"), null);
+        else if (end == Ending.Blocked)
+            Toast.Show(image, L.T("Unterbrochen", "Interrupted"), L.T("Der Bildschirm war gesperrt. Behalten ist, was bis dahin aufgenommen war.", "The screen was locked. Everything captured until then is kept."), null);
         else if (end == Ending.Limit)
             Toast.Show(image, L.T("Sehr lang, darum hier beendet", "Very long, so it ends here"), $"{image.PixelWidth} × {image.PixelHeight}", null);
         return new Shot(image, window?.Title ?? "");
@@ -72,6 +74,8 @@ public static class Shooter
         if (s.DelaySeconds > 0) await Task.Delay(TimeSpan.FromSeconds(s.DelaySeconds));
 
         var front = Native.GetForegroundWindow(); // vor dem Auswahlbildschirm, danach wäre es der
+        // Das eigene Auswahlmenü ist auf dem Bild nicht zu sehen: gemeint ist das Fenster darunter
+        if (Native.GetWindowDisplayAffinity(front, out var hidden) && hidden == 0x11) front = Grab.Windows().FirstOrDefault()?.Handle ?? front;
         var all = Grab.Everything;
         var mouse = Native.Mouse;
         var cursor = s.Cursor && mode is not (Mode.Text or Mode.Element or Mode.Code or Mode.Scroll);

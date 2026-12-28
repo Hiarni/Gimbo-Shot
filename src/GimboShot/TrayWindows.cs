@@ -270,6 +270,7 @@ public sealed class TargetMenu : TrayPane
         if (await Targets.Run(t.Id, _shot) || t.Id is not ("saveas" or "text" or "code" or "print" or "mail")) CloseOnce();
         else
         {
+            await Overlay.Gone();
             Show();
             Activate();
         }

@@ -100,7 +100,7 @@ public sealed class Settings
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 App.Log(e);
-                return new() { Unread = true }; // die Datei ist gesund, nur nicht zu lesen: Standardwerte für jetzt, aber nie darüberschreiben
+                return new() { Unread = true, AutoUpdate = false }; // die Datei ist gesund, nur nicht zu lesen: Standardwerte für jetzt, aber nie darüberschreiben
             }
             catch
             {

@@ -66,6 +66,7 @@ public static class Targets
             switch (id)
             {
                 case "editor":
+                    await Capture.Overlay.Gone();
                     new EditorWindow(shot).Show();
                     return true;
                 case "file":
@@ -79,6 +80,7 @@ public static class Targets
                     Toast.Show(shot.Image, L.T("In der Zwischenablage", "Copied"), $"{shot.Image.PixelWidth} × {shot.Image.PixelHeight}", shot.Path, routine: true);
                     return true;
                 case "pin":
+                    await Capture.Overlay.Gone();
                     new PinWindow(shot).Show();
                     return true;
                 case "text":
@@ -101,7 +103,11 @@ public static class Targets
             App.Log(e);
             Toast.Show(shot.Image, L.T("Das hat nicht geklappt", "That didn't work"), e.Message, null, error: true);
             // Die Aufnahme darf nicht verloren gehen: im Editor kann man es anders versuchen
-            if (owner == null && id != "editor") new EditorWindow(shot).Show();
+            if (owner == null && id != "editor")
+            {
+                await Capture.Overlay.Gone();
+                new EditorWindow(shot).Show();
+            }
             return false;
         }
     }

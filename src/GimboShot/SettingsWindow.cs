@@ -418,7 +418,8 @@ public sealed class SettingsWindow : Window
     private IEnumerable<UIElement> Info()
     {
         var badge = new TextBlock { FontSize = 12, FontWeight = FontWeights.SemiBold };
-        var (state, text) = App.Updating ? (true, L.T("wird installiert …", "installing …"))
+        var (state, text) = App.UpdateWaits ? (true, L.T("wartet, bis Editoren und angeheftete Bilder zu sind", "waiting for editors and pinned images to close"))
+            : App.Updating ? (true, L.T("wird installiert …", "installing …"))
             : App.UpdateError != null ? (false, App.UpdateError)
             : App.Update is { } u ? (true, L.T($"{u.VersionText} ist da", $"{u.VersionText} is available"))
             : App.UpdateChecked is { } t ? (false, L.T($"aktuell, geprüft {t:HH:mm}", $"up to date, checked {t:HH:mm}")) : (false, L.T("noch nicht geprüft", "not checked yet"));

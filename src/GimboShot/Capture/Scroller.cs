@@ -8,7 +8,7 @@ using System.Windows.Media.Imaging;
 
 namespace GimboShot.Capture;
 
-public enum Ending { Bottom, Stopped, Limit, Lost }
+public enum Ending { Bottom, Stopped, Limit, Lost, Blocked }
 
 /// <summary>Dreht am Mausrad, bis es nicht weitergeht, und nimmt nach jedem Schritt den Ausschnitt auf.</summary>
 public static class Scroller
@@ -104,7 +104,7 @@ public static class Scroller
         catch (InvalidOperationException e) when (s.Height > 0)
         {
             App.Log(e); // Bildschirm gesperrt oder Abfrage der Benutzerkontensteuerung: behalten, was schon da ist
-            return (s.Result(), Ending.Lost);
+            return (s.Result(), Ending.Blocked);
         }
         finally
         {

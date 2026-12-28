@@ -179,6 +179,12 @@ public sealed class Overlay : Window
         }
     }
 
+    /// <summary>Wartet, bis keine Auswahl mehr offen ist: ein Fenster, das sich davorlegt, bräche sie ab.</summary>
+    public static async Task Gone()
+    {
+        while (Application.Current.Windows.OfType<Overlay>().Any()) await Task.Delay(150);
+    }
+
     private static async void CopyColor(Color c)
     {
         var text = $"#{c.R:X2}{c.G:X2}{c.B:X2}";

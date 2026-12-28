@@ -72,6 +72,8 @@ public partial class App : Application
             return;
         }
 
+        if (Settings.ReadOnly) return; // Tests: weder Tasten noch Infobereich noch Einzelinstanz, sie liefen sonst dem installierten Programm in die Quere
+
         var files = e.Args.Where(a => !a.StartsWith("--") && File.Exists(a)).Select(Path.GetFullPath).ToArray();
         _single = new SingleInstance(e.Args.Contains("--nach-update") ? TimeSpan.FromSeconds(20) : default);
         if (!_single.IsFirst)
@@ -293,6 +295,9 @@ public partial class App : Application
 
     internal static bool Holds(Window w, bool settings) => w is EditorWindow or TargetMenu or PinWindow or Capture.Overlay || settings && w is SettingsWindow;
 
+    /// <summary>Geladen, aber noch ist etwas offen.</summary>
+    public static bool UpdateWaits { get; private set; }
+
     /// <summary>Laden, prüfen, EXE tauschen und neu starten. Schlägt etwas fehl, bleibt die laufende Fassung unverändert.</summary>
     public async Task InstallUpdate(bool automatic = false)
     {
@@ -302,7 +307,14 @@ public partial class App : Application
         try
         {
             var fresh = await AppUpdate.PrepareAsync(Http, r, exe);
-            while (InUse(settings: automatic)) await Task.Delay(TimeSpan.FromSeconds(5));
+            if (!automatic && InUse(settings: false))
+            {
+                UpdateWaits = true;
+                UpdateChanged?.Invoke();
+                Toast.Show(null, L.T("Update ist bereit", "Update is ready"), L.T("Es wird installiert, sobald Editoren und angeheftete Bilder geschlossen sind", "It installs as soon as editors and pinned images are closed"), null);
+            }
+            while (InUse(settings: automatic)) await Task.Delay(TimeSpan.FromSeconds(automatic ? 5 : 1));
+            UpdateWaits = false;
             if (automatic && !Settings.AutoUpdate)
             {
                 File.Delete(fresh);
