@@ -105,6 +105,7 @@ public class ElementTests
         try
         {
             w.Show();
+            LiveTests.Shown(w, Colors.White);
             LiveTests.Pump(() => false, 300);
             var all = Grab.Everything;
             var info = Grab.Describe(new WindowInteropHelper(w).Handle)!;

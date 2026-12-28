@@ -22,6 +22,14 @@ public class LiveTests
         }
     }
 
+    /// <summary>Warten, bis das Testfenster wirklich auf dem Bildschirm steht: auf langsamen Rechnern dauert das nach Show noch.</summary>
+    internal static void Shown(Window w, Color corner)
+    {
+        var seen = Colors.Transparent;
+        Pump(() => Grab.Describe(new WindowInteropHelper(w).Handle) is { } i && (seen = Wpf.At(Grab.Pixels(new(i.Rect.X + 12, i.Rect.Y + 12, 1, 1), false), 0, 0)) == corner, 15000);
+        Assert.True(seen == corner, $"Testfenster nicht zu sehen, dort ist {seen}, vorn: {Grab.Windows().FirstOrDefault()?.Title}");
+    }
+
     [Fact]
     public void BereichBisZurDatei() => Wpf.Do(() =>
     {
@@ -33,8 +41,7 @@ public class LiveTests
         try
         {
             w.Show();
-            Thread.Sleep(300);
-            Pump(() => false, 200);
+            Shown(w, Colors.Lime);
             var info = Grab.Describe(new WindowInteropHelper(w).Handle)!;
             var r = info.Rect;
             App.Settings = new Settings { Targets = ["file"], Folder = dir.FullName, Pattern = "test", Notify = false, Cursor = false, LastRegion = [r.X + 10, r.Y + 10, r.Width - 20, r.Height - 20] };
