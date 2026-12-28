@@ -12,7 +12,7 @@
 
 </div>
 
-## 0.1.0
+## 1.0.0
 
 - Bereich, Fenster, ganzen Bildschirm oder den letzten Bereich mit einer Taste aufnehmen
 - Pixelgenau auswählen: Lupe, Maße, Pfeiltasten und einzelne Teile eines Fensters

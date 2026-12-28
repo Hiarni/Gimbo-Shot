@@ -12,7 +12,7 @@
 
 </div>
 
-## 0.1.0
+## 1.0.0
 
 - Capture a region, a window, the full screen or the last region with one key
 - Select to the pixel: magnifier, dimensions, arrow keys and single parts of a window
