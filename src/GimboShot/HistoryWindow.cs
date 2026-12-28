@@ -400,12 +400,17 @@ public sealed class HistoryWindow : Window
             + (Lib.NoReader && !_trash ? L.T("  ·  Windows hat keine Texterkennung installiert", "  ·  Windows has no text recognition installed") : unread > 0 ? L.T($"  ·  Text wird gelesen, noch {unread}", $"  ·  reading text, {unread} left") : "");
     }
 
-    private void OpenChosen()
+    private async void OpenChosen()
     {
         if (_trash)
         {
             var list = Chosen<Trashed>();
-            var bad = list.Count(t => !Lib.Restore(t));
+            var bad = 0;
+            Cursor = Cursors.AppStarting; // von einem anderen Laufwerk dauert es bei großen Videos
+            foreach (var t in list)
+                if (!await Lib.Restore(t)) bad++;
+            Cursor = null;
+            if (!IsLoaded) return;
             if (bad > 0) Ui.Ask(this, L.T("Nicht alles wiederhergestellt", "Not everything was restored"), L.T($"{bad} Aufnahme(n) sind noch im Papierkorb. Ist der alte Ordner erreichbar?", $"{bad} capture(s) are still in the bin. Is the old folder reachable?"), "OK");
             return;
         }
@@ -426,7 +431,7 @@ public sealed class HistoryWindow : Window
         }
     }
 
-    private void DeleteChosen()
+    private async void DeleteChosen()
     {
         if (_trash)
         {
@@ -438,15 +443,19 @@ public sealed class HistoryWindow : Window
         var mode = App.Settings.TrashMode;
         if (mode == "none" && Ui.Ask(this, list.Count == 1 ? L.T("Aufnahme endgültig löschen?", "Delete the capture permanently?") : L.T($"{list.Count} Aufnahmen endgültig löschen?", $"Delete {list.Count} captures permanently?"),
                 L.T("Der Papierkorb ist abgeschaltet, das lässt sich nicht rückgängig machen.", "The recycle bin is turned off, this can't be undone."), L.T("Löschen", "Delete"), L.T("Abbrechen", "Cancel")) != 0) return;
-        var failed = Lib.Delete(list, mode);
-        if (failed.Count > 0) Ui.Ask(this, L.T("Nicht alles gelöscht", "Not everything was deleted"), L.T("Noch in Benutzung oder geschützt: ", "Still in use or protected: ") + string.Join(", ", failed.Take(5).Select(f => f.Name)), "OK");
+        Cursor = Cursors.AppStarting;
+        var failed = await Lib.Delete(list, mode);
+        Cursor = null;
+        if (failed.Count > 0 && IsLoaded) Ui.Ask(this, L.T("Nicht alles gelöscht", "Not everything was deleted"), L.T("Noch in Benutzung, geschützt oder nicht erreichbar: ", "Still in use, protected or out of reach: ") + string.Join(", ", failed.Take(5).Select(f => f.Name)), "OK");
     }
 
     private void Purge(List<Trashed> list)
     {
         if (list.Count == 0) return;
         if (Ui.Ask(this, list.Count == 1 ? L.T("Aufnahme endgültig löschen?", "Delete the capture permanently?") : L.T($"{list.Count} Aufnahmen endgültig löschen?", $"Delete {list.Count} captures permanently?"),
-                L.T("Das lässt sich nicht rückgängig machen.", "This can't be undone."), L.T("Löschen", "Delete"), L.T("Abbrechen", "Cancel")) == 0) Lib.Purge(list);
+                L.T("Das lässt sich nicht rückgängig machen.", "This can't be undone."), L.T("Löschen", "Delete"), L.T("Abbrechen", "Cancel")) != 0) return;
+        var failed = Lib.Purge(list);
+        if (failed.Count > 0) Ui.Ask(this, L.T("Nicht alles gelöscht", "Not everything was deleted"), L.T("Noch in Benutzung oder geschützt: ", "Still in use or protected: ") + string.Join(", ", failed.Take(5).Select(f => f.Entry.Name)), "OK");
     }
 
     /// <summary>Für Bilder und Tests.</summary>

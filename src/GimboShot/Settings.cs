@@ -147,10 +147,10 @@ public sealed class Settings
             }
     }
 
-    /// <summary>Die Fristen des Nutzers sind nicht bekannt: dann löscht das Aufräumen nichts, bis er sie neu setzt.</summary>
+    /// <summary>Die Wünsche des Nutzers sind nicht bekannt: dann löscht das Aufräumen nichts und liest keinen Text aus Bildern, bis er es neu setzt.</summary>
     private static Settings Careful(Settings s)
     {
-        (s.HistoryDays, s.HistoryMax, s.TrashDays) = (0, 5000, 0);
+        (s.HistoryDays, s.HistoryMax, s.TrashDays, s.SearchText) = (0, 5000, 0, false);
         return s;
     }
 

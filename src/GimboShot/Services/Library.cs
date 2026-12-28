@@ -49,6 +49,8 @@ public sealed class Library
         public DateTime LastClean { get; set; }
         /// <summary>Seit wann die Uhr weit nach vorn gesprungen scheint.</summary>
         public DateTime? Jumped { get; set; }
+        /// <summary>Eigene Kopien, die weg sollen, sich aber noch nicht löschen ließen.</summary>
+        public List<string> Doomed { get; set; } = [];
     }
 
     private static readonly JsonSerializerOptions Json = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
@@ -79,7 +81,7 @@ public sealed class Library
 
     private void Load()
     {
-        var lost = false; // keine brauchbare Liste
+
         for (var i = 0; ; i++)
             try
             {
@@ -88,7 +90,6 @@ public sealed class Library
             }
             catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
             {
-                lost = true;
                 break;
             }
             catch (Exception e) when (i < 10 && e is (IOException or UnauthorizedAccessException))
@@ -106,30 +107,72 @@ public sealed class Library
                 App.Log(e);
                 try { File.Copy(FileName, FileName + ".kaputt", true); }
                 catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
-                lost = true;
                 break;
             }
         _data.Entries = [.. (_data.Entries ?? []).Where(e => e is { Path.Length: > 0 }).OrderByDescending(e => e.Time)];
         _data.Trash = [.. (_data.Trash ?? []).Where(t => t is { Entry: not null, File.Length: > 0 } && Path.GetFileName(t.File) == t.File)];
+        _data.Doomed ??= [];
         try
         {
-            // Ohne Liste sind die eigenen Kopien der einzige Stand dieser Aufnahmen: wieder aufnehmen, sonst räumte Clean sie als verwaist weg
-            if (lost && Directory.Exists(OwnDir) && Directory.GetFiles(OwnDir, "*.png") is { Length: > 0 } copies)
+            // Eigene Kopien ohne Eintrag (Liste kaputt, weg oder in der letzten Sitzung nicht zu schreiben) sind der einzige Stand dieser Aufnahmen: wieder aufnehmen
+            var listed = OwnNames();
+            if (Directory.Exists(OwnDir) && Directory.GetFiles(OwnDir, "*.png").Where(f => !listed.Contains(Path.GetFileName(f)) && !_data.Doomed.Contains(Path.GetFileName(f))).ToArray() is { Length: > 0 } copies)
             {
                 _data.Entries.AddRange(copies.Select(f => new Entry { Path = f, Own = true, Title = L.T("Wiedergefundene Aufnahme", "Recovered capture"), Time = File.GetLastWriteTime(f), Restored = DateTime.Now }).OrderByDescending(e => e.Time));
+                _data.Entries.Sort((a, b) => b.Time.CompareTo(a.Time));
                 Save();
             }
             // Dateien im Papierkorb, von denen die Liste nichts weiß (Absturz, kaputte Liste), bleiben erreichbar
             if (!Directory.Exists(TrashDir)) return;
             var known = _data.Trash.Select(t => t.File).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var f in Directory.GetFiles(TrashDir, "*" + Part)) TryDelete(f); // beim Beenden unterbrochen, das Original ist noch da
             foreach (var f in Directory.GetFiles(TrashDir).Where(f => !known.Contains(Path.GetFileName(f))))
-                _data.Trash.Add(new() { File = Path.GetFileName(f), Deleted = DateTime.Now, Entry = new() { Path = Path.Combine(App.Settings.Folder, Path.GetFileName(f)), Time = File.GetLastWriteTime(f) } });
+                _data.Trash.Add(new() { File = Path.GetFileName(f), Deleted = DateTime.Now, Entry = new() { Path = Path.Combine(App.Settings.Folder, Path.GetFileName(f)), Time = File.GetLastWriteTime(f), Text = Unread(f) } });
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             App.Log(e);
         }
     }
+
+    private HashSet<string> OwnNames() => _data.Entries.Where(e => e.Own).Select(e => Path.GetFileName(e.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Videos haben keinen Text zum Lesen.</summary>
+    private static string? Unread(string path) => Video.Film.Is(path) ? "" : null;
+
+    // ---- Arbeit nebenher
+
+    private readonly HashSet<Task> _running = [];
+
+    private T Track<T>(T work) where T : Task
+    {
+        if (work.IsCompleted) return work;
+        lock (_running) _running.Add(work);
+        work.ContinueWith(_ =>
+        {
+            lock (_running) _running.Remove(work);
+        }, TaskScheduler.Default);
+        return work;
+    }
+
+    /// <summary>Vor dem Beenden: Kopien fertig schreiben und fertig verschieben.</summary>
+    public async Task Settled()
+    {
+        Task[] open;
+        lock (_running) open = [.. _running];
+        try
+        {
+            await Task.WhenAll(open).WaitAsync(TimeSpan.FromSeconds(15));
+        }
+        catch (Exception e)
+        {
+            App.Log(e);
+        }
+    }
+
+    /// <summary>Auf anderen Laufwerken heißt Verschieben Kopieren, und ein Netzlaufwerk antwortet vielleicht gar nicht: nicht im Faden der Oberfläche.</summary>
+    private Task<T> Aside<T>(IEnumerable<string> paths, Func<T> work) =>
+        _dir == null || paths.All(p => Same(Path.GetPathRoot(p) ?? "", Path.GetPathRoot(_dir) ?? "")) ? Task.FromResult(work()) : Task.Run(work);
 
     private void Save()
     {
@@ -153,7 +196,7 @@ public sealed class Library
     public Entry Add(string path, string title, DateTime time, int width, int height, bool own = false)
     {
         _data.Entries.RemoveAll(e => Same(e.Path, path));
-        var n = new Entry { Path = path, Title = title, Time = time, Width = width, Height = height, Own = own, Text = Video.Film.Is(path) ? "" : null, Size = own ? null : SizeOf(path) };
+        var n = new Entry { Path = path, Title = title, Time = time, Width = width, Height = height, Own = own, Text = Unread(path), Size = own ? null : SizeOf(path) };
         var at = _data.Entries.FindIndex(e => e.Time <= time);
         _data.Entries.Insert(at < 0 ? _data.Entries.Count : at, n);
         Save();
@@ -176,12 +219,25 @@ public sealed class Library
     private static extern bool GetVolumeNameForVolumeMountPoint(string mount, System.Text.StringBuilder name, uint length);
 
     /// <summary>In den Eigenschaften des Papierkorbs lässt er sich je Laufwerk abschalten, auch dann löscht Windows sofort endgültig.</summary>
-    private static bool BinOff(string root)
+    private static bool BinOff(string root, long size)
     {
         var name = new System.Text.StringBuilder(64);
-        if (!GetVolumeNameForVolumeMountPoint(root, name, 64) || name.ToString() is not { } n || n.IndexOf('{') is var i && i < 0) return false;
+        if (!GetVolumeNameForVolumeMountPoint(root, name, 64) || name.ToString() is not { } n || n.IndexOf('{') is var i && i < 0) return !BinHolds(size, null, new DriveInfo(root).TotalSize);
         using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\" + n[i..].TrimEnd('\\'));
-        return k?.GetValue("NukeOnDelete") is 1;
+        return k?.GetValue("NukeOnDelete") is 1 || !BinHolds(size, k?.GetValue("MaxCapacity") as int?, new DriveInfo(root).TotalSize);
+    }
+
+    /// <summary>Was größer ist als der ganze Papierkorb, löscht Windows sofort. Ohne Angabe sind es um die fünf Prozent des Laufwerks.</summary>
+    internal static bool BinHolds(long size, int? megabytes, long drive) => size < (megabytes is { } m ? m * 1048576L : drive / 25);
+
+    private static bool NoBinByPolicy()
+    {
+        foreach (var hive in new[] { Microsoft.Win32.Registry.CurrentUser, Microsoft.Win32.Registry.LocalMachine })
+        {
+            using var k = hive.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer");
+            if (k?.GetValue("NoRecycleFiles") is 1) return true;
+        }
+        return false;
     }
 
     /// <summary>Netzlaufwerke und Sticks haben keinen Papierkorb von Windows: dort löschte Windows ohne Rückfrage endgültig.</summary>
@@ -189,7 +245,7 @@ public sealed class Library
     {
         try
         {
-            return Path.GetPathRoot(Path.GetFullPath(path)) is { Length: > 0 } root && !root.StartsWith(@"\\") && new DriveInfo(root).DriveType == DriveType.Fixed && !BinOff(root);
+            return Path.GetPathRoot(Path.GetFullPath(path)) is { Length: > 0 } root && !root.StartsWith(@"\\") && new DriveInfo(root).DriveType == DriveType.Fixed && !NoBinByPolicy() && !BinOff(root, SizeOf(path) ?? 0);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
@@ -205,7 +261,7 @@ public sealed class Library
         if (_dir == null || !shot.Image.IsFrozen) return;
         var file = Path.Combine(OwnDir, Guid.NewGuid().ToString("N") + ".png");
         var image = shot.Image;
-        var writing = Task.Run(() =>
+        var writing = Track(Task.Run(() =>
         {
             try
             {
@@ -215,8 +271,20 @@ public sealed class Library
             {
                 App.Log(e);
             }
-        });
-        shot.Kept = (Add(file, shot.Title, shot.Time, image.PixelWidth, image.PixelHeight, own: true), writing);
+        }));
+        var entry = Add(file, shot.Title, shot.Time, image.PixelWidth, image.PixelHeight, own: true);
+        shot.Kept = (entry, writing);
+        Track(Check());
+
+        // Schon wieder gelöscht, bevor die Kopie fertig war: sonst käme sie beim nächsten Start als wiedergefunden zurück
+        async Task Check()
+        {
+            await writing;
+            if (_data.Entries.Contains(entry)) return;
+            var before = _data.Doomed.Count;
+            DropOwn(file);
+            if (_data.Doomed.Count > before) Save();
+        }
     }
 
     /// <summary>Doch noch gespeichert: der Eintrag zeigt auf die richtige Datei, die Kopie fällt weg.</summary>
@@ -225,8 +293,14 @@ public sealed class Library
         if (shot.Kept is not { } k) return;
         shot.Kept = null;
         await k.Writing;
-        if (_data.Entries.Remove(k.Entry)) Save();
-        TryDelete(k.Entry.Path);
+        var listed = _data.Entries.Remove(k.Entry);
+        DropOwn(k.Entry.Path);
+        if (listed) Save();
+    }
+
+    private void DropOwn(string path)
+    {
+        if (!TryDelete(path)) _data.Doomed.Add(Path.GetFileName(path)); // sonst käme sie beim nächsten Start als wiedergefunden zurück
     }
 
     // ---- Suchen
@@ -265,16 +339,19 @@ public sealed class Library
         if (NoReader) return;
         _reading = true;
         var changed = 0;
+        var seen = new HashSet<Entry>(); // gesperrt oder gerade nicht erreichbar: erst beim nächsten Mal wieder
         try
         {
-            while (App.Settings.SearchText && _data.Entries.FirstOrDefault(e => e.Text == null && File.Exists(e.Path)) is { } next)
+            while (App.Settings.SearchText && _data.Entries.FirstOrDefault(e => e.Text == null && !seen.Contains(e)) is { } next)
             {
+                seen.Add(next);
                 var path = next.Path;
-                string text;
+                string? text;
                 try
                 {
-                    text = await Task.Run(async () =>
+                    text = Unread(path) ?? await Task.Run(async () =>
                     {
+                        if (!File.Exists(path)) return null;
                         var b = new FormatConvertedBitmap(ImageFiles.Read(path), PixelFormats.Bgr32, null, 0);
                         b.Freeze();
                         if ((long)b.PixelWidth * b.PixelHeight > 80_000_000) return "";
@@ -283,12 +360,18 @@ public sealed class Library
                         return all.Length > 20000 ? all[..20000] : all;
                     });
                 }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    App.Log(e);
+                    text = null;
+                }
                 catch (Exception e)
                 {
                     App.Log(e);
                     text = ""; // kein lesbares Bild: nicht immer wieder versuchen
                 }
                 if (!App.Settings.SearchText) return; // inzwischen abgeschaltet
+                if (text == null) continue;
                 next.Text = text;
                 if (++changed % 10 == 0) Save();
             }
@@ -302,8 +385,8 @@ public sealed class Library
 
     public void ForgetTexts()
     {
-        foreach (var e in _data.Entries) e.Text = null;
-        foreach (var t in _data.Trash) t.Entry.Text = null;
+        foreach (var e in _data.Entries) e.Text = Unread(e.Path);
+        foreach (var t in _data.Trash) t.Entry.Text = Unread(t.Entry.Path);
         Save();
     }
 
@@ -311,27 +394,44 @@ public sealed class Library
 
     /// <summary>Bilder löschen, je nach Einstellung in den eigenen Papierkorb, in den von Windows oder endgültig.</summary>
     /// <returns>Was nicht ging; das bleibt im Verlauf.</returns>
-    public List<Entry> Delete(IEnumerable<Entry> list, string mode)
+    public Task<List<Entry>> Delete(IEnumerable<Entry> list, string mode) => Track(DeleteAll([.. list], mode));
+
+    private readonly HashSet<Entry> _leaving = [];
+
+    private async Task<List<Entry>> DeleteAll(List<Entry> list, string mode)
     {
+        list = [.. list.Where(_leaving.Add)]; // schon unterwegs: nicht zweimal
         var failed = new List<Entry>();
-        foreach (var e in list.ToArray())
-            if (Dispose(e, mode)) _data.Entries.Remove(e);
-            else failed.Add(e);
+        try
+        {
+            foreach (var (e, ok, file) in await Aside(list.Select(e => e.Path), () => list.Select(e => (e, Dispose(e, mode, out var f), f)).ToList()))
+            {
+                if (file != null) _data.Trash.Insert(0, new() { Entry = e, File = file, Deleted = DateTime.Now });
+                if (ok) _data.Entries.Remove(e);
+                else failed.Add(e);
+            }
+        }
+        finally
+        {
+            _leaving.ExceptWith(list);
+        }
         Save();
         return failed;
     }
 
-    private bool Dispose(Entry e, string mode)
+    /// <param name="trashed">Name im eigenen Papierkorb.</param>
+    private bool Dispose(Entry e, string mode, out string? trashed)
     {
+        trashed = null;
         try
         {
-            if (!File.Exists(e.Path)) return true;
+            if (!There(e.Path)) return true;
             if ((mode == "own" || mode == "windows" && !HasWindowsBin(e.Path)) && _dir != null)
             {
                 Directory.CreateDirectory(TrashDir);
                 var name = Guid.NewGuid().ToString("N") + Path.GetExtension(e.Path);
-                File.Move(e.Path, Path.Combine(TrashDir, name));
-                _data.Trash.Insert(0, new() { Entry = e, File = name, Deleted = DateTime.Now });
+                Carry(e.Path, Path.Combine(TrashDir, name));
+                trashed = name;
             }
             else if (mode == "windows") FileSystem.DeleteFile(e.Path, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
             else File.Delete(e.Path);
@@ -344,25 +444,72 @@ public sealed class Library
         }
     }
 
+    private const string Part = ".teil";
+
+    /// <summary>Verschieben, auch auf ein anderes Laufwerk; wird es dabei unterbrochen, sieht eine halbe Datei nie wie eine ganze aus.</summary>
+    internal static void Carry(string from, string to, bool? far = null)
+    {
+        if (!(far ?? !Same(Path.GetPathRoot(from) ?? "", Path.GetPathRoot(to) ?? "")))
+        {
+            File.Move(from, to);
+            return;
+        }
+        try
+        {
+            File.Copy(from, to + Part, true);
+            File.Move(to + Part, to);
+        }
+        catch
+        {
+            TryDelete(to + Part);
+            throw;
+        }
+        if (TryDelete(from)) return;
+        TryDelete(to); // das Original ließ sich nicht wegnehmen: dann bleibt es dabei
+        throw new IOException(from);
+    }
+
+    /// <summary>„Nicht zu finden“ heißt nur dann gelöscht, wenn das Laufwerk da ist; sonst eine Ausnahme.</summary>
+    private static bool There(string path)
+    {
+        try
+        {
+            _ = File.GetAttributes(path);
+            return true;
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            if (!Directory.Exists(Path.GetPathRoot(path))) throw;
+            return false;
+        }
+    }
+
     /// <summary>Nur aus der Liste nehmen; gespeicherte Bilder bleiben, wo sie sind.</summary>
     public void Forget(IEnumerable<Entry> list)
     {
         foreach (var e in list.ToArray())
         {
             _data.Entries.Remove(e);
-            if (e.Own) TryDelete(e.Path);
+            if (e.Own) DropOwn(e.Path);
         }
         Save();
     }
 
     /// <summary>Zurück an den alten Platz; ist er belegt, mit „ (2)“ im Namen.</summary>
-    public bool Restore(Trashed t)
+    public Task<bool> Restore(Trashed t) => Track(Back(t));
+
+    private async Task<bool> Back(Trashed t)
     {
+        if (!_leaving.Add(t.Entry)) return true; // schon unterwegs
         try
         {
-            var to = ImageFiles.Free(t.Entry.Path);
-            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-            File.Move(FileOf(t), to);
+            var to = await Aside([t.Entry.Path], () =>
+            {
+                var free = ImageFiles.Free(t.Entry.Path);
+                Directory.CreateDirectory(Path.GetDirectoryName(free)!);
+                Carry(FileOf(t), free);
+                return free;
+            });
             t.Entry.Path = to;
             t.Entry.Restored = DateTime.Now;
             _data.Trash.Remove(t);
@@ -376,19 +523,28 @@ public sealed class Library
             App.Log(e);
             return false;
         }
+        finally
+        {
+            _leaving.Remove(t.Entry);
+        }
     }
 
-    public void Purge(IEnumerable<Trashed> list)
+    /// <returns>Was sich nicht löschen ließ; das bleibt im Papierkorb.</returns>
+    public List<Trashed> Purge(IEnumerable<Trashed> list)
     {
-        foreach (var t in list.ToArray())
+        var failed = new List<Trashed>();
+        foreach (var t in list.Where(t => !_leaving.Contains(t.Entry)).ToArray())
             if (_dir == null || TryDelete(FileOf(t))) _data.Trash.Remove(t);
+            else failed.Add(t);
         Save();
+        return failed;
     }
 
     private static bool TryDelete(string file)
     {
         try
         {
+            if (new FileInfo(file) is { Exists: true, IsReadOnly: true } f) f.IsReadOnly = false;
             File.Delete(file);
             return true;
         }
@@ -404,11 +560,15 @@ public sealed class Library
     }
 
     /// <summary>Bilder, die das Aufräumen jetzt löschen würde: alt, und auch die Datei selbst seither nicht mehr geändert.</summary>
-    public List<Entry> Expired(int days, DateTime now) =>
-        days <= 0 ? [] : [.. _data.Entries.Where(e => !e.Own && e.Since < now.AddDays(-days) && File.Exists(e.Path) && File.GetLastWriteTime(e.Path) < now.AddDays(-days) && (e.Size == null || e.Size == SizeOf(e.Path)))];
+    public Task<List<Entry>> Expired(int days, DateTime now)
+    {
+        if (days <= 0) return Task.FromResult<List<Entry>>([]);
+        var old = _data.Entries.Where(e => !e.Own && e.Since < now.AddDays(-days)).ToList();
+        return Aside(old.Select(e => e.Path), () => old.Where(e => File.Exists(e.Path) && File.GetLastWriteTime(e.Path) < now.AddDays(-days) && (e.Size == null || e.Size == SizeOf(e.Path))).ToList());
+    }
 
     /// <summary>Fristen anwenden: Verlauf kürzen, auf Wunsch alte Bilder löschen, Papierkorb leeren.</summary>
-    public void Clean(Settings s, DateTime now)
+    public async Task Clean(Settings s, DateTime now)
     {
         // Springt die Uhr weit nach vorn (leere Batterie, vertippt), wäre auf einmal alles abgelaufen: erst einen Tag abwarten. Nach langer Pause schadet das nicht
         var last = _data.LastClean;
@@ -423,8 +583,13 @@ public sealed class Library
         _data.Jumped = null;
         var limit = now.AddDays(-s.HistoryDays);
         if (s is { DeleteOldFiles: true, KeepHistory: true })
-            foreach (var e in Expired(s.HistoryDays, now))
-                if (Dispose(e, s.TrashMode)) _data.Entries.Remove(e);
+        {
+            var days = s.HistoryDays;
+            var old = await Expired(days, now);
+            // Inzwischen abgeschaltet oder eine andere Frist: dafür galt das Ja nicht
+            if (s is { DeleteOldFiles: true, KeepHistory: true } && s.HistoryDays == days && old.Count > 0) await Delete(old, s.TrashMode);
+            limit = now.AddDays(-s.HistoryDays);
+        }
         // Was gerade nicht erreichbar oder gesperrt ist, soll das Aufräumen später noch finden
         bool Old(Entry e) => s.HistoryDays > 0 && e.Since < limit && (e.Own || !s.DeleteOldFiles);
         var gone = _data.Entries.OrderByDescending(e => e.Since).Where((e, i) => Old(e) || i >= s.HistoryMax).ToList();
@@ -435,10 +600,13 @@ public sealed class Library
         if (_dir == null || _unread) return;
         try
         {
-            // Eigene Kopien, zu denen es keinen Eintrag mehr gibt
             if (!Directory.Exists(OwnDir)) return;
-            var known = _data.Entries.Where(e => e.Own).Select(e => Path.GetFileName(e.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            foreach (var f in Directory.GetFiles(OwnDir).Where(f => !known.Contains(Path.GetFileName(f)) && File.GetLastWriteTime(f) < now.AddHours(-1))) TryDelete(f);
+            var known = OwnNames();
+            var before = _data.Doomed.Count;
+            _data.Doomed.RemoveAll(f => TryDelete(Path.Combine(OwnDir, Path.GetFileName(f))));
+            if (_data.Doomed.Count < before) Save();
+            // Bilder ohne Eintrag nimmt der nächste Start wieder auf, hier fallen nur angefangene Dateien weg
+            foreach (var f in Directory.GetFiles(OwnDir).Where(f => !known.Contains(Path.GetFileName(f)) && !f.EndsWith(".png", StringComparison.OrdinalIgnoreCase) && File.GetLastWriteTime(f) < now.AddHours(-1))) TryDelete(f);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

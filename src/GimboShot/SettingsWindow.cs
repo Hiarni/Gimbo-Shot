@@ -198,7 +198,7 @@ public sealed class SettingsWindow : Window
             var del = Ui.Button("\uE74D", null, () =>
             {
                 S.Apps.Remove(a);
-                S.Targets.Remove("app:" + a.Name);
+                Retarget(S, "app:" + a.Name, null);
                 S.Save();
                 Open("after");
             }, "Ghost");
@@ -252,12 +252,20 @@ public sealed class SettingsWindow : Window
         var n = name.Text.Trim();
         if (n.Length == 0 || exe.Text.Trim().Length == 0) return;
         for (var i = 2; S.Apps.Any(x => x != a && x.Name == n); i++) n = name.Text.Trim() + " " + i; // der Name ist zugleich die Kennung des Ziels
-        var at = S.Targets.IndexOf("app:" + a.Name);
-        if (app != null && at >= 0) S.Targets[at] = "app:" + n;
+        if (app != null) Retarget(S, "app:" + a.Name, "app:" + n);
         (a.Name, a.Exe, a.Args) = (n, exe.Text.Trim().Trim('"'), args.Text.Trim());
         if (app == null) S.Apps.Add(a);
         S.Save();
         Open("after");
+    }
+
+    /// <summary>Ein eigenes Programm heißt anders oder ist weg: überall nachziehen, auch in den Vorlagen.</summary>
+    internal static void Retarget(Settings s, string old, string? now)
+    {
+        foreach (var list in s.Presets.Select(p => p.Targets).Append(s.Targets))
+            if (list.IndexOf(old) is >= 0 and var at)
+                if (now != null) list[at] = now;
+                else list.RemoveAt(at);
     }
 
     // ---- Speichern
@@ -333,18 +341,18 @@ public sealed class SettingsWindow : Window
     private IEnumerable<UIElement> HistoryPage()
     {
         var lib = App.Library;
-        FrameworkElement Days(int now, int fresh, string always, Action<int> set)
+        FrameworkElement Days(int now, int fresh, string always, Func<int, Task> set)
         {
-            var p = Ui.Across(Ui.Segments([(false, always), (true, L.T("Nach Tagen", "After days"))], now > 0, v =>
+            var p = Ui.Across(Ui.Segments([(false, always), (true, L.T("Nach Tagen", "After days"))], now > 0, async v =>
             {
-                set(v ? fresh : 0);
+                await set(v ? fresh : 0);
                 S.Save();
                 Again("history");
             }));
             if (now == 0) return p;
-            var n = Ui.Number(1, 3650, now, L.T("Tage", "days"), v =>
+            var n = Ui.Number(1, 3650, now, L.T("Tage", "days"), async v =>
             {
-                set(v);
+                await set(v);
                 S.Save();
                 Again("history");
             });
@@ -362,10 +370,10 @@ public sealed class SettingsWindow : Window
                 S.KeepHistory = v;
                 Again("history");
             })),
-            !S.KeepHistory ? null : Ui.Row("\uE787", L.T("Einträge behalten", "Keep entries"), L.T("Danach verschwinden sie aus dem Verlauf, gespeicherte Bilder bleiben im Ordner", "After that they leave the history, saved images stay in their folder"), Days(S.HistoryDays, 90, L.T("Immer", "Forever"), v =>
+            !S.KeepHistory ? null : Ui.Row("\uE787", L.T("Einträge behalten", "Keep entries"), L.T("Danach verschwinden sie aus dem Verlauf, gespeicherte Bilder bleiben im Ordner", "After that they leave the history, saved images stay in their folder"), Days(S.HistoryDays, 90, L.T("Immer", "Forever"), async v =>
             {
                 // Das Ja galt für die alte Frist: trifft die neue mehr Dateien, schaltet sich das Löschen ab und fragt beim Einschalten neu
-                var more = v > 0 && S.DeleteOldFiles ? lib.Expired(v, DateTime.Now).Count - lib.Expired(S.HistoryDays, DateTime.Now).Count : 0;
+                var more = v > 0 && S.DeleteOldFiles ? (await lib.Expired(v, DateTime.Now)).Count - (await lib.Expired(S.HistoryDays, DateTime.Now)).Count : 0;
                 _tidyOff = more > 0;
                 if (v == 0 || more > 0) S.DeleteOldFiles = false;
                 S.HistoryDays = v;
@@ -395,13 +403,14 @@ public sealed class SettingsWindow : Window
 
         if (S.KeepHistory && S.HistoryDays > 0)
             yield return Ui.Group(L.T("Aufräumen", "Tidying up"),
-                Ui.Row("\uEA99", L.T("Alte Dateien auch löschen", "Delete old files too"), _tidyOff && !S.DeleteOldFiles ? L.T("Abgeschaltet, weil die neue Frist weitere Dateien löschen würde. Zum Bestätigen wieder einschalten", "Turned off because the new limit would delete more files. Turn it on again to confirm") : L.T($"Nach {S.HistoryDays} Tagen auch die gespeicherte Datei, sofern sie seither nicht geändert wurde", $"After {S.HistoryDays} days the saved file goes too, unless it changed since"), Sw(S.DeleteOldFiles, v =>
+                Ui.Row("\uEA99", L.T("Alte Dateien auch löschen", "Delete old files too"), _tidyOff && !S.DeleteOldFiles ? L.T("Abgeschaltet, weil die neue Frist weitere Dateien löschen würde. Zum Bestätigen wieder einschalten", "Turned off because the new limit would delete more files. Turn it on again to confirm") : L.T($"Nach {S.HistoryDays} Tagen auch die gespeicherte Datei, sofern sie seither nicht geändert wurde", $"After {S.HistoryDays} days the saved file goes too, unless it changed since"), Sw(S.DeleteOldFiles, async v =>
                 {
-                    var n = lib.Expired(S.HistoryDays, DateTime.Now).Count;
+                    var n = v ? (await lib.Expired(S.HistoryDays, DateTime.Now)).Count : 0;
                     var where = S.TrashMode == "own" ? L.T("in den Papierkorb", "to the recycle bin") : S.TrashMode == "windows" ? L.T("in den Papierkorb von Windows", "to the Windows recycle bin") : L.T("endgültig gelöscht, der Papierkorb ist abgeschaltet", "deleted permanently, the recycle bin is off");
                     if (v && Ui.Ask(this, L.T("Alte Dateien von selbst löschen?", "Delete old files automatically?"), L.T($"Aufnahmen aus dem Verlauf, die älter als {S.HistoryDays} Tage sind, kommen {where}. Gerade wären das {n}.", $"Captures in the history older than {S.HistoryDays} days go {where}. Right now that would be {n}."),
                             L.T("Einschalten", "Turn on"), L.T("Abbrechen", "Cancel")) != 0) v = false;
                     S.DeleteOldFiles = v;
+                    S.Save();
                     Again("history");
                 })));
 
@@ -416,7 +425,11 @@ public sealed class SettingsWindow : Window
                     S.Save();
                     Again("history");
                 })),
-            S.TrashMode == "own" || bin > 0 ? Ui.Row("\uE787", L.T("Endgültig löschen", "Delete permanently"), L.T("Leert den Papierkorb von selbst", "Empties the bin automatically"), Days(S.TrashDays, 30, L.T("Nie", "Never"), v => S.TrashDays = v)) : null,
+            S.TrashMode == "own" || bin > 0 ? Ui.Row("\uE787", L.T("Endgültig löschen", "Delete permanently"), L.T("Leert den Papierkorb von selbst", "Empties the bin automatically"), Days(S.TrashDays, 30, L.T("Nie", "Never"), v =>
+            {
+                S.TrashDays = v;
+                return Task.CompletedTask;
+            })) : null,
             bin > 0 ? Ui.Row(null, bin == 1 ? L.T("1 Aufnahme im Papierkorb", "1 capture in the bin") : L.T($"{bin} Aufnahmen im Papierkorb", $"{bin} captures in the bin"), null, Ui.Button(null, L.T("Anzeigen", "Show"), () => App.ShowHistory(trash: true))) : null);
     }
 

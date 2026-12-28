@@ -251,9 +251,16 @@ public partial class App : Application
     }
 
     /// <summary>Fristen für Verlauf und Papierkorb anwenden.</summary>
-    private static void Tidy()
+    private static async void Tidy()
     {
-        Library.Clean(Settings, DateTime.Now);
+        try
+        {
+            await Library.Clean(Settings, DateTime.Now);
+        }
+        catch (Exception e)
+        {
+            Log(e);
+        }
         ReadSoon();
     }
 
@@ -415,6 +422,7 @@ public partial class App : Application
                 UpdateChanged?.Invoke();
                 return;
             }
+            await Settle(); // sonst wartet das neue Gimbo Shot auf dieses
             AppUpdate.Swap(exe, fresh);
             try
             {
@@ -466,6 +474,13 @@ public partial class App : Application
 
     private bool _quitting;
 
+    /// <summary>Was nebenher noch schreibt, verschiebt oder wegräumt, darf fertig werden.</summary>
+    private static async Task Settle()
+    {
+        await Library.Settled();
+        await Video.VideoWindow.Settled();
+    }
+
     public async void Quit()
     {
         if (_quitting) return;
@@ -493,6 +508,8 @@ public partial class App : Application
             _quitting = false;
         }
         if (Windows.OfType<GuideBar>().FirstOrDefault() is { } bar && !bar.Discard()) return;
+        _quitting = true;
+        await Settle();
         _updateTimer.Stop();
         Keys?.Dispose();
         _tray?.Dispose();

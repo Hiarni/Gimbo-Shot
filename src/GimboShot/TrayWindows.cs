@@ -109,7 +109,10 @@ public sealed class Flyout : TrayPane
         Tile(Icons.Film, Video.VideoBar.Running ? L.T("Video beenden", "Finish video") : "Video", Mode.Video, Video.VideoBar.Toggle);
 
         var p = Ui.Down(Ui.BrandLine(), head, tiles);
-        var recent = App.Library.Entries.Take(40).Where(e => File.Exists(e.Path)).Take(4).ToList();
+        // Ein Netzlaufwerk, das nicht antwortet, soll die Karte nicht aufhalten
+        var latest = App.Library.Entries.Take(40).ToList();
+        var look = Task.Run(() => latest.Where(e => File.Exists(e.Path)).Take(4).ToList());
+        var recent = look.Wait(250) ? look.Result : [];
         if (recent.Count > 0)
         {
             var bar = new DockPanel { Margin = new(16, 2, 12, 4) };

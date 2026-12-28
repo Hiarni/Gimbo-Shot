@@ -39,7 +39,7 @@ public class LibraryTests
         var old = Put(dir, lib, "alt.png", 91);
         var copy = Put(dir, lib, "kopie.png", 91, own: true);
         Put(dir, lib, "neu.png", 89);
-        lib.Clean(new Settings { HistoryDays = 90 }, Now);
+        lib.Clean(new Settings { HistoryDays = 90 }, Now).Wait();
         Assert.Equal(["neu.png"], lib.Entries.Select(e => e.Name));
         Assert.True(File.Exists(old.Path)); // gespeicherte Bilder gehören dem Nutzer
         Assert.False(File.Exists(copy.Path));
@@ -51,8 +51,8 @@ public class LibraryTests
     public void OhneFristBleibtAlles() => With((dir, lib) =>
     {
         Put(dir, lib, "alt.png", 5000);
-        lib.Delete([Put(dir, lib, "weg.png", 1)], "own");
-        lib.Clean(new Settings { HistoryDays = 0, TrashDays = 0, DeleteOldFiles = true }, Now.AddYears(5));
+        lib.Delete([Put(dir, lib, "weg.png", 1)], "own").Wait();
+        lib.Clean(new Settings { HistoryDays = 0, TrashDays = 0, DeleteOldFiles = true }, Now.AddYears(5)).Wait();
         Assert.Single(lib.Entries);
         Assert.Single(lib.Trash);
     });
@@ -63,11 +63,11 @@ public class LibraryTests
         var old = Put(dir, lib, "alt.png", 91);
         var edited = Put(dir, lib, "bearbeitet.png", 91);
         File.SetLastWriteTime(edited.Path, Now.AddDays(-2));
-        lib.Clean(new Settings { HistoryDays = 90, DeleteOldFiles = true }, Now);
+        lib.Clean(new Settings { HistoryDays = 90, DeleteOldFiles = true }, Now).Wait();
         Assert.False(File.Exists(old.Path));
         Assert.True(File.Exists(edited.Path));
         var t = Assert.Single(lib.Trash);
-        Assert.True(lib.Restore(t));
+        Assert.True(lib.Restore(t).Result);
         Assert.Equal("alt.png", File.ReadAllText(old.Path));
     });
 
@@ -75,7 +75,7 @@ public class LibraryTests
     public void Hoechstzahl() => With((dir, lib) =>
     {
         for (var i = 0; i < 15; i++) Put(dir, lib, i + ".png", i);
-        lib.Clean(new Settings { HistoryMax = 10 }, Now);
+        lib.Clean(new Settings { HistoryMax = 10 }, Now).Wait();
         Assert.Equal(Enumerable.Range(0, 10).Select(i => i + ".png"), lib.Entries.Select(e => e.Name));
         Assert.Equal(15, Directory.GetFiles(Path.Combine(dir, "bilder")).Length);
     });
@@ -84,11 +84,11 @@ public class LibraryTests
     public void PapierkorbHinUndZurueck() => With((dir, lib) =>
     {
         var e = Put(dir, lib, "a.png", 1);
-        Assert.Empty(lib.Delete([e], "own"));
+        Assert.Empty(lib.Delete([e], "own").Result);
         Assert.False(File.Exists(e.Path));
         File.WriteAllText(e.Path, "inzwischen etwas anderes");
         var after = Again(dir); // Neustart
-        Assert.True(after.Restore(Assert.Single(after.Trash)));
+        Assert.True(after.Restore(Assert.Single(after.Trash)).Result);
         Assert.Equal("inzwischen etwas anderes", File.ReadAllText(e.Path));
         var back = Assert.Single(after.Entries);
         Assert.NotEqual(e.Path, back.Path);
@@ -102,12 +102,12 @@ public class LibraryTests
     public void WiederhergestelltesBleibt(bool own) => With((dir, lib) =>
     {
         var e = Put(dir, lib, "alt.png", 100, own);
-        lib.Delete([e], "own");
-        Assert.True(lib.Restore(lib.Trash[0]));
+        lib.Delete([e], "own").Wait();
+        Assert.True(lib.Restore(lib.Trash[0]).Result);
         var after = Again(dir);
-        after.Clean(new Settings { HistoryDays = 90, DeleteOldFiles = true }, DateTime.Now.AddMinutes(5));
+        after.Clean(new Settings { HistoryDays = 90, DeleteOldFiles = true }, DateTime.Now.AddMinutes(5)).Wait();
         Assert.True(File.Exists(Assert.Single(after.Entries).Path));
-        after.Clean(new Settings { HistoryDays = 10, DeleteOldFiles = true }, DateTime.Now.AddDays(11));
+        after.Clean(new Settings { HistoryDays = 10, DeleteOldFiles = true }, DateTime.Now.AddDays(11)).Wait();
         Assert.Empty(after.Entries);
     });
 
@@ -124,7 +124,7 @@ public class LibraryTests
         else File.WriteAllText(list, content);
         Again(dir);
         var after = Again(dir); // auch nach dem nächsten Neustart
-        after.Clean(new Settings { HistoryDays = 90 }, DateTime.Now);
+        after.Clean(new Settings { HistoryDays = 90 }, DateTime.Now).Wait();
         Assert.Equal(2, after.Entries.Count);
         Assert.True(File.Exists(a.Path) && File.Exists(b.Path));
     });
@@ -132,21 +132,21 @@ public class LibraryTests
     [Fact]
     public void ZeitsprungLoeschtNichts() => With((dir, lib) =>
     {
-        lib.Delete([Put(dir, lib, "weg.png", 1)], "own");
+        lib.Delete([Put(dir, lib, "weg.png", 1)], "own").Wait();
         var copy = Put(dir, lib, "kopie.png", 1, own: true);
         var s = new Settings { HistoryDays = 90, TrashDays = 30 };
         var now = DateTime.Now;
         copy.Time = now;
-        lib.Clean(s, now);
-        foreach (var h in new[] { 0, 1, 20 }) lib.Clean(s, now.AddYears(5).AddHours(h));
+        lib.Clean(s, now).Wait();
+        foreach (var h in new[] { 0, 1, 20 }) lib.Clean(s, now.AddYears(5).AddHours(h)).Wait();
         Assert.Single(lib.Trash);
         Assert.Single(lib.Entries);
-        lib.Clean(s, now.AddHours(30)); // Uhr wieder richtig
+        lib.Clean(s, now.AddHours(30)).Wait(); // Uhr wieder richtig
         Assert.Single(lib.Trash);
         // Wirklich lange nicht benutzt: nach einem Tag geht es normal weiter
-        lib.Clean(s, now.AddDays(200));
+        lib.Clean(s, now.AddDays(200)).Wait();
         Assert.Single(lib.Trash);
-        lib.Clean(s, now.AddDays(201.1));
+        lib.Clean(s, now.AddDays(201.1)).Wait();
         Assert.Empty(lib.Trash);
         Assert.Empty(lib.Entries);
     });
@@ -157,8 +157,8 @@ public class LibraryTests
         var e = Put(dir, lib, "alt.png", 91);
         File.WriteAllText(e.Path, "eine ganz andere, ältere Datei");
         File.SetLastWriteTime(e.Path, Now.AddDays(-400));
-        Assert.Empty(lib.Expired(90, Now));
-        lib.Clean(new Settings { HistoryDays = 90, DeleteOldFiles = true }, Now);
+        Assert.Empty(lib.Expired(90, Now).Result);
+        lib.Clean(new Settings { HistoryDays = 90, DeleteOldFiles = true }, Now).Wait();
         Assert.True(File.Exists(e.Path));
     });
 
@@ -168,7 +168,7 @@ public class LibraryTests
         var file = Path.Combine(dir, "settings.json");
         File.WriteAllText(file, "{ kaputt");
         var s = Settings.Load(file);
-        Assert.Equal((0, 5000, 0, false), (s.HistoryDays, s.HistoryMax, s.TrashDays, s.DeleteOldFiles));
+        Assert.Equal((0, 5000, 0, false, false), (s.HistoryDays, s.HistoryMax, s.TrashDays, s.DeleteOldFiles, s.SearchText));
     });
 
     [Fact]
@@ -181,11 +181,11 @@ public class LibraryTests
     [Fact]
     public void PapierkorbLeertSichNachFrist() => With((dir, lib) =>
     {
-        lib.Delete([Put(dir, lib, "a.png", 1)], "own");
+        lib.Delete([Put(dir, lib, "a.png", 1)], "own").Wait();
         var file = lib.FileOf(lib.Trash[0]);
-        lib.Clean(new Settings { TrashDays = 30 }, DateTime.Now.AddDays(29));
+        lib.Clean(new Settings { TrashDays = 30 }, DateTime.Now.AddDays(29)).Wait();
         Assert.True(File.Exists(file));
-        lib.Clean(new Settings { TrashDays = 30 }, DateTime.Now.AddDays(31));
+        lib.Clean(new Settings { TrashDays = 30 }, DateTime.Now.AddDays(31)).Wait();
         Assert.False(File.Exists(file));
         Assert.Empty(Again(dir).Trash);
     });
@@ -194,7 +194,7 @@ public class LibraryTests
     public void OhnePapierkorbIstEsWeg() => With((dir, lib) =>
     {
         var e = Put(dir, lib, "a.png", 1);
-        lib.Delete([e], "none");
+        lib.Delete([e], "none").Wait();
         Assert.False(File.Exists(e.Path));
         Assert.Empty(lib.Trash);
         Assert.Empty(lib.Entries);
@@ -205,7 +205,7 @@ public class LibraryTests
     {
         var e = Put(dir, lib, "a.png", 1);
         using (File.Open(e.Path, FileMode.Open, FileAccess.Read, FileShare.None))
-            Assert.Equal([e], lib.Delete([e], "own"));
+            Assert.Equal([e], lib.Delete([e], "own").Result);
         Assert.Equal([e], lib.Entries);
         Assert.Empty(lib.Trash);
     });
@@ -213,7 +213,7 @@ public class LibraryTests
     [Fact]
     public void KaputteListeVerliertDenPapierkorbNicht() => With((dir, lib) =>
     {
-        lib.Delete([Put(dir, lib, "a.png", 1)], "own");
+        lib.Delete([Put(dir, lib, "a.png", 1)], "own").Wait();
         File.WriteAllText(Path.Combine(dir, "daten", "verlauf.json"), "{ kaputt");
         Assert.Single(Again(dir).Trash);
         Assert.True(File.Exists(Path.Combine(dir, "daten", "verlauf.json.kaputt")));
@@ -267,5 +267,144 @@ public class LibraryTests
         {
             App.Settings = old;
         }
+    });
+
+    /// <summary>Ein Laufwerksbuchstabe, den es nicht gibt.</summary>
+    private static string Nowhere => Enumerable.Range('D', 23).Select(c => (char)c + @":\").Reverse().First(d => !Directory.Exists(d) && new DriveInfo(d).DriveType == DriveType.NoRootDirectory);
+
+    [Fact]
+    public void AbgezogenesLaufwerkGiltNichtAlsGeloescht() => With((dir, lib) =>
+    {
+        var far = lib.Add(Nowhere + @"bilder\a.png", "fern", Now, 1, 1);
+        var gone = Put(dir, lib, "b.png", 1);
+        File.Delete(gone.Path);
+        var run = lib.Delete([far, gone], "own");
+        LiveTests.Pump(() => run.IsCompleted);
+        Assert.Equal([far], run.Result);
+        Assert.Equal([far], lib.Entries);
+    });
+
+    [Fact]
+    public void GesperrteListeVerliertNeueAufnahmenNicht() => With((dir, lib) =>
+    {
+        Put(dir, lib, "a.png", 1);
+        Entry e;
+        using (File.Open(Path.Combine(dir, "daten", "verlauf.json"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var blind = Again(dir);
+            Assert.Empty(blind.Entries);
+            var shot = new Shot(Wpf.Plain(20, 10, Colors.Red), "x");
+            blind.Keep(shot);
+            shot.Kept!.Value.Writing.Wait();
+            e = blind.Entries[0];
+        }
+        File.SetLastWriteTime(e.Path, DateTime.Now.AddHours(-2));
+        var after = Again(dir);
+        after.Clean(new Settings { HistoryDays = 0 }, DateTime.Now).Wait();
+        Assert.True(File.Exists(e.Path));
+        Assert.Contains(after.Entries, x => x.Path == e.Path && x.Own);
+        Assert.Equal(2, after.Entries.Count);
+    });
+
+    [Fact]
+    public void GeloeschtesKommtNichtAlsWiedergefundenZurueck() => With((dir, lib) =>
+    {
+        var e = Put(dir, lib, "kopie.png", 1, own: true);
+        using (File.Open(e.Path, FileMode.Open, FileAccess.Read, FileShare.None)) lib.Forget([e]);
+        Assert.True(File.Exists(e.Path));
+        var after = Again(dir);
+        Assert.Empty(after.Entries);
+        after.Clean(new Settings(), DateTime.Now).Wait();
+        Assert.False(File.Exists(e.Path));
+        Assert.Empty(Again(dir).Entries);
+    });
+
+    [Fact]
+    public void SchreibgeschuetztesLaesstSichAusDemPapierkorbLoeschen() => With((dir, lib) =>
+    {
+        var e = Put(dir, lib, "a.png", 1);
+        File.SetAttributes(e.Path, FileAttributes.ReadOnly);
+        Assert.Empty(lib.Delete([e], "own").Result);
+        var file = lib.FileOf(lib.Trash[0]);
+        using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.None)) Assert.Single(lib.Purge(lib.Trash));
+        Assert.Empty(lib.Purge(lib.Trash));
+        Assert.False(File.Exists(file));
+    });
+
+    [Fact]
+    public void PapierkorbVonWindowsMussGrossGenugSein()
+    {
+        Assert.False(Library.BinHolds(3L << 30, 1024, 1L << 40));
+        Assert.True(Library.BinHolds(3L << 30, 4096, 1L << 40));
+        Assert.True(Library.BinHolds(3L << 30, null, 1L << 40));
+        Assert.False(Library.BinHolds(3L << 30, null, 60L << 30));
+    }
+
+    [Fact]
+    public void VideosWerdenNieAlsBildGelesen() => With((dir, lib) =>
+    {
+        var e = Put(dir, lib, "a.mp4", 1);
+        lib.ForgetTexts();
+        Assert.Equal("", e.Text);
+    });
+
+    [Fact]
+    public void GesperrtesBildWirdSpaeterGelesen() => With((dir, lib) =>
+    {
+        if (!Reader.Available) return;
+        var old = App.Settings;
+        App.Settings = new Settings { SearchText = true };
+        try
+        {
+            var file = Path.Combine(dir, "t.png");
+            ImageFiles.Write(NewsTests.Text("Regenjacke einpacken"), file, 100);
+            var e = lib.Add(file, "", Now, 1, 1);
+            using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                var run = lib.ReadTexts();
+                LiveTests.Pump(() => run.IsCompleted, 20000);
+                Assert.True(run.IsCompletedSuccessfully);
+            }
+            Assert.Null(e.Text);
+            var again = lib.ReadTexts();
+            LiveTests.Pump(() => again.IsCompleted, 20000);
+            Assert.Contains("Regenjacke", e.Text);
+        }
+        finally
+        {
+            App.Settings = old;
+        }
+    });
+
+    [Fact]
+    public void VorDemBeendenIstDieKopieGeschrieben() => With((dir, lib) =>
+    {
+        lib.Keep(new Shot(Wpf.Plain(3000, 3000, Colors.Red), "x"));
+        var done = lib.Settled();
+        LiveTests.Pump(() => done.IsCompleted, 20000);
+        Assert.True(File.Exists(lib.Entries[0].Path));
+    });
+
+    [Fact]
+    public void SofortGeloeschteKopieKommtNichtZurueck() => With((dir, lib) =>
+    {
+        lib.Keep(new Shot(Wpf.Plain(3000, 3000, Colors.Red), "x")); // schreibt noch
+        lib.Forget(lib.Entries);
+        var done = lib.Settled();
+        LiveTests.Pump(() => done.IsCompleted, 20000);
+        Assert.Empty(Again(dir).Entries);
+    });
+
+    [Fact]
+    public void AufEinAnderesLaufwerkVerschieben() => With((dir, _) =>
+    {
+        string a = Path.Combine(dir, "a.png"), b = Path.Combine(dir, "b.png");
+        File.WriteAllText(a, "x");
+        File.SetAttributes(a, FileAttributes.ReadOnly);
+        Library.Carry(a, b, far: true);
+        Assert.Equal([b], Directory.GetFiles(dir));
+        // Das Original lässt sich lesen, aber nicht wegnehmen: es bleibt bei dem einen
+        using (File.Open(b, FileMode.Open, FileAccess.Read, FileShare.Read)) Assert.ThrowsAny<IOException>(() => Library.Carry(b, a, far: true));
+        Assert.Equal([b], Directory.GetFiles(dir));
     });
 }
