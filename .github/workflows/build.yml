@@ -126,6 +126,19 @@ jobs:
           if (-not (Test-Path $menu)) { throw 'Startmenü-Eintrag fehlt nach dem Setup' }
           if (-not (Get-Autostart)) { throw 'Autostart fehlt nach dem Setup' }
 
+          # Stilles Update: der Autostart bleibt, wie er im Programm eingestellt ist
+          $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          function Update-Silently {
+            $p = Start-Process 'setup-out\Gimbo-Shot-Setup.exe' -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER' -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "Update scheiterte (Ende-Code $($p.ExitCode))" }
+          }
+          Remove-ItemProperty $run -Name 'Gimbo Shot'
+          Update-Silently
+          if (Get-Autostart) { throw 'Stilles Update schaltet den Autostart wieder ein' }
+          Set-ItemProperty $run -Name 'Gimbo Shot' -Value 'bleibt'
+          Update-Silently
+          if ((Get-Autostart) -ne 'bleibt') { throw 'Stilles Update ändert den Autostart' }
+
           # Läuft im Infobereich weiter: genau so trifft es die Deinstallation beim Nutzer
           Start-Process $exe -ArgumentList '--tray'
           Start-Sleep -Seconds 5

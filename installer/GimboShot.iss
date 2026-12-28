@@ -82,9 +82,9 @@ Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags
 
 [Registry]
 ; Derselbe Eintrag wie „Mit Windows starten“ im Programm
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Gimbo Shot"; ValueData: """{app}\{#AppExe}"" --tray"; Tasks: autostart
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Gimbo Shot"; ValueData: """{app}\{#AppExe}"" --tray"; Tasks: autostart; Check: AutostartAsked
 ; Haken weg heißt: auch ein früherer Eintrag kommt weg
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Gimbo Shot"; Flags: deletevalue; Tasks: not autostart
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Gimbo Shot"; Flags: deletevalue; Tasks: not autostart; Check: AutostartAsked
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Gimbo Shot"; Flags: uninsdeletevalue
 
 ; Projekte aus dem Editor mit Doppelklick öffnen
@@ -106,6 +106,35 @@ Type: files; Name: "{app}\{#AppExe}.new"
 Type: files; Name: "{app}\.gimbo-update-*"
 
 [Code]
+var
+  Known, Shown: Boolean;
+
+function InitializeSetup(): Boolean;
+begin
+  Known := RegKeyExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{B7F2F802-D71F-40CD-AC55-5D2B8859C2E8}_is1');
+  Result := True;
+end;
+
+{ Beim Aktualisieren gilt, was im Programm eingestellt ist, nicht der Haken von der ersten Installation }
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID <> wpSelectTasks) or WizardSilent or Shown then
+    Exit;
+  Shown := True;
+  if not Known then
+    Exit;
+  if RegValueExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Gimbo Shot') then
+    WizardSelectTasks('autostart')
+  else
+    WizardSelectTasks('!autostart');
+end;
+
+{ Ein stilles Update hat niemanden gefragt: Autostart bleibt, wie er ist }
+function AutostartAsked(): Boolean;
+begin
+  Result := not (Known and WizardSilent);
+end;
+
 { Laufende Prozesse, deren EXE in Dir liegt, als Argumente fuer taskkill; eine portable Kopie an anderem Ort zaehlt nicht (wie Gimbo Converter) }
 function FindAppProcesses(const Dir: String): String;
 var
