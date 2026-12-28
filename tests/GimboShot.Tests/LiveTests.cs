@@ -132,6 +132,30 @@ public class LiveTests
         Assert.True(dpi >= 1);
     });
 
+    // Nach der Verzögerung ist meist ein anderes Programm vorn: Esc, Umschalt und Pfeile müssen trotzdem bei der Auswahl ankommen
+    [LiveFact]
+    public void AuswahlHoltSichDieTastatur() => Wpf.Do(() =>
+    {
+        using var other = new Browser("GimboShotProbe", "<body style='margin:0;background:#d00000'>", 500, 400, Color.FromRgb(0xD0, 0, 0));
+        var all = Grab.Everything;
+        for (var i = 0; i < 5; i++)
+        {
+            Pump(() => false, 300);
+            GetWindowThreadProcessId(Native.GetForegroundWindow(), out var pid);
+            Assert.NotEqual(Environment.ProcessId, pid);
+            var ask = Overlay.Ask(Wpf.Plain(all.Width, all.Height, Colors.SlateGray), all, []);
+            var o = Application.Current.Windows.OfType<Overlay>().Single();
+            Pump(() => o.IsKeyboardFocusWithin && Native.GetForegroundWindow() == new WindowInteropHelper(o).Handle, 1000);
+            Assert.True(o.IsKeyboardFocusWithin);
+            Assert.Equal(new WindowInteropHelper(o).Handle, Native.GetForegroundWindow());
+            o.Close();
+            Pump(() => ask.IsCompleted);
+        }
+    });
+
+    [DllImport("user32.dll")]
+    private static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
+
     private static OverlayView? Find(DependencyObject o)
     {
         if (o is OverlayView v) return v;
