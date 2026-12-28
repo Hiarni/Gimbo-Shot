@@ -12,7 +12,10 @@ public sealed class Doc(BitmapSource image)
     private sealed record State(BitmapSource Image, string Shapes);
 
     private const int Steps = 100;
+    /// <summary>So viel dürfen die alten Bilder in der Rückgängig-Liste zusammen belegen.</summary>
+    internal static long Budget { get; set; } = 1L << 30;
     private readonly List<State> _undo = [], _redo = [];
+    private State[] _undone = [];
 
     // shortcut: eingefügte Bilder bleiben bis zum Programmende im Speicher, damit Rückgängig und Kopieren zwischen Fenstern gehen
     public static Dictionary<string, BitmapSource> Pictures { get; } = [];
@@ -39,7 +42,8 @@ public sealed class Doc(BitmapSource image)
     public void Mark()
     {
         _undo.Add(Now());
-        if (_undo.Count > Steps) _undo.RemoveAt(0);
+        while (_undo.Count > Steps || _undo.Count > 1 && _undo.Select(s => s.Image).Distinct().Sum(b => 4L * b.PixelWidth * b.PixelHeight) > Budget) _undo.RemoveAt(0);
+        _undone = [.. _redo];
         _redo.Clear();
         Revision++;
     }
@@ -49,6 +53,8 @@ public sealed class Doc(BitmapSource image)
     {
         if (_undo.Count == 0) return;
         _undo.RemoveAt(_undo.Count - 1);
+        _redo.AddRange(_undone);
+        _undone = [];
         Revision--;
     }
 
@@ -61,6 +67,7 @@ public sealed class Doc(BitmapSource image)
         to.Add(Now());
         var s = from[^1];
         from.RemoveAt(from.Count - 1);
+        _undone = [];
         Image = s.Image;
         Shapes = JsonSerializer.Deserialize<List<Shape>>(s.Shapes)!;
         Revision++;
@@ -84,12 +91,26 @@ public sealed class Doc(BitmapSource image)
         Replace(Grab.Crop(Image, r), -r.X, -r.Y);
     }
 
+    /// <summary>Deckt eine Fläche ein Element ab, das beim Umbau nicht genau mitgeht? Dann käme das Verdeckte zum Vorschein.</summary>
+    private bool Covered(Func<Shape, bool> stays) => Shapes.Where((s, i) => stays(s) && Shapes.Skip(i + 1).Any(c =>
+        (c.Kind is Kind.Obscure or Kind.Image || c.Kind is Kind.Rect or Kind.Ellipse && Painter.Color(c.Fill).A > 0) && c.Bounds.IntersectsWith(s.Bounds))).Any();
+
+    /// <summary>Alle Elemente fest ins Bild rechnen.</summary>
+    private void Bake() => (Image, Shapes) = (Flatten(), []);
+
+    private static BitmapSource Turned(BitmapSource b, bool right)
+    {
+        var t = new TransformedBitmap(b, new RotateTransform(right ? 90 : -90));
+        return Grab.Crop(t, new(0, 0, t.PixelWidth, t.PixelHeight));
+    }
+
     public void Rotate(bool right)
     {
         Mark();
+        if (Covered(s => s.HasText || s.Kind == Kind.Counter)) Bake();
+        var pictures = new Dictionary<string, string>();
         double w = Width, h = Height;
-        var t = new TransformedBitmap(Image, new RotateTransform(right ? 90 : -90));
-        Image = Grab.Crop(t, new(0, 0, t.PixelWidth, t.PixelHeight));
+        Image = Turned(Image, right);
         foreach (var s in Shapes)
         {
             Point Turn(double x, double y) => right ? new(h - y, x) : new(y, w - x);
@@ -102,8 +123,10 @@ public sealed class Doc(BitmapSource image)
             var box = s.Box;
             var c = Turn(box.X + box.Width / 2, box.Y + box.Height / 2);
             var tail = Turn(s.X + s.TailX, s.Y + s.TailY);
-            // Text und Bilder bleiben lesbar aufrecht, alles andere dreht sich mit
-            var keep = s.HasText || s.Kind is Kind.Counter or Kind.Image;
+            // Text bleibt lesbar aufrecht, alles andere dreht sich mit
+            var keep = s.HasText || s.Kind is Kind.Counter;
+            if (s.Picture is { } id && Pictures.TryGetValue(id, out var picture))
+                s.Picture = pictures.TryGetValue(id, out var known) ? known : pictures[id] = AddPicture(Turned(picture, right));
             var (nw, nh) = keep ? (box.Width, box.Height) : (box.Height, box.Width);
             (s.X, s.Y, s.W, s.H) = (c.X - nw / 2, c.Y - nh / 2, nw, nh);
             (s.TailX, s.TailY) = (tail.X - s.X, tail.Y - s.Y);
@@ -114,6 +137,7 @@ public sealed class Doc(BitmapSource image)
     public void Resize(int w, int h)
     {
         Mark();
+        if (Covered(s => s.HasText)) Bake(); // Text bricht in anderer Größe anders um als seine Abdeckung
         double kx = (double)w / Width, ky = (double)h / Height, k = Math.Min(kx, ky);
         Image = Effects.Scale(Image, w, h);
         foreach (var s in Shapes)

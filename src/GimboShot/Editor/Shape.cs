@@ -70,6 +70,29 @@ public sealed class Shape
         }
     }
 
+    /// <summary>Elemente aus Projektdatei oder Zwischenablage: Unmögliches richten, nicht Zeichenbares weglassen.</summary>
+    public static List<Shape> Usable(IEnumerable<Shape?> list)
+    {
+        var good = new List<Shape>();
+        foreach (var s in list)
+        {
+            if (s == null || !Enum.IsDefined(s.Kind) || s.Kind == Kind.Image && (s.Picture == null || !Doc.Pictures.ContainsKey(s.Picture)) || s.Kind == Kind.Free && s.Points is not { Count: > 0 }) continue;
+            const double far = 200000;
+            (s.X, s.Y, s.W, s.H) = (Math.Clamp(s.X, -far, far), Math.Clamp(s.Y, -far, far), Math.Clamp(s.W, -far, far), Math.Clamp(s.H, -far, far));
+            (s.TailX, s.TailY) = (Math.Clamp(s.TailX, -far, far), Math.Clamp(s.TailY, -far, far));
+            if (string.IsNullOrWhiteSpace(s.Font)) s.Font = "Segoe UI";
+            s.Size = Math.Clamp(s.Size, 1, 2000);
+            s.Thick = Math.Clamp(s.Thick, 0, 500);
+            s.Amount = Math.Clamp(s.Amount, 1, 200);
+            // Unbekannter Filter: im Zweifel verdecken
+            if (!Enum.IsDefined(s.Filter) || s.Kind == Kind.Obscure && s.Filter is not (Filter.Pixelate or Filter.Blur)) s.Filter = Filter.Pixelate;
+            s.Stroke ??= "#FFE5383B";
+            s.Fill ??= "#00FFFFFF";
+            good.Add(s);
+        }
+        return good;
+    }
+
     public Shape Clone() => JsonSerializer.Deserialize<Shape>(JsonSerializer.Serialize(this))!;
 
     /// <summary>Nur das Aussehen, ohne Lage und Inhalt: als Vorlage für das nächste Element.</summary>

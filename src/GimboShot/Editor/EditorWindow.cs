@@ -42,6 +42,8 @@ public sealed class EditorWindow : Window
     private TextBox? _text;
     private string? _projectPath;
     private int _savedRevision;
+    /// <summary>Stand, den die Datei in <see cref="_shot"/> zeigt; -1, wenn es keine gibt. Kopiert oder verschickt heißt nicht, dass die Datei stimmt.</summary>
+    private int _fileRevision = -1;
     private bool _exported, _closing;
     private double _zoom = 1;
     private Point _pan;
@@ -61,6 +63,7 @@ public sealed class EditorWindow : Window
         _shot = shot;
         Doc = doc ?? new Doc(shot.Image);
         _exported = shot.Path != null;
+        if (_exported) _fileRevision = Doc.Revision;
         Icon = new BitmapImage(new Uri("pack://application:,,,/GimboShot;component/Assets/icon-32.png"));
         var s = App.Settings;
         MinWidth = 720;
@@ -280,17 +283,17 @@ public sealed class EditorWindow : Window
                 : [(Filter.Marker, L.T("Textmarker", "Marker")), (Filter.Lighten, L.T("Aufhellen", "Lighten")), (Filter.Grayscale, L.T("Graustufen", "Greyscale")), (Filter.Magnify, L.T("Lupe", "Magnifier"))];
             Add(null, Ui.Segments(kinds, s.Filter, v =>
             {
-                Change("filter", x =>
+                Change("filter", s.Kind, x =>
                 {
                     x.Filter = v;
                     x.Amount = v switch { Filter.Magnify => 2, Filter.Lighten => 50, Filter.Blur => 8, _ => 12 };
                 });
                 Dispatcher.BeginInvoke(ShowProps);
             }));
-            if (s.Filter == Filter.Marker) Add(L.T("Farbe", "Colour"), new ColorButton(s.Fill, false, L.T("Farbe", "Colour"), v => Change("fill", x => x.Fill = v)));
-            else if (s.Filter == Filter.Magnify) Add(L.T("Vergrößerung", "Zoom"), Ui.Range(2, 8, s.Amount, v => $"{v:0}×", v => Change("amount", x => x.Amount = v)));
+            if (s.Filter == Filter.Marker) Add(L.T("Farbe", "Colour"), new ColorButton(s.Fill, false, L.T("Farbe", "Colour"), v => Change("fill", s.Kind, x => x.Fill = v)));
+            else if (s.Filter == Filter.Magnify) Add(L.T("Vergrößerung", "Zoom"), Ui.Range(2, 8, s.Amount, v => $"{v:0}×", v => Change("amount", s.Kind, x => x.Amount = v)));
             else if (s.Filter != Filter.Grayscale)
-                Add(s.Filter == Filter.Pixelate ? L.T("Kästchen", "Blocks") : L.T("Stärke", "Strength"), Ui.Range(s.Filter == Filter.Lighten ? 10 : 4, s.Filter == Filter.Lighten ? 90 : 40, s.Amount, v => $"{v:0}", v => Change("amount", x => x.Amount = v)));
+                Add(s.Filter == Filter.Pixelate ? L.T("Kästchen", "Blocks") : L.T("Stärke", "Strength"), Ui.Range(s.Filter == Filter.Lighten ? 10 : 4, s.Filter == Filter.Lighten ? 90 : 40, s.Amount, v => $"{v:0}", v => Change("amount", s.Kind, x => x.Amount = v)));
             if (s.Kind == Kind.Obscure) Add(null, Ui.Button("\uE72E", L.T("Von selbst suchen …", "Find automatically …"), () => _ = Redact()));
             return;
         }
@@ -326,9 +329,12 @@ public sealed class EditorWindow : Window
     private static List<string> FontNames => _fonts ??= [.. Fonts.SystemFontFamilies.Select(f => f.Source).Distinct().Order(StringComparer.CurrentCultureIgnoreCase)];
 
     /// <summary>Eigenschaft an der Auswahl ändern und fürs nächste Element derselben Art merken.</summary>
-    private void Change(string name, Action<Shape> set)
+    private void Change(string name, Action<Shape> set) => Change(name, null, set);
+
+    /// <param name="only">Nur diese Art: Filter bedeuten je Art etwas anderes, Graustufen würden Verpixeltes wieder lesbar machen.</param>
+    private void Change(string name, Kind? only, Action<Shape> set)
     {
-        var chosen = _surface.Selected.ToList();
+        var chosen = _surface.Selected.Where(s => only == null || s.Kind == only).ToList();
         if (chosen.Count > 0)
         {
             // Ein Zug am Regler ist ein Schritt für Rückgängig, nicht hundert
@@ -336,13 +342,21 @@ public sealed class EditorWindow : Window
             _lastChange = (name, DateTime.UtcNow);
             foreach (var s in chosen) set(s);
         }
-        foreach (var k in chosen.Select(s => s.Kind).Append(ToolKind ?? chosen.FirstOrDefault()?.Kind ?? Kind.Rect).Distinct())
+        foreach (var k in chosen.Select(s => s.Kind).Append(only ?? ToolKind ?? chosen.FirstOrDefault()?.Kind ?? Kind.Rect).Distinct())
         {
             var style = _surface.StyleOf(k);
             set(style);
             App.Settings.Styles[k.ToString()] = style;
         }
-        if (_text != null && _surface.Editing is { } e) StyleText(_text, e);
+        if (_text != null && _surface.Editing is { } e)
+        {
+            StyleText(_text, e);
+            // Weiterschreiben, sobald die Einstellung fertig ist; am Regler und in offenen Listen nicht dazwischenfahren
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (Keyboard.FocusedElement is not (Slider or Thumb or ComboBoxItem)) _text?.Focus();
+            }, System.Windows.Threading.DispatcherPriority.Background);
+        }
         ShowState();
     }
 
@@ -420,8 +434,13 @@ public sealed class EditorWindow : Window
         _stage.Children.Remove(box);
         if (string.IsNullOrWhiteSpace(s.Text))
         {
+            if (box.Tag is string gone)
+            {
+                s.Text = gone;
+                Doc.Mark();
+            }
+            else Doc.Unmark(); // gerade erst angelegt und leer gelassen
             Doc.Shapes.Remove(s);
-            if (box.Tag == null) Doc.Unmark(); // gerade erst angelegt und leer gelassen
             _surface.Pick();
         }
         else if (box.Tag is string old && old != s.Text)
@@ -634,38 +653,52 @@ public sealed class EditorWindow : Window
             FileName = _projectPath != null ? System.IO.Path.GetFileName(_projectPath) : System.IO.Path.GetFileName(ImageFiles.Name(App.Settings.Pattern, _shot.Title, _shot.Time, App.Settings.Counter)),
             InitialDirectory = _projectPath != null ? System.IO.Path.GetDirectoryName(_projectPath) : Directory.Exists(App.Settings.Folder) ? App.Settings.Folder : "",
         };
-        if (dlg.ShowDialog(this) != true) return;
+        if (dlg.ShowDialog(this) == true) SaveTo(dlg.FileName);
+    }
+
+    private bool SaveTo(string path)
+    {
         try
         {
-            Project.Save(Doc, dlg.FileName);
-            _projectPath = dlg.FileName;
-            Done();
+            Project.Save(Doc, path);
+            _projectPath = path;
+            Done(Doc.Revision);
+            return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             App.Log(e);
             Ui.Ask(this, L.T("Nicht gespeichert", "Not saved"), e.Message, "OK");
+            return false;
         }
     }
 
-    private void Done()
+    private void Done(int revision)
     {
         _exported = true;
-        _savedRevision = Doc.Revision;
+        _savedRevision = revision;
+        _lastChange = default; // die nächste Änderung zählt wieder als neue
         ShowState();
     }
 
     private async Task<bool> Export(string target)
     {
         EndText();
+        if (target == "file" && _projectPath != null) return SaveTo(_projectPath); // ein geöffnetes Projekt bleibt ein Projekt
+        _lastChange = default;
+        var revision = Doc.Revision; // während E-Mail oder Programm läuft, kann weitergezeichnet werden
         var shot = new Shot(Doc.Flatten(), _shot.Title);
-        // Unverändert und schon gespeichert: Programme und E-Mail nehmen die Datei, die es gibt
-        if (!Dirty && target is not ("file" or "saveas")) shot.Path = _shot.Path;
+        // Zeigt die gespeicherte Datei genau diesen Stand, nehmen Programme und E-Mail sie
+        if (_fileRevision == revision && target is not ("file" or "saveas")) shot.Path = _shot.Path;
         if (!await Targets.Run(target, shot, this)) return false;
         if (target is "text" or "code" or "print" or "pin") return true; // damit ist nichts gespeichert
-        if (target is "file" or "saveas") _shot.Path = shot.Path;
-        Done();
-        if (App.Settings.CloseAfterExport && !_closing && target is ("file" or "saveas" or "clip")) Close();
+        var project = target == "saveas" && shot.Path?.EndsWith(Project.Extension, StringComparison.OrdinalIgnoreCase) == true;
+        if (project) _projectPath = shot.Path;
+        else if (target is "file" or "saveas") (_shot.Path, _fileRevision) = (shot.Path, revision);
+        // Bei einem Projekt ist alles andere nur eine Kopie: die Elemente stehen erst in der Projektdatei
+        if (project || _projectPath == null) Done(revision);
+        else ShowState();
+        if (App.Settings.CloseAfterExport && !_closing && !Dirty && target is ("file" or "saveas" or "clip")) Close();
         return true;
     }
 
@@ -703,7 +736,7 @@ public sealed class EditorWindow : Window
     {
         try
         {
-            if (Clipboard.GetDataObject()?.GetData(ShapesFormat) is string json && JsonSerializer.Deserialize<List<Shape>>(json) is { Count: > 0 } shapes)
+            if (Clipboard.GetDataObject()?.GetData(ShapesFormat) is string json && JsonSerializer.Deserialize<List<Shape?>>(json) is { } list && Shape.Usable(list) is { Count: > 0 } shapes)
             {
                 AddAll(shapes, 16);
                 return;
@@ -770,7 +803,10 @@ public sealed class EditorWindow : Window
         ShowState();
     }
 
-    private void Duplicate() => AddAll([.. _surface.Selected.Select(s => s.Clone())], 16);
+    private void Duplicate()
+    {
+        if (_surface.Selected.Count > 0) AddAll([.. _surface.Selected.Select(s => s.Clone())], 16);
+    }
 
     private void Delete()
     {
@@ -784,6 +820,7 @@ public sealed class EditorWindow : Window
     private void Order(int by)
     {
         if (_surface.Selected.Count == 0) return;
+        var moved = false;
         Doc.Mark();
         foreach (var s in by > 0 ? _surface.Selected.OrderByDescending(Doc.Shapes.IndexOf) : _surface.Selected.OrderBy(Doc.Shapes.IndexOf))
         {
@@ -791,7 +828,9 @@ public sealed class EditorWindow : Window
             if (j < 0 || j >= Doc.Shapes.Count || _surface.Selected.Contains(Doc.Shapes[j])) continue;
             Doc.Shapes.RemoveAt(i);
             Doc.Shapes.Insert(j, s);
+            moved = true;
         }
+        if (!moved) Doc.Unmark();
         ShowState();
     }
 
@@ -826,9 +865,18 @@ public sealed class EditorWindow : Window
 
     private void OnKey(object sender, KeyEventArgs e)
     {
-        if (Keyboard.FocusedElement is TextBox) return; // beim Schreiben gehören die Tasten dem Text
+        var focus = Keyboard.FocusedElement;
+        if (focus is TextBox || _surface.Dragging) return; // beim Schreiben gehören die Tasten dem Text, beim Ziehen der Maus
         bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0, shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
         if ((Keyboard.Modifiers & ModifierKeys.Alt) != 0) return;
+        if (!ctrl && focus is ComboBox or ComboBoxItem or Slider && (_text != null || e.Key is not (Key.Delete or Key.Escape))) return;
+        if (!ctrl && _text != null)
+        {
+            // Nach einem Klick in die Leiste: Buchstaben gehören weiter dem offenen Text, nicht den Werkzeugen
+            if (e.Key == Key.Escape) EndText();
+            else _text.Focus();
+            return;
+        }
         Action? run = (ctrl, shift, e.Key) switch
         {
             (true, false, Key.S) => () => _ = Export("file"),

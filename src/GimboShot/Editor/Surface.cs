@@ -117,6 +117,8 @@ public sealed class Surface : FrameworkElement
         return -1;
     }
 
+    internal bool Dragging => _drag != Drag.None;
+
     private Shape? ShapeAt(Point p) => Doc.Shapes.AsEnumerable().Reverse().FirstOrDefault(s => s.Hit(p, 4 / _zoom));
 
     // ---- Maus
@@ -364,6 +366,7 @@ public sealed class Surface : FrameworkElement
                 default: // nur geklickt
                     Doc.Shapes.Remove(s);
                     Doc.Unmark();
+                    Changed?.Invoke();
                     return;
             }
         if (!s.IsLine)

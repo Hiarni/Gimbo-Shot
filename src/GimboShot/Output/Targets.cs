@@ -137,7 +137,11 @@ public static class Targets
             AddExtension = true,
         };
         if (dlg.ShowDialog(owner) != true) return false;
-        if (owner is EditorWindow e && dlg.FileName.EndsWith(Project.Extension, StringComparison.OrdinalIgnoreCase)) Project.Save(e.Doc, dlg.FileName);
+        if (owner is EditorWindow e && dlg.FileName.EndsWith(Project.Extension, StringComparison.OrdinalIgnoreCase))
+        {
+            Project.Save(e.Doc, dlg.FileName);
+            shot.Path = dlg.FileName;
+        }
         else
         {
             ImageFiles.Write(shot.Image, dlg.FileName, s.Quality);

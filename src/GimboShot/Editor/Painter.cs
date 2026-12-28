@@ -194,7 +194,7 @@ public static class Painter
     {
         var s = doc.Shapes[index];
         var b = s.Box;
-        var r = Grab.Intersect(new((int)Math.Floor(b.X), (int)Math.Floor(b.Y), (int)Math.Ceiling(b.Width), (int)Math.Ceiling(b.Height)), new(0, 0, doc.Width, doc.Height));
+        var r = Grab.Intersect(new((int)Math.Floor(b.X), (int)Math.Floor(b.Y), (int)(Math.Ceiling(b.Right) - Math.Floor(b.X)), (int)(Math.Ceiling(b.Bottom) - Math.Floor(b.Y))), new(0, 0, doc.Width, doc.Height));
         if (r.Width < 1) return;
         var area = new Rect(r.X, r.Y, r.Width, r.Height);
         var below = doc.Shapes.Take(index).Where(x => x.Bounds.IntersectsWith(area)).ToList();
@@ -203,6 +203,8 @@ public static class Painter
         if (!key.Equals(c.Key))
         {
             c.Result = Filters.Apply(Below(doc, index, r), s);
+            // Halb durchsichtige Kästchen ließen das Original darunter durchscheinen
+            if (s.Kind == Kind.Obscure) c.Result = Output.ImageFiles.Opaque(c.Result);
             c.Key = key;
         }
         dc.DrawImage(c.Result!, area);

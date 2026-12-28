@@ -41,10 +41,16 @@ public static class Project
             return ms;
         }
         var doc = new Doc(ImageFiles.Read(Get("bild.png")));
-        var shapes = JsonSerializer.Deserialize<List<Shape>>(Get("elemente.json")) ?? [];
-        foreach (var s in shapes.Where(s => s.Picture != null))
-            s.Picture = Doc.AddPicture(ImageFiles.Read(Get($"bilder/{s.Picture}.png")));
-        doc.Load(shapes);
+        var shapes = JsonSerializer.Deserialize<List<Shape?>>(Get("elemente.json")) ?? [];
+        var pictures = new Dictionary<string, string>();
+        foreach (var s in shapes)
+        {
+            if (s?.Picture is not { } id) continue;
+            // Fehlt ein eingefügtes Bild, fällt nur dieses Element weg, nicht das ganze Projekt
+            if (!pictures.TryGetValue(id, out var known) && zip.GetEntry($"bilder/{id}.png") != null) known = pictures[id] = Doc.AddPicture(ImageFiles.Read(Get($"bilder/{id}.png")));
+            s.Picture = known;
+        }
+        doc.Load(Shape.Usable(shapes));
         return doc;
     }
 }
