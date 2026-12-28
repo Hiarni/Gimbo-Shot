@@ -72,7 +72,7 @@ public static class Shooter
             {
                 if (clean != null) image = Grab.Paste(image, clean, around.X - all.X, around.Y - all.Y);
                 if (!s.RoundCorners) parts = [.. parts.Select(p => p with { Radii = new double[4] })];
-                return new Shot(Outline.Cut(image, parts), window?.Title ?? "");
+                return new Shot(Outline.Cut(image, parts), window?.Title ?? "") { Origin = new(rect.X + all.X, rect.Y + all.Y, rect.Width, rect.Height) };
             }
             if (window == null && mode is Mode.Region or Mode.Last)
             {
@@ -85,6 +85,6 @@ public static class Shooter
         if (window is { Rounded: true } && s.RoundCorners && rect.Width == window.Rect.Width && rect.Height == window.Rect.Height)
             cut = Grab.Rounded(cut, 8 * Grab.ScaleAt(window.Rect.X + rect.Width / 2, window.Rect.Y + rect.Height / 2));
         var title = window?.Title is { Length: > 0 } t ? t : Grab.Describe(front)?.Title ?? "";
-        return new Shot(cut, title);
+        return new Shot(cut, title) { Origin = new(rect.X + all.X, rect.Y + all.Y, rect.Width, rect.Height) };
     }
 }

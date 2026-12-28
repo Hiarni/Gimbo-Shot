@@ -20,6 +20,8 @@ public sealed class Shot(BitmapSource image, string title)
     public DateTime Time { get; } = DateTime.Now;
     /// <summary>Wo das Bild schon liegt, sonst null.</summary>
     public string? Path { get; set; }
+    /// <summary>Wo auf dem Bildschirm das Bild herkommt, in Pixeln; null bei Dateien und bearbeiteten Bildern.</summary>
+    public Int32Rect? Origin { get; init; }
 }
 
 /// <summary>Wohin eine Aufnahme gehen kann.</summary>
@@ -35,6 +37,7 @@ public static class Targets
             new("file", "\uE74E", L.T("Speichern", "Save")),
             new("saveas", "\uE792", L.T("Speichern unter …", "Save as …")),
             new("clip", "\uE8C8", L.T("In die Zwischenablage", "Copy to clipboard")),
+            new("pin", "\uE718", L.T("Anheften", "Pin to screen")),
             new("text", "\uE8D2", L.T("Text erkennen", "Recognise text")),
             new("print", "\uE749", L.T("Drucken …", "Print …")),
             new("mail", "\uE715", L.T("Per E-Mail …", "By email …")),
@@ -76,6 +79,9 @@ public static class Targets
                 case "clip":
                     await Copy(shot.Image);
                     Toast.Show(shot.Image, L.T("In der Zwischenablage", "Copied"), $"{shot.Image.PixelWidth} × {shot.Image.PixelHeight}", shot.Path);
+                    return true;
+                case "pin":
+                    new PinWindow(shot).Show();
                     return true;
                 case "text":
                     return await Text(shot);

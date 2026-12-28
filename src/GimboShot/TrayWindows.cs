@@ -219,7 +219,7 @@ public sealed class TargetMenu : TrayPane
         foreach (var t in Targets.All())
         {
             n++;
-            var key = n < 10 ? n.ToString() : null;
+            var key = n < 10 ? n.ToString() : n == 10 ? "0" : null;
             p.Children.Add(MenuRow(Ui.Glyph(t.Glyph, 15, "Link1"), t.Name, key, () => Choose(t)));
         }
         p.Children.Add(Ui.Rule(new(12, 5, 12, 5)));
@@ -229,6 +229,7 @@ public sealed class TargetMenu : TrayPane
         {
             var i = e.Key is >= System.Windows.Input.Key.D1 and <= System.Windows.Input.Key.D9 ? e.Key - System.Windows.Input.Key.D1
                 : e.Key is >= System.Windows.Input.Key.NumPad1 and <= System.Windows.Input.Key.NumPad9 ? e.Key - System.Windows.Input.Key.NumPad1 : -1;
+            if (e.Key is System.Windows.Input.Key.D0 or System.Windows.Input.Key.NumPad0) i = 9;
             if (i < 0 || i >= Targets.All().Count) return;
             e.Handled = true;
             Choose(Targets.All()[i]);
