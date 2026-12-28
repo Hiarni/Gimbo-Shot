@@ -1,0 +1,342 @@
+using System.Diagnostics;
+using System.Net.Http;
+using System.Windows;
+using System.Windows.Threading;
+using GimboShot.Editor;
+using GimboShot.Output;
+using GimboShot.Services;
+using Microsoft.Win32;
+
+namespace GimboShot;
+
+/// <summary>Läuft still im Infobereich und wartet auf die Tasten; Fenster gibt es nur bei Bedarf.</summary>
+public partial class App : Application
+{
+    private SingleInstance? _single;
+    private Tray? _tray;
+    private SettingsWindow? _window;
+    private readonly DispatcherTimer _updateTimer = new() { Interval = TimeSpan.FromHours(6) };
+    private static readonly HttpClient Http = AppUpdate.CreateClient();
+    private static System.Media.SoundPlayer? _click;
+
+    // Entwickler-Fassung und Test-Instanzen (eigener Einstellungs-Ordner) tauschen nichts aus
+#if DEBUG
+    private static readonly bool Dev = true;
+#else
+    private static readonly bool Dev = Environment.GetEnvironmentVariable("GIMBO_SHOT_HOME") is { Length: > 0 };
+#endif
+
+    public static AppRelease? Update { get; private set; }
+    public static DateTime? UpdateChecked { get; internal set; }
+    public static string? UpdateError { get; private set; }
+    public static bool Updating { get; private set; }
+    public static event Action? UpdateChanged;
+
+    public static Settings Settings { get; internal set; } = new();
+    public static Hotkeys? Keys { get; private set; }
+    /// <summary>Kurzer Satz, wenn ein Kürzel nicht zu haben war, sonst null.</summary>
+    public static string? KeyWarning { get; private set; }
+
+    public static App Me => (App)Current;
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        // Ein Fehler in einem Fenster darf das Hintergrundprogramm nicht beenden: festhalten und weiterlaufen
+        DispatcherUnhandledException += (_, x) =>
+        {
+            Log(x.Exception);
+            x.Handled = true;
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, x) => Log(x.ExceptionObject);
+        System.Windows.Forms.Application.ThreadException += (_, x) => Log(x.Exception);
+        // .NET entpackt die WPF-DLLs nach %TEMP%\.net; räumt Windows dort auf, fehlen sie beim ersten Klick. Geladen sind sie gesperrt
+        foreach (var dll in new[] { "vcruntime140_cor3", "wpfgfx_cor3", "PresentationNative_cor3", "D3DCompiler_47_cor3", "PenImc_cor3" })
+            System.Runtime.InteropServices.NativeLibrary.TryLoad(dll, typeof(App).Assembly, null, out _);
+
+        if (e.Args.FirstOrDefault() is "--selfcheck" or "--bilder") // Bau bei GitHub bzw. Bilder fürs README
+        {
+            Settings.ReadOnly = true;
+            try
+            {
+                if (e.Args[0] == "--selfcheck") SelfCheck.Run();
+                else Pictures.Make(e.Args[1]);
+                Shutdown(0);
+            }
+            catch (Exception x)
+            {
+                Console.Error.WriteLine(x);
+                Log(x);
+                Shutdown(1);
+            }
+            return;
+        }
+
+        var files = e.Args.Where(a => !a.StartsWith("--") && File.Exists(a)).Select(Path.GetFullPath).ToArray();
+        _single = new SingleInstance(e.Args.Contains("--nach-update") ? TimeSpan.FromSeconds(20) : default);
+        if (!_single.IsFirst)
+        {
+            HandOver(files);
+            _single.SignalFirst();
+            Shutdown();
+            return;
+        }
+        _single.OnShow(() => Dispatcher.Invoke(() =>
+        {
+            if (!TakeOver()) ShowSettings();
+        }));
+        var first = Settings.FirstStart;
+        Settings = Settings.Load();
+        if (first) Settings.Save();
+        L.Use(Settings.Language);
+        Design.Apply(Settings.Theme);
+        Design.Watch();
+        _tray = new Tray();
+        Keys = new Hotkeys();
+        BindKeys();
+        if (KeyWarning != null) Toast.Show(null, KeyWarning, L.T("Hier klicken, um die Tasten zu ändern", "Click here to change the keys"), null, error: true, click: () => ShowSettings("keys"));
+        if (Environment.ProcessPath is { } exe && !Dev) AppUpdate.CleanupOld(exe);
+        Task.Run(Targets.CleanTemp);
+        if (!Dev)
+        {
+            _updateTimer.Tick += (_, _) => _ = CheckUpdate(automatic: true);
+            _updateTimer.Start();
+            _ = CheckUpdate(automatic: true);
+        }
+        foreach (var f in files) Open(f);
+        if (files.Length == 0 && !e.Args.Contains("--tray")) ShowSettings();
+        // Das Update tauscht nur die EXE: ohne Bitte um Neuladen zeigen Startmenü und Taskleiste weiter das alte Symbol
+        if (e.Args.Contains("--nach-update")) Task.Run(() => SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero));
+    }
+
+    [System.Runtime.InteropServices.DllImport("shell32.dll")]
+    private static extern void SHChangeNotify(int eventId, uint flags, IntPtr item1, IntPtr item2);
+
+    // Ein zweiter Start mit Dateien (Doppelklick, „Öffnen mit“) legt die Pfade hin, das laufende Programm holt sie ab
+    private static string Inbox => Path.Combine(Settings.Dir, "oeffnen");
+
+    private static void HandOver(string[] files)
+    {
+        if (files.Length == 0) return;
+        try
+        {
+            Directory.CreateDirectory(Inbox);
+            File.WriteAllLines(Path.Combine(Inbox, Guid.NewGuid().ToString("N") + ".txt"), files);
+        }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException)
+        {
+            Log(x);
+        }
+    }
+
+    private static bool TakeOver()
+    {
+        var any = false;
+        try
+        {
+            if (!Directory.Exists(Inbox)) return false;
+            foreach (var f in Directory.GetFiles(Inbox, "*.txt"))
+            {
+                var paths = File.ReadAllLines(f);
+                File.Delete(f);
+                foreach (var p in paths.Where(File.Exists))
+                {
+                    Open(p);
+                    any = true;
+                }
+            }
+        }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException)
+        {
+            Log(x);
+        }
+        return any;
+    }
+
+    public static void BindKeys()
+    {
+        if (Keys == null) return;
+        var s = Settings;
+        Keys.Set([
+            (s.KeyRegion, () => Shooter.Take(Mode.Region)),
+            (s.KeyLast, () => Shooter.Take(Mode.Last)),
+            (s.KeyWindow, () => Shooter.Take(Mode.Window)),
+            (s.KeyScreen, () => Shooter.Take(Mode.Screen)),
+            (s.KeyText, () => Shooter.Take(Mode.Text)),
+        ]);
+        var rival = Keys.Taken.Count > 0 && Keys.Taken.Any(k => k.Contains("PrintScreen")) ? Hotkeys.Rival() : null;
+        KeyWarning = Keys.Taken.Count == 0 ? null
+            : rival != null ? L.T($"{rival} hat die Druck-Taste belegt", $"{rival} is using the Print key")
+            : L.T($"Schon belegt: {string.Join(", ", Keys.Taken.Select(Hotkeys.Show))}", $"Already in use: {string.Join(", ", Keys.Taken.Select(Hotkeys.Show))}");
+        if (Me._tray is { } t) t.Tip = "Gimbo Shot" + (KeyWarning != null ? " · " + KeyWarning : "");
+    }
+
+    public void ShowSettings(string? page = null)
+    {
+        if (_window == null)
+        {
+            _window = new SettingsWindow(page);
+            _window.Closed += (_, _) => _window = null;
+        }
+        else if (page != null) _window.Go(page);
+        _window.Show();
+        _window.Activate();
+    }
+
+    /// <summary>Sprache gewechselt: das Fenster an derselben Stelle neu aufbauen.</summary>
+    public void RebuildSettings(string page)
+    {
+        if (_window is not { } old) return;
+        var fresh = new SettingsWindow(page) { WindowStartupLocation = WindowStartupLocation.Manual, Left = old.Left, Top = old.Top, Width = old.Width, Height = old.Height };
+        fresh.Closed += (_, _) =>
+        {
+            if (_window == fresh) _window = null;
+        };
+        _window = fresh;
+        fresh.Show();
+        old.Close();
+    }
+
+    public static void Remember(string path)
+    {
+        var s = Settings;
+        if (s.KeepHistory)
+        {
+            s.History.RemoveAll(p => p.Equals(path, StringComparison.OrdinalIgnoreCase));
+            s.History.Insert(0, path);
+            if (s.History.Count > 12) s.History.RemoveRange(12, s.History.Count - 12);
+        }
+        s.Save();
+    }
+
+    public static void Open(string path)
+    {
+        try
+        {
+            if (path.EndsWith(Project.Extension, StringComparison.OrdinalIgnoreCase)) new EditorWindow(Project.Load(path), path).Show();
+            else new EditorWindow(new Shot(ImageFiles.Read(path), Path.GetFileNameWithoutExtension(path)) { Path = path }).Show();
+        }
+        catch (Exception e)
+        {
+            Log(e);
+            Toast.Show(null, L.T("Bild lässt sich nicht öffnen", "Can't open the image"), Path.GetFileName(path) + ": " + e.Message, null, error: true);
+        }
+    }
+
+    public static string OpenFilter => L.T("Bilder und Projekte", "Images and projects") + "|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.ico;*" + Project.Extension + "|" + L.T("Alle Dateien", "All files") + "|*.*";
+
+    public static void OpenImage()
+    {
+        var dlg = new OpenFileDialog { Filter = OpenFilter, Multiselect = true, InitialDirectory = Directory.Exists(Settings.Folder) ? Settings.Folder : "" };
+        if (dlg.ShowDialog() == true)
+            foreach (var f in dlg.FileNames) Open(f);
+    }
+
+    public static void OpenClipboard()
+    {
+        if (EditorWindow.ClipboardImage() is { } b) new EditorWindow(new Shot(b, L.T("Zwischenablage", "Clipboard"))).Show();
+        else Toast.Show(null, L.T("Kein Bild in der Zwischenablage", "No image on the clipboard"), L.T("Erst ein Bild kopieren", "Copy an image first"), null, error: true);
+    }
+
+    public static void OpenFolder()
+    {
+        try
+        {
+            Directory.CreateDirectory(Settings.Folder);
+            Process.Start(new ProcessStartInfo(Settings.Folder) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception e)
+        {
+            Log(e);
+            Toast.Show(null, L.T("Ordner nicht erreichbar", "Folder not reachable"), Settings.Folder, null, error: true);
+        }
+    }
+
+    public static void Reveal(string path) => Process.Start("explorer.exe", $"/select,\"{path}\"")?.Dispose();
+
+    public static void Click()
+    {
+        if (_click == null && GetResourceStream(new Uri("pack://application:,,,/GimboShot;component/Assets/klick.wav"))?.Stream is { } s) _click = new(s);
+        _click?.Play();
+    }
+
+    /// <summary>Bei GitHub nachsehen; ist „automatisch“ an, gleich einspielen, solange kein Editor offen ist.</summary>
+    public async Task CheckUpdate(bool automatic = false)
+    {
+        if (Updating) return;
+        try
+        {
+            var r = await AppUpdate.CheckAsync(Http);
+            var current = Environment.ProcessPath is { } exe ? AppUpdate.ExeVersion(exe) : null;
+            Update = r != null && current != null && r.Version > current ? r : null;
+            UpdateError = null;
+        }
+        catch (Exception ex)
+        {
+            Log(ex);
+            UpdateError = ex is InvalidOperationException ? ex.Message : L.T("Keine Verbindung zu GitHub", "Can't reach GitHub");
+        }
+        UpdateChecked = DateTime.Now;
+        UpdateChanged?.Invoke();
+        if (!automatic || Update == null || !Settings.AutoUpdate || Dev) return;
+        while (InUse) await Task.Delay(TimeSpan.FromMinutes(1));
+        await InstallUpdate(automatic: true);
+    }
+
+    /// <summary>Offene Editoren oder eine wartende Aufnahme: jetzt nicht neu starten.</summary>
+    private bool InUse => Windows.OfType<Window>().Any(w => w is EditorWindow or TargetMenu or Capture.Overlay or SettingsWindow);
+
+    /// <summary>Laden, prüfen, EXE tauschen und neu starten. Schlägt etwas fehl, bleibt die laufende Fassung unverändert.</summary>
+    public async Task InstallUpdate(bool automatic = false)
+    {
+        if (Update is not { } r || Environment.ProcessPath is not { } exe || Updating || Dev) return;
+        Updating = true;
+        UpdateChanged?.Invoke();
+        try
+        {
+            var fresh = await AppUpdate.PrepareAsync(Http, r, exe);
+            while (automatic ? InUse : Windows.OfType<EditorWindow>().Any()) await Task.Delay(TimeSpan.FromSeconds(5));
+            AppUpdate.Swap(exe, fresh);
+            Process.Start(new ProcessStartInfo(exe, "--tray --nach-update") { UseShellExecute = false })?.Dispose();
+            Quit();
+        }
+        catch (Exception ex)
+        {
+            Log(ex);
+            UpdateError = ex is InvalidOperationException ? ex.Message : L.T("Update fehlgeschlagen", "Update failed");
+            Updating = false;
+            UpdateChanged?.Invoke();
+        }
+    }
+
+    /// <summary>Unerwartete Fehler nach %APPDATA%\Gimbo Shot\fehler.log (höchstens etwa 1 MB, dann neu).</summary>
+    public static void Log(object error)
+    {
+        try
+        {
+            var f = Path.Combine(Settings.Dir, "fehler.log");
+            Directory.CreateDirectory(Settings.Dir);
+            if (File.Exists(f) && new FileInfo(f).Length > 1 << 20) File.Delete(f);
+            File.AppendAllText(f, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {error}\n\n");
+        }
+        catch
+        {
+            // Protokoll nicht schreibbar: nichts weiter tun
+        }
+    }
+
+    public void Quit()
+    {
+        // Editoren zuerst: dort kann man das Beenden noch abbrechen, wenn etwas ungespeichert ist
+        foreach (var w in Windows.OfType<EditorWindow>().ToArray())
+        {
+            w.Close();
+            if (w.IsVisible) return;
+        }
+        _updateTimer.Stop();
+        Keys?.Dispose();
+        _tray?.Dispose();
+        _single?.Dispose();
+        Shutdown();
+    }
+}

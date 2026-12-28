@@ -1,0 +1,243 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'installer/**'
+      - 'CHANGELOG*.md'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release-Version vX.Y.Z (leer = nur bauen)'
+        required: false
+        default: ''
+
+# Neuer Push bricht den alten Lauf ab; Tag- und Release-Läufe laufen zu Ende
+concurrency:
+  group: build-${{ github.ref }}-${{ inputs.version || 'ci' }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') && !inputs.version }}
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: 'true'
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Version muss zum Projekt passen
+        id: version
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.version != ''
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version != '' && inputs.version || github.ref_name }}
+        run: |
+          $tag = $env:VERSION
+          if (-not ($tag -match '^v(\d+\.\d+\.\d+)(-[0-9A-Za-z][0-9A-Za-z.-]*)?$')) { throw "Versionsnummer '$tag' passt nicht zum Muster vX.Y.Z oder vX.Y.Z-zusatz" }
+          $ver = $tag.Substring(1)
+          $base = $Matches[1]
+          [xml]$proj = Get-Content 'src/GimboShot/GimboShot.csproj' -Raw -Encoding utf8
+          $pc = @($proj.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ }) | Select-Object -First 1
+          if ($ver -ne $pc -and $base -ne $pc) { throw "Tag $tag passt nicht zur Version $pc" }
+          $pre = if ($tag.Contains('-')) { 'true' } else { 'false' }
+          "version=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "prerelease=$pre" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "Version $tag passt zu $pc (Vorabversion: $pre)"
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Tests
+        timeout-minutes: 15
+        run: dotnet test tests/GimboShot.Tests -c Release -nologo
+
+      - name: Programm bauen
+        timeout-minutes: 20
+        run: >
+          dotnet publish src/GimboShot -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=false -p:PublishReadyToRun=true -p:DebugType=none -o publish
+
+      - name: Selbsttest und ZIP
+        shell: pwsh
+        run: |
+          Rename-Item 'publish\GimboShot.exe' 'Gimbo Shot.exe'
+          # Selbsttest der fertigen EXE (Signaturprüfung, Zeichnen, Bildformate, Fenster)
+          $check = Start-Process 'publish\Gimbo Shot.exe' -ArgumentList '--selfcheck' -Wait -PassThru
+          if ($check.ExitCode -ne 0) { throw "Selbsttest fehlgeschlagen (Ende-Code $($check.ExitCode))" }
+          Copy-Item 'LICENSE' 'publish\LICENSE.txt'
+          # Portabel heißt eine einzige EXE: läge etwas daneben, bestünde der Selbsttest hier, die ZIP liefe beim Nutzer aber nicht
+          $extra = @(Get-ChildItem 'publish' | Where-Object { $_.Name -notin 'Gimbo Shot.exe', 'LICENSE.txt' })
+          if ($extra.Count -gt 0) { throw "Portable Fassung ist keine einzelne EXE, daneben liegen: $($extra.Name -join ', ')" }
+          Compress-Archive -Path 'publish\Gimbo Shot.exe', 'publish\LICENSE.txt' -DestinationPath 'Gimbo-Shot.zip' -CompressionLevel Optimal
+          Get-Item 'publish\Gimbo Shot.exe', 'Gimbo-Shot.zip' | Format-Table Name, Length
+
+      - name: Setup bauen (Inno Setup)
+        shell: pwsh
+        run: |
+          # Feste Inno-Version: ein neues Inno Setup (7) kann das Skript anders bauen
+          function Find-Iscc { @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1 }
+          # ISCC.exe meldet als ProductVersion nur 0.0.0.0, darum die Version laut Chocolatey
+          function Inno-Version { (choco list innosetup --exact --limit-output) -replace '^innosetup\|', '' }
+          if (-not (Find-Iscc) -or (Inno-Version) -ne '6.7.1') {
+            choco install innosetup --version 6.7.1 --allow-downgrade --force --no-progress -y | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup 6.7.1 ließ sich nicht installieren (Exit-Code $LASTEXITCODE)" }
+          }
+          $iscc = Find-Iscc
+          if (-not $iscc) { throw 'Inno Setup (ISCC.exe) nicht gefunden' }
+          [xml]$proj = Get-Content 'src/GimboShot/GimboShot.csproj' -Raw -Encoding utf8
+          $ver = @($proj.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ }) | Select-Object -First 1
+          & $iscc "/DAppVersion=$ver" "/DSourceDir=..\publish" 'installer\GimboShot.iss'
+          if ($LASTEXITCODE -ne 0) { throw "ISCC scheiterte (Exit-Code $LASTEXITCODE)" }
+          Get-Item 'setup-out\Gimbo-Shot-Setup.exe' | Format-Table Name, Length
+
+      # Nur hier: der Rechner ist danach weg, ein echtes Gimbo Shot kann nicht getroffen werden
+      - name: Installieren, starten, deinstallieren
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\Gimbo Shot"
+          $exe = "$app\Gimbo Shot.exe"
+          $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Gimbo Shot.lnk'
+          function Get-Autostart { (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).'Gimbo Shot' }
+          function Get-Running { @(Get-Process 'Gimbo Shot' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }) }
+          function Wait-For([scriptblock]$ok, [string]$what) {
+            foreach ($i in 1..60) { if (& $ok) { return }; Start-Sleep -Milliseconds 500 }
+            throw $what
+          }
+
+          $p = Start-Process 'setup-out\Gimbo-Shot-Setup.exe' -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Setup scheiterte (Ende-Code $($p.ExitCode))" }
+          if (-not (Test-Path $exe)) { throw 'EXE fehlt nach dem Setup' }
+          if (-not (Test-Path $menu)) { throw 'Startmenü-Eintrag fehlt nach dem Setup' }
+          if (-not (Get-Autostart)) { throw 'Autostart fehlt nach dem Setup' }
+
+          # Läuft im Infobereich weiter: genau so trifft es die Deinstallation beim Nutzer
+          Start-Process $exe -ArgumentList '--tray'
+          Start-Sleep -Seconds 5
+          Wait-For { (Get-Running).Count -gt 0 } 'Programm läuft nicht'
+          Set-Content "$exe.old" 'alt'
+          Set-Content "$app\.gimbo-update-test.zip" 'halber Download'
+
+          $p = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Deinstallation scheiterte (Ende-Code $($p.ExitCode))" }
+          # Das Deinstallationsprogramm löscht sich zuletzt selbst, darum kurz warten
+          try { Wait-For { -not (Test-Path $app) } 'Programmordner bleibt liegen' }
+          catch { throw "Programmordner bleibt liegen: $((Get-ChildItem $app -ErrorAction SilentlyContinue).Name -join ', ')" }
+          if ((Get-Running).Count -gt 0) { throw 'Programm läuft nach der Deinstallation weiter' }
+          if (Test-Path 'HKCU:\Software\Classes\.gimboshot') { throw 'Dateizuordnung bleibt liegen' }
+          if (Test-Path $menu) { throw 'Startmenü-Eintrag bleibt liegen' }
+          if (Get-Autostart) { throw 'Autostart-Eintrag bleibt liegen' }
+          'Setup, Start und Deinstallation in Ordnung, nichts bleibt liegen'
+
+      - uses: actions/upload-artifact@v7
+        continue-on-error: ${{ steps.version.outputs.version == '' }}
+        with:
+          name: Gimbo-Shot-Windows
+          path: |
+            Gimbo-Shot.zip
+            setup-out/Gimbo-Shot-Setup.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: windows
+    if: needs.windows.outputs.version != ''
+    runs-on: windows-latest
+    timeout-minutes: 15
+    # Nur hier Schreibrecht
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: Gimbo-Shot-Windows
+
+      - name: Release mit Setup und ZIP anlegen
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.windows.outputs.version }}
+          PRERELEASE: ${{ needs.windows.outputs.prerelease }}
+        run: |
+          # Notizen aus dem Abschnitt dieser Version in CHANGELOG.md und CHANGELOG.en.md
+          $ver = $env:VERSION -replace '^v', ''
+          function Get-Section($file) {
+            $on = $false; $d = $false
+            foreach ($line in Get-Content $file -Encoding utf8) {
+              if ($line -match '^## ') { $on = ($line.Trim() -eq "## $ver"); continue }
+              if ($on -and $line -match '^<details>') { $d = $true }
+              if ($on -and -not $d -and $line -match '^- ') { $line -replace '^- ', '* ' }
+              if ($on -and $line -match '^</details>') { $d = $false }
+            }
+          }
+          function Get-FixBlock($file) {
+            $on = $false; $d = $false
+            foreach ($line in Get-Content $file -Encoding utf8) {
+              if ($line -match '^## ') { $on = ($line.Trim() -eq "## $ver"); continue }
+              if ($on -and $line -match '^<details>') { $d = $true }
+              if ($on -and $d) { $line }
+              if ($on -and $line -match '^</details>') { $d = $false }
+            }
+          }
+          function Get-Fixes($block) { if ($block.Count -gt 0) { $block; '' } }
+          $de = @(Get-Section 'CHANGELOG.md')
+          $en = @(Get-Section 'CHANGELOG.en.md')
+          $defix = @(Get-FixBlock 'CHANGELOG.md')
+          $enfix = @(Get-FixBlock 'CHANGELOG.en.md')
+          $rows = { param($b) @($b | Where-Object { $_ -match '^\| <' }).Count }
+          if (($de.Count -eq 0 -and (& $rows $defix) -eq 0) -or $de.Count -ne $en.Count -or (& $rows $defix) -ne (& $rows $enfix)) {
+            Write-Output "::error::$ver fehlt in CHANGELOG.md/CHANGELOG.en.md oder die Punkte passen nicht zusammen."
+            exit 1
+          }
+          $files = @("Gimbo-Shot-Setup-$env:VERSION.exe", "Gimbo-Shot-$env:VERSION.zip")
+          Copy-Item 'setup-out/Gimbo-Shot-Setup.exe' $files[0]
+          Copy-Item 'Gimbo-Shot.zip' $files[1]
+          $url = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/blob/main"
+          $notes = @(
+            '### <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e9-1f1ea.svg" width="18" alt="DE"> Deutsch', ''
+            $de
+            ''
+            Get-Fixes $defix
+            "**Download:** ``Gimbo-Shot-Setup-$env:VERSION.exe`` (ohne Adminrechte) oder ``Gimbo-Shot-$env:VERSION.zip``", ''
+            '### <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ec-1f1e7.svg" width="18" alt="GB"> English', ''
+            $en
+            ''
+            Get-Fixes $enfix
+            "**Download:** ``Gimbo-Shot-Setup-$env:VERSION.exe`` (no admin rights) or ``Gimbo-Shot-$env:VERSION.zip``", ''
+            '**SHA-256**', ''
+            foreach ($f in $files) { "- ``$f`` ``$((Get-FileHash $f -Algorithm SHA256).Hash.ToLowerInvariant())``" }
+            '', 'Signiert mit dem Gimbo-Schlüssel · Signed with the Gimbo key', ''
+            '---', ''
+            "<img src='https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e9-1f1ea.svg' width='18' alt='DE'> [Einrichtung]($url/README.md) · [Alle Änderungen]($url/CHANGELOG.md) &nbsp;·&nbsp; <img src='https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ec-1f1e7.svg' width='18' alt='GB'> [Setup]($url/README.en.md) · [Changelog]($url/CHANGELOG.en.md)"
+          ) -join "`n"
+          [IO.File]::WriteAllText((Join-Path $PWD 'notes.md'), $notes, [Text.UTF8Encoding]::new($false))
+          # Nur als Entwurf: veröffentlicht wird erst nach dem Signieren, ohne Signatur nimmt das Programm kein Update an.
+          # Erneuter Lauf: Dateien und Notizen ersetzen, zurück auf Entwurf, der Tag bleibt.
+          $PSNativeCommandUseErrorActionPreference = $false
+          gh release view "$env:VERSION" --json tagName 2>&1 | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload "$env:VERSION" @files --clobber
+            if ($LASTEXITCODE -eq 0) { gh release edit "$env:VERSION" --notes-file notes.md --draft=true }
+          } else {
+            $extra = @()
+            if ($env:PRERELEASE -eq 'true') { $extra += '--prerelease' }
+            gh release create "$env:VERSION" @files --draft --target "${{ github.sha }}" --title "Gimbo Shot $env:VERSION" --notes-file notes.md @extra
+          }
+          if ($LASTEXITCODE -ne 0) { throw "gh release scheiterte (Exit-Code $LASTEXITCODE)" }

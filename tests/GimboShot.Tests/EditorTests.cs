@@ -1,0 +1,207 @@
+using System.Windows;
+using System.Windows.Media;
+using GimboShot.Capture;
+using GimboShot.Editor;
+using GimboShot.Output;
+
+namespace GimboShot.Tests;
+
+public class EditorTests
+{
+    private static Doc White(int w = 100, int h = 80) => new(Wpf.Plain(w, h, Colors.White));
+
+    private static Surface On(Doc doc, Tool tool)
+    {
+        var s = new Surface();
+        s.Set(doc);
+        s.Tool = tool;
+        return s;
+    }
+
+    private static void Pull(Surface s, double x0, double y0, double x1, double y1)
+    {
+        s.Press(new(x0, y0));
+        s.MoveTo(new((x0 + x1) / 2, (y0 + y1) / 2));
+        s.MoveTo(new(x1, y1));
+        s.Release();
+    }
+
+    [Theory]
+    [InlineData(Tool.Rect), InlineData(Tool.Ellipse), InlineData(Tool.Line), InlineData(Tool.Arrow), InlineData(Tool.Free), InlineData(Tool.Text)]
+    [InlineData(Tool.Bubble), InlineData(Tool.Counter), InlineData(Tool.Highlight), InlineData(Tool.Obscure)]
+    public void JedesWerkzeugZeichnet(Tool tool) => Wpf.Do(() =>
+    {
+        var doc = new Doc(Wpf.Grid(100, 80));
+        var before = Filters.Pixels(doc.Image);
+        var s = On(doc, tool);
+        Pull(s, 20, 20, 70, 60);
+        var shape = Assert.Single(doc.Shapes);
+        Assert.Equal(new Rect(20, 20, 50, tool == Tool.Counter ? 50 : 40), shape.Box);
+        if (shape.HasText) shape.Text = "Text";
+        Assert.NotEqual(before, Filters.Pixels(doc.Flatten()));
+        Assert.True(doc.Undo());
+        Assert.Empty(doc.Shapes);
+        Assert.False(doc.CanUndo);
+    });
+
+    [Fact]
+    public void NurGeklicktLaesstNichtsZurueck() => Wpf.Do(() =>
+    {
+        var doc = White();
+        var s = On(doc, Tool.Rect);
+        s.Press(new(10, 10));
+        s.Release();
+        Assert.Empty(doc.Shapes);
+        Assert.False(doc.CanUndo);
+        Assert.Equal(0, doc.Revision);
+    });
+
+    [Fact]
+    public void ZaehlerPerKlickUndFortlaufend() => Wpf.Do(() =>
+    {
+        var doc = White();
+        var s = On(doc, Tool.Counter);
+        foreach (var x in new[] { 15, 70 })
+        {
+            s.Press(new(x, 20));
+            s.Release();
+        }
+        Assert.Equal([1, 2], doc.Shapes.Select(doc.NumberOf));
+        doc.Shapes.RemoveAt(0);
+        Assert.Equal(1, doc.NumberOf(doc.Shapes[0]));
+    });
+
+    [Fact]
+    public void VerschiebenUndZiehen() => Wpf.Do(() =>
+    {
+        var doc = White();
+        doc.Shapes.Add(new Shape { Kind = Kind.Rect, X = 20, Y = 20, W = 30, H = 20 });
+        var s = On(doc, Tool.Select);
+        Pull(s, 20, 30, 30, 35); // am Rand anfassen
+        Assert.Equal(new Rect(30, 25, 30, 20), doc.Shapes[0].Box);
+        Pull(s, 60, 45, 80, 60); // rechte untere Ecke
+        Assert.Equal(new Rect(30, 25, 50, 35), doc.Shapes[0].Box);
+        doc.Undo();
+        doc.Undo();
+        Assert.Equal(new Rect(20, 20, 30, 20), doc.Shapes[0].Box);
+    });
+
+    [Fact]
+    public void ZuschneidenNimmtElementeMit() => Wpf.Do(() =>
+    {
+        var doc = new Doc(Wpf.Grid(100, 80));
+        doc.Shapes.Add(new Shape { X = 40, Y = 30, W = 10, H = 10 });
+        var s = On(doc, Tool.Crop);
+        Pull(s, 10, 20, 60, 70);
+        Assert.Equal(new Rect(10, 20, 50, 50), s.CropRect);
+        doc.Crop(new(10, 20, 50, 50));
+        Assert.Equal((50, 50, 30.0, 10.0), (doc.Width, doc.Height, doc.Shapes[0].X, doc.Shapes[0].Y));
+        Assert.Equal(Color.FromRgb(100, 20, 10), Wpf.At(doc.Image, 0, 0));
+        s.CropMode = 1;
+        Pull(s, 5, 20, 25, 22);
+        Assert.Equal(new Rect(5, 0, 20, 50), s.CropRect);
+        doc.Undo();
+        Assert.Equal(100, doc.Width);
+    });
+
+    [Fact]
+    public void VierMalDrehenIstWieVorher() => Wpf.Do(() =>
+    {
+        var doc = new Doc(Wpf.Grid(60, 40));
+        doc.Shapes.Add(new Shape { Kind = Kind.Arrow, X = 5, Y = 6, W = 20, H = -4 });
+        doc.Shapes.Add(new Shape { Kind = Kind.Rect, X = 10, Y = 12, W = 20, H = 8 });
+        doc.Rotate(true);
+        Assert.Equal((40, 60), (doc.Width, doc.Height));
+        Assert.Equal(Color.FromRgb(100, 39, 0), Wpf.At(doc.Image, 0, 0)); // linke untere Ecke steht jetzt oben links
+        Assert.Equal(new Rect(20, 10, 8, 20), doc.Shapes[1].Box);
+        for (var i = 0; i < 3; i++) doc.Rotate(true);
+        Assert.Equal(Filters.Pixels(Wpf.Grid(60, 40)), Filters.Pixels(doc.Image));
+        Assert.Equal((5.0, 6.0, 20.0, -4.0), (doc.Shapes[0].X, doc.Shapes[0].Y, doc.Shapes[0].W, doc.Shapes[0].H));
+        doc.Rotate(false);
+        doc.Rotate(true);
+        Assert.Equal(new Rect(10, 12, 20, 8), doc.Shapes[1].Box);
+    });
+
+    [Fact]
+    public void VerpixeltesIstWeg() => Wpf.Do(() =>
+    {
+        var doc = new Doc(Wpf.Grid(100, 80));
+        doc.Shapes.Add(new Shape { Kind = Kind.Obscure, Filter = Filter.Pixelate, Amount = 10, X = 20, Y = 20, W = 40, H = 40, Shadow = false });
+        var flat = doc.Flatten();
+        Assert.Equal(Wpf.At(flat, 21, 21), Wpf.At(flat, 28, 28));
+        Assert.Equal(Wpf.At(doc.Image, 10, 10), Wpf.At(flat, 10, 10));
+        Assert.True(new HashSet<Color>(Enumerable.Range(20, 40).Select(x => Wpf.At(flat, x, 30))).Count <= 5);
+    });
+
+    [Fact]
+    public void GroesseAendern() => Wpf.Do(() =>
+    {
+        var doc = White();
+        doc.Shapes.Add(new Shape { X = 10, Y = 10, W = 20, H = 20 });
+        doc.Resize(50, 40);
+        Assert.Equal((50, 40), (doc.Image.PixelWidth, doc.Image.PixelHeight));
+        Assert.Equal(new Rect(5, 5, 10, 10), doc.Shapes[0].Box);
+    });
+
+    [Fact]
+    public void EinfarbigerRand() => Wpf.Do(() =>
+    {
+        var doc = White();
+        Assert.Null(Effects.AutoCrop(doc.Image));
+        doc.Shapes.Add(new Shape { X = 30, Y = 20, W = 20, H = 10, Thick = 0, Fill = "#FF000000", Shadow = false });
+        Assert.Equal(new Int32Rect(30, 20, 20, 10), Effects.AutoCrop(doc.Flatten()));
+    });
+
+    [Fact]
+    public void EffekteHabenDieRichtigeGroesse() => Wpf.Do(() =>
+    {
+        var b = Wpf.Plain(60, 40, Colors.Red);
+        var shadow = Effects.Shadow(b);
+        Assert.Equal((60 + 2 * Effects.ShadowMargin, 40 + 2 * Effects.ShadowMargin), (shadow.PixelWidth, shadow.PixelHeight));
+        Assert.Equal(Colors.Red, Wpf.At(shadow, Effects.ShadowMargin + 5, Effects.ShadowMargin + 5));
+        var frame = Effects.Border(b, Colors.Black, 2);
+        Assert.Equal((64, 44), (frame.PixelWidth, frame.PixelHeight));
+        Assert.Equal(Colors.Black, Wpf.At(frame, 0, 20));
+        Assert.Equal(Colors.Cyan, Wpf.At(Effects.Invert(b), 5, 5));
+        var g = Wpf.At(Effects.Gray(b), 5, 5);
+        Assert.True(g.R == g.G && g.G == g.B);
+        Assert.NotNull(Effects.Torn(b));
+    });
+
+    [Fact]
+    public void FensterOeffnenInAllenFarben() => Wpf.Do(() =>
+    {
+        foreach (var mode in Design.Modes)
+        {
+            Design.Apply(mode);
+            new EditorWindow(new Shot(Wpf.Plain(50, 50, Colors.White), "x")).Measure(new(900, 600));
+            foreach (var page in new[] { "capture", "after", "save", "keys", "editor", "look", "info" }) new SettingsWindow(page).Measure(new(900, 600));
+        }
+    });
+
+    [Fact]
+    public void AuswahlImBild() => Wpf.Do(() =>
+    {
+        var v = new OverlayView(Wpf.Grid(200, 100), new(0, 0, 200, 100), [new(1, new(50, 20, 60, 40), "F", false, [])]);
+        v.MoveTo(150, 80, false, false);
+        v.Begin();
+        v.MoveTo(100, 60, false, false); // rückwärts gezogen
+        Assert.Equal(new Int32Rect(100, 60, 51, 21), v.Selection);
+        v.Cancel();
+        v.WindowMode = true;
+        v.MoveTo(60, 30, false, false);
+        Assert.Equal(new Int32Rect(50, 20, 60, 40), v.Selection);
+    });
+
+    // Nimmt wirklich auf, sieht sich aber nur Größe und Deckkraft an und hebt nichts auf
+    [Fact]
+    public void EchteAufnahme() => Wpf.Do(() =>
+    {
+        var all = Grab.Everything;
+        if (all.Width == 0) return; // Bau ohne Bildschirm
+        var b = Grab.Pixels(new(all.X, all.Y, 64, 48), cursor: true);
+        Assert.Equal((64, 48), (b.PixelWidth, b.PixelHeight));
+        Assert.Equal(255, Wpf.At(b, 10, 10).A);
+        Assert.All(Grab.Windows(), w => Assert.True(w.Rect is { Width: > 0, Height: > 0 }));
+    });
+}

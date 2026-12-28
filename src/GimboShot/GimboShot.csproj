@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- 19041: Texterkennung von Windows (Windows.Media.Ocr) -->
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AssemblyName>GimboShot</AssemblyName>
+    <RootNamespace>GimboShot</RootNamespace>
+    <Version>0.1.0</Version>
+    <InformationalVersion>$(Version)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>Gimbo Shot</Product>
+    <AssemblyTitle>Gimbo Shot</AssemblyTitle>
+    <Company>Hiarni</Company>
+    <Copyright>Copyright © 2026 Hiarni</Copyright>
+    <ApplicationIcon>Assets\GimboShot.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- WinForms nur für das Infobereich-Symbol; WPF0001: eingebautes Fluent-Design (ThemeMode) ist noch als Vorschau markiert -->
+    <NoWarn>$(NoWarn);WFO0003;WPF0001</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="GimboShot.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\*.ico;Assets\*.png;Assets\*.wav" />
+  </ItemGroup>
+
+  <!-- Changelog eingebaut, damit jede Version offline lesbar bleibt; WithCulture: sonst landet .en. in einer Satelliten-DLL -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\CHANGELOG.md" LogicalName="Changelog.de.md" />
+    <EmbeddedResource Include="..\..\CHANGELOG.en.md" LogicalName="Changelog.en.md" WithCulture="false" />
+  </ItemGroup>
+
+</Project>

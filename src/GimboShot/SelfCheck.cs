@@ -1,0 +1,47 @@
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using GimboShot.Editor;
+using GimboShot.Output;
+using GimboShot.Services;
+
+namespace GimboShot;
+
+/// <summary>Prüft die fertige Einzel-EXE im Bau: Signatur, Zeichnen, Bildformate, Projektdatei und eingebaute Dateien.</summary>
+internal static class SelfCheck
+{
+    public static void Run()
+    {
+        AppUpdate.SelfCheck();
+        void Need(bool ok, string what)
+        {
+            if (!ok) throw new InvalidOperationException("Selbsttest: " + what);
+        }
+        var img = BitmapSource.Create(120, 80, 96, 96, PixelFormats.Bgra32, null, Enumerable.Repeat((byte)255, 120 * 80 * 4).ToArray(), 480);
+        var doc = new Doc(img);
+        doc.Shapes.Add(new Shape { Kind = Kind.Rect, X = 10, Y = 10, W = 60, H = 40, Stroke = "#FFFF0000", Thick = 6, Shadow = false });
+        doc.Shapes.Add(new Shape { Kind = Kind.Text, X = 10, Y = 10, W = 60, H = 40, Text = "Aa" });
+        var flat = doc.Flatten();
+        foreach (var f in ImageFiles.Formats) Need(ImageFiles.Encode(flat, f, 90).Length > 100, f);
+        var back = ImageFiles.Read(new MemoryStream(ImageFiles.Encode(flat, "png", 90)));
+        var px = new byte[4];
+        back.CopyPixels(new Int32Rect(40, 10, 1, 1), px, 4, 0);
+        Need(back.PixelWidth == 120 && px[2] > 200 && px[1] < 60, "Rechteck fehlt im Bild");
+        var file = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + Project.Extension);
+        try
+        {
+            Project.Save(doc, file);
+            Need(Project.Load(file).Shapes.Count == 2, "Projektdatei");
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+        Need(ChangelogNotes.Load().Count > 0, "Changelog fehlt");
+        Need(Application.GetResourceStream(new Uri("pack://application:,,,/GimboShot;component/Assets/klick.wav")) != null, "Ton fehlt");
+        // Fenster einmal aufbauen: fehlende Stile oder DLLs fallen sonst erst beim Nutzer auf
+        Design.Apply("dark");
+        new EditorWindow(new Shot(img, "Test")).Measure(new(900, 600));
+        new SettingsWindow().Measure(new(900, 600));
+    }
+}

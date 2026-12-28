@@ -1,0 +1,141 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using GimboShot.Editor;
+
+namespace GimboShot;
+
+/// <summary>Eigenes Programm als Ziel; {0} steht für die Bilddatei.</summary>
+public sealed class ExternalApp
+{
+    public string Name { get; set; } = "";
+    public string Exe { get; set; } = "";
+    public string Args { get; set; } = "\"{0}\"";
+}
+
+/// <summary>Einstellungen als JSON unter %APPDATA%\Gimbo Shot.</summary>
+public sealed class Settings
+{
+    /// <summary>GIMBO_SHOT_HOME setzt einen eigenen Ordner (Tests und Bilder neben dem installierten Programm).</summary>
+    public static readonly string Dir = Environment.GetEnvironmentVariable("GIMBO_SHOT_HOME") is { Length: > 0 } home
+        ? home
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Gimbo Shot");
+    private static readonly string FileName = Path.Combine(Dir, "settings.json");
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+
+    // Darstellung
+    public string Language { get; set; } = "";
+    public string Theme { get; set; } = "auto"; // auto, light, warm, dark
+
+    // Tasten
+    public string KeyRegion { get; set; } = "PrintScreen";
+    public string KeyLast { get; set; } = "Shift+PrintScreen";
+    public string KeyWindow { get; set; } = "Alt+PrintScreen";
+    public string KeyScreen { get; set; } = "Ctrl+PrintScreen";
+    public string KeyText { get; set; } = "";
+
+    // Aufnahme
+    public bool Cursor { get; set; } = true;
+    public int DelaySeconds { get; set; }
+    public bool AllScreens { get; set; }
+    public bool PickWindow { get; set; }
+    public bool RoundCorners { get; set; } = true;
+    public bool Magnifier { get; set; } = true;
+    public bool Sound { get; set; }
+    public int[]? LastRegion { get; set; }
+
+    // Danach
+    public List<string> Targets { get; set; } = ["picker"];
+    public List<ExternalApp> Apps { get; set; } = [new() { Name = "Paint", Exe = "mspaint.exe" }];
+    public bool Notify { get; set; } = true;
+    public bool KeepHistory { get; set; } = true;
+    public List<string> History { get; set; } = [];
+
+    // Speichern
+    public string Folder { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Gimbo Shot");
+    public string Pattern { get; set; } = "${YYYY}-${MM}-${DD} ${hh}_${mm}_${ss} ${title}";
+    public string Format { get; set; } = "png";
+    public int Quality { get; set; } = 90;
+    public bool CopyPath { get; set; }
+    public int Counter { get; set; } = 1;
+
+    // Editor
+    public bool AskOnClose { get; set; } = true;
+    public bool CloseAfterExport { get; set; }
+    public double EditorWidth { get; set; } = 1180;
+    public double EditorHeight { get; set; } = 780;
+    public bool EditorMaximized { get; set; }
+    /// <summary>Zuletzt benutzte Farben, Stärken und Schriften je Werkzeug.</summary>
+    public Dictionary<string, Shape> Styles { get; set; } = [];
+    public List<string> RecentColors { get; set; } = [];
+
+    public bool AutoUpdate { get; set; } = true;
+
+    public static bool FirstStart => !File.Exists(FileName);
+
+    public static Settings Load() => Load(FileName);
+
+    internal static Settings Load(string file)
+    {
+        for (var i = 0; ; i++)
+            try
+            {
+                return (JsonSerializer.Deserialize<Settings>(File.ReadAllText(file)) ?? new()).Checked();
+            }
+            catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return new(); // erster Start: Standardwerte
+            }
+            catch (Exception e) when (i < 20 && e is (IOException or UnauthorizedAccessException))
+            {
+                Thread.Sleep(100); // gerade gesperrt (Sicherung, Virenscanner)
+            }
+            catch
+            {
+                // Kaputte Datei: Standardwerte, die alte zum Nachsehen aufheben
+                try { File.Copy(file, file + ".kaputt", true); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                return new();
+            }
+    }
+
+    /// <summary>Von Hand geänderte oder ältere Datei: fehlende Listen und unmögliche Werte auf Brauchbares setzen.</summary>
+    internal Settings Checked()
+    {
+        var d = new Settings();
+        Targets ??= d.Targets;
+        Apps ??= [];
+        History ??= [];
+        Styles ??= [];
+        RecentColors ??= [];
+        if (string.IsNullOrWhiteSpace(Folder)) Folder = d.Folder;
+        if (string.IsNullOrWhiteSpace(Pattern)) Pattern = d.Pattern;
+        if (!Output.ImageFiles.Formats.Contains(Format)) Format = d.Format;
+        Quality = Math.Clamp(Quality, 1, 100);
+        DelaySeconds = Math.Clamp(DelaySeconds, 0, 30);
+        if (LastRegion is { Length: not 4 }) LastRegion = null;
+        return this;
+    }
+
+    /// <summary>Selbsttest und Bildermodus fassen die echten Einstellungen nie an.</summary>
+    internal static bool ReadOnly { get; set; }
+
+    public void Save()
+    {
+        if (ReadOnly) return;
+        try
+        {
+            Directory.CreateDirectory(Dir);
+            var tmp = FileName + ".tmp"; // erst komplett schreiben, dann tauschen: ein Absturz hinterlässt nie eine halbe Datei
+            File.WriteAllText(tmp, JsonSerializer.Serialize(this, Json));
+            File.Move(tmp, FileName, true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            App.Log(e); // eine Aufnahme darf nicht daran scheitern, dass die Einstellungen gerade gesperrt sind
+        }
+    }
+
+    public static string Hash(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+}

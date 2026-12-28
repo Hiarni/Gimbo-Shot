@@ -1,0 +1,85 @@
+<div align="center">
+
+<img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1e9-1f1ea.svg" width="18" alt="DE"> <a href="README.md">Deutsch</a> &nbsp;·&nbsp; <img src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f1ec-1f1e7.svg" width="18" alt="GB"> <b>English</b>
+
+<img src="docs/icon.png" width="112" alt="Gimbo Shot">
+
+# Gimbo Shot
+
+**Capture the screen, edit it, pass it on.**
+
+Region, window or full screen with one key · with editor and text recognition · free, no ads, no uploads
+
+![Version](https://img.shields.io/github/v/release/Hiarni/Gimbo-Shot?label=Version&color=b5693f)
+![Windows](https://img.shields.io/badge/Windows-10%2F11-0078d4?logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCAyNCAyNCcgZmlsbD0nd2hpdGUnPjxwYXRoIGQ9J00zIDNoMThhMSAxIDAgMCAxIDEgMXYxMmExIDEgMCAwIDEtMSAxaC03djJoM3YySDd2LTJoM3YtMkgzYTEgMSAwIDAgMS0xLTFWNGExIDEgMCAwIDEgMS0xem0xIDJ2MTBoMTZWNXonLz48L3N2Zz4%3D&logoColor=white)
+![.NET](https://img.shields.io/badge/.NET_10-WPF-512bd4?logo=dotnet&logoColor=white)
+![License](https://img.shields.io/badge/License-GPL--3.0-f5a623)
+
+[**Download**](../../releases/latest) · [**All versions**](../../releases) · [**Changelog**](CHANGELOG.en.md)
+
+<sub>Windows 10/11 (64-bit) · German and English</sub>
+
+</div>
+
+<p align="center"><img src="docs/editor.en.png" width="900" alt="Editor with highlighter, counters, arrow, speech bubble and a pixelated number"></p>
+
+## Quick start
+
+1. Run the [setup](../../releases/latest) (no admin rights) or unpack the portable ZIP: a single EXE.
+2. Press **Print** and drag a region.
+3. Decide in the small menu at the mouse where the picture goes.
+
+> SmartScreen warning: *More info* → *Run anyway*. Gimbo Shot has no purchased certificate; updates are signed with the Gimbo key.
+
+> Only one program can own the Print key. If Greenshot, ShareX or the Snipping Tool is still running, Gimbo Shot tells you; everything can be changed under *Settings › Keys*.
+
+## Keys
+
+| Key | Captures |
+|---|---|
+| **Print** | A region, Space switches to windows |
+| **Shift + Print** | The last region again |
+| **Alt + Print** | The active window |
+| **Ctrl + Print** | The full screen |
+
+While selecting: the arrow keys move pixel by pixel, **Shift** keeps a square, **Page up/down** picks parts of a window, **M** toggles the magnifier, **Esc** cancels.
+
+<p align="center"><img src="docs/aufnahme.en.png" width="900" alt="Selecting a region with dimensions and magnifier"></p>
+
+## Features
+
+| Area | What it does |
+|---|---|
+| **Capture** | Several displays, even with different scaling; delay, mouse pointer, transparent rounded window corners |
+| **Targets** | Editor, file, clipboard, printer, email and your own programs such as Paint.NET; ask every time or set fixed targets, several at once if you like |
+| **Editor** | Rectangle, ellipse, line, arrow, freehand, text, speech bubble, counter, highlighter, magnifier, pixelate, blur |
+| **Change the image** | Crop (also trims a plain border by itself), rotate, resize, drop shadow, torn edge, border, greyscale, invert |
+| **Keep working** | Save as a project and every element stays movable |
+| **Text recognition** | Text from a region to the clipboard, using the recognition built into Windows |
+| **Saving** | PNG, JPG, BMP, GIF, TIF; file name from date, window title and counter, subfolders included |
+| **Tray** | Left click: capture and recent pictures, right click: menu, middle click: a region right away |
+
+<p align="center"><img src="docs/einstellungen.en.png" width="900" alt="Settings, tray card and the menu after a capture"></p>
+
+Dark, light, warm or like Windows:
+
+<p align="center"><img src="docs/designs.png" width="900" alt="Settings in light and warm"></p>
+
+## Privacy
+
+Everything stays on your PC. Only the update check goes online, to GitHub. Pixelated parts are really gone in the saved image, whereas a project file (`.gimboshot`) contains the original.
+
+Settings are stored in `%APPDATA%\Gimbo Shot`.
+
+## Build it yourself
+
+```powershell
+dotnet test tests/GimboShot.Tests -c Release
+dotnet publish src/GimboShot -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
+```
+
+Needs the .NET 10 SDK, nothing else.
+
+## License
+
+[GPL-3.0](LICENSE). The feature set is modelled on [Greenshot](https://getgreenshot.org); none of its code is included.

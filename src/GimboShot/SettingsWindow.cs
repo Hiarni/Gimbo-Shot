@@ -1,0 +1,463 @@
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media.Imaging;
+using GimboShot.Output;
+using GimboShot.Services;
+using Microsoft.Win32;
+
+namespace GimboShot;
+
+/// <summary>Einstellungen: links die Themen, rechts Gruppenkästen mit Zeilen. Alles gilt sofort.</summary>
+public sealed class SettingsWindow : Window
+{
+    private readonly ScrollViewer _view = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
+    private readonly Dictionary<string, RadioButton> _nav = [];
+    private string _page = "capture";
+
+    private static Settings S => App.Settings;
+
+    private static (string Id, string Glyph, string Name, string Sub)[] Pages =>
+    [
+        ("capture", "\uE722", L.T("Aufnahme", "Capture"), L.T("Was auf das Bild kommt", "What ends up in the picture")),
+        ("after", "\uE72A", L.T("Danach", "Afterwards"), L.T("Wohin eine Aufnahme geht", "Where a capture goes")),
+        ("save", "\uE74E", L.T("Speichern", "Saving"), L.T("Ordner, Name und Format", "Folder, name and format")),
+        ("keys", "\uE765", L.T("Tasten", "Keys"), L.T("Gelten in allen Programmen", "Work in every program")),
+        ("editor", "\uE70F", L.T("Editor", "Editor"), L.T("Verhalten beim Bearbeiten", "How editing behaves")),
+        ("look", "\uE790", L.T("Darstellung", "Appearance"), L.T("Farben, Sprache und Start", "Colours, language and startup")),
+        ("info", "\uE946", L.T("Updates und Info", "Updates and info"), L.T("Version, Neuerungen und Lizenz", "Version, what's new and licence")),
+    ];
+
+    public SettingsWindow(string? page = null)
+    {
+        Title = L.T("Gimbo Shot · Einstellungen", "Gimbo Shot · Settings");
+        Icon = new BitmapImage(new Uri("pack://application:,,,/GimboShot;component/Assets/icon-32.png"));
+        Width = Math.Min(960, SystemParameters.WorkArea.Width - 40);
+        Height = Math.Min(720, SystemParameters.WorkArea.Height - 40);
+        MinWidth = 640;
+        MinHeight = 420;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Design.Dress(this);
+
+        var head = Ui.Across(new Image { Source = new BitmapImage(new Uri("pack://application:,,,/GimboShot;component/Assets/icon-256.png")), Width = 34, Height = 34, Margin = new(0, 0, 11, 0) },
+            Ui.Down(Ui.Text("Gimbo Shot", "Title"), Ui.Text("Version " + Version)));
+        System.Windows.Media.RenderOptions.SetBitmapScalingMode(head.Children[0], System.Windows.Media.BitmapScalingMode.HighQuality);
+        head.Margin = new(6, 4, 0, 18);
+        var nav = Ui.Down(head);
+        nav.Margin = new(12, 12, 12, 12);
+        foreach (var p in Pages)
+        {
+            var g = Ui.Glyph(p.Glyph, 15, "Link1");
+            g.Width = 28;
+            g.HorizontalAlignment = HorizontalAlignment.Left;
+            var b = new RadioButton { Style = Ui.Style("Nav"), GroupName = "nav", Content = Ui.Across(g, new TextBlock { Text = p.Name, VerticalAlignment = VerticalAlignment.Center }) };
+            System.Windows.Automation.AutomationProperties.SetName(b, p.Name);
+            b.Checked += (_, _) => Open(p.Id);
+            _nav[p.Id] = b;
+            nav.Children.Add(b);
+        }
+        var root = new DockPanel();
+        root.Children.Add(new Border { Width = 214, BorderThickness = new(0, 0, 1, 0), Child = new ScrollViewer { Content = nav, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false } }
+            .Res(Border.BackgroundProperty, "Side1").Res(Border.BorderBrushProperty, "Line1").At(Dock.Left));
+        root.Children.Add(_view);
+        Content = root;
+        App.UpdateChanged += OnUpdate;
+        Activated += OnActivated;
+        Closed += (_, _) =>
+        {
+            App.UpdateChanged -= OnUpdate;
+            S.Save();
+        };
+        Go(page ?? "capture");
+    }
+
+    public static string Version => typeof(App).Assembly.GetName().Version?.ToString(3) ?? "";
+
+    private void OnUpdate() => Dispatcher.Invoke(() =>
+    {
+        if (_page == "info") Open("info");
+    });
+
+    // Greenshot beendet oder Windows-Einstellung geändert: die Tasten beim Zurückkommen neu versuchen
+    private void OnActivated(object? sender, EventArgs e)
+    {
+        if (App.Keys is not { Taken.Count: > 0 }) return;
+        App.BindKeys();
+        if (_page == "keys" && App.KeyWarning == null) Open("keys");
+    }
+
+    public void Go(string page)
+    {
+        if (_nav[page].IsChecked == true) Open(page);
+        else _nav[page].IsChecked = true;
+    }
+
+    private void Open(string id)
+    {
+        var keep = id == _page ? _view.VerticalOffset : 0;
+        _page = id;
+        var p = Pages.First(x => x.Id == id);
+        var title = Ui.Text(p.Name, "Title");
+        title.FontSize = 22;
+        var page = Ui.Down(title, Ui.Text(p.Sub));
+        foreach (var g in id switch
+                 {
+                     "capture" => Capture(),
+                     "after" => After(),
+                     "save" => Saving(),
+                     "keys" => KeysPage(),
+                     "editor" => EditorPage(),
+                     "look" => Look(),
+                     _ => Info(),
+                 }) page.Children.Add(g);
+        page.MaxWidth = 1000;
+        page.Margin = new(28, 14, 28, 28);
+        _view.Content = page;
+        _view.ScrollToVerticalOffset(keep);
+    }
+
+    private static CheckBox Sw(bool on, Action<bool> set) => Ui.Switch(on, v =>
+    {
+        set(v);
+        S.Save();
+    });
+
+    private static Action<T> Save<T>(Action<T> set) => v =>
+    {
+        set(v);
+        S.Save();
+    };
+
+    // ---- Aufnahme
+
+    private static IEnumerable<UIElement> Capture()
+    {
+        yield return Ui.Group(L.T("Auf dem Bild", "In the picture"),
+            Ui.Row("\uE8B0", L.T("Mauszeiger mit aufnehmen", "Include the mouse pointer"), null, Sw(S.Cursor, v => S.Cursor = v)),
+            Ui.Row("\uE737", L.T("Runde Fensterecken", "Rounded window corners"), L.T("Ecken eines Fensters durchsichtig statt mit Hintergrund (PNG)", "Window corners transparent instead of showing the background (PNG)"), Sw(S.RoundCorners, v => S.RoundCorners = v)));
+        yield return Ui.Group(L.T("Ablauf", "How it works"),
+            Ui.Row("\uE916", L.T("Verzögerung", "Delay"), L.T("Zeit, um z. B. ein Menü zu öffnen", "Time to open a menu, for example"),
+                Ui.Segments(new[] { 0, 1, 3, 5, 10 }.Append(S.DelaySeconds).Distinct().Order().Select(n => (n, n == 0 ? L.T("Aus", "Off") : n + " s")), S.DelaySeconds, Save<int>(v => S.DelaySeconds = v))),
+            Ui.Row("\uE7F4", L.T("Ganzer Bildschirm", "Full screen"), L.T("Bei mehreren Bildschirmen", "With more than one display"),
+                Ui.Segments([(false, L.T("An der Maus", "At the mouse")), (true, L.T("Alle", "All"))], S.AllScreens, Save<bool>(v => S.AllScreens = v))),
+            Ui.Row("\uE737", L.T("Fenster-Taste", "Window key"), L.T("Nimmt gleich das aktive Fenster oder lässt eines aussuchen", "Captures the active window right away or lets you pick one"),
+                Ui.Segments([(false, L.T("Aktives", "Active")), (true, L.T("Aussuchen", "Pick"))], S.PickWindow, Save<bool>(v => S.PickWindow = v))),
+            Ui.Row("\uE71E", L.T("Lupe beim Auswählen", "Magnifier while selecting"), L.T("Zeigt die Pixel unter der Maus, M schaltet sie um", "Shows the pixels under the mouse, M toggles it"), Sw(S.Magnifier, v => S.Magnifier = v)),
+            Ui.Row("\uE767", L.T("Auslösergeräusch", "Shutter sound"), null, Sw(S.Sound, v =>
+            {
+                S.Sound = v;
+                if (v) App.Click();
+            })));
+    }
+
+    // ---- Danach
+
+    private IEnumerable<UIElement> After()
+    {
+        var rows = new List<FrameworkElement>
+        {
+            Ui.Row("\uE8FD", L.T("Jedes Mal fragen", "Ask every time"), L.T("Eine kleine Auswahl an der Maus", "A small menu at the mouse"), Target("picker")),
+        };
+        foreach (var t in Targets.All()) rows.Add(Ui.Row(t.Glyph, t.Name, null, Target(t.Id)));
+        yield return Ui.Group(L.T("Aufnahme geht an", "Send the capture to"), [.. rows]);
+
+        var apps = S.Apps.Select(a =>
+        {
+            var edit = Ui.Button("\uE70F", null, () => EditApp(a), "Ghost");
+            Ui.Tip(edit, L.T("Ändern", "Edit"));
+            var del = Ui.Button("\uE74D", null, () =>
+            {
+                S.Apps.Remove(a);
+                S.Targets.Remove("app:" + a.Name);
+                S.Save();
+                Open("after");
+            }, "Ghost");
+            Ui.Tip(del, L.T("Entfernen", "Remove"));
+            return (FrameworkElement?)Ui.Row("\uE8A7", a.Name, a.Exe, Ui.Across(edit, del));
+        }).ToList();
+        apps.Add(Ui.Row("\uE710", L.T("Programm hinzufügen", "Add a program"), L.T("Bekommt das Bild als Datei, z. B. Paint.NET oder GIMP", "Receives the image as a file, e.g. Paint.NET or GIMP"), Ui.Button(null, L.T("Auswählen …", "Choose …"), () => EditApp(null))));
+        yield return Ui.Group(L.T("Eigene Programme", "Your programs"), [.. apps]);
+
+        yield return Ui.Group(L.T("Rückmeldung", "Feedback"),
+            Ui.Row("\uE7E7", L.T("Meldung nach dem Speichern", "Notify after saving"), L.T("Unten rechts, mit Vorschau. Fehler erscheinen immer", "Bottom right, with preview. Errors always show"), Sw(S.Notify, v => S.Notify = v)),
+            Ui.Row("\uE81C", L.T("Letzte Aufnahmen merken", "Remember recent captures"), L.T("In der Karte am Symbol im Infobereich", "In the card on the tray icon"), Sw(S.KeepHistory, v =>
+            {
+                S.KeepHistory = v;
+                if (!v) S.History.Clear();
+            })));
+    }
+
+    private CheckBox Target(string id) => Sw(S.Targets.Contains(id), on =>
+    {
+        S.Targets.Remove(id);
+        if (on && id == "picker") S.Targets.Clear(); // „fragen“ und feste Ziele schließen sich aus
+        if (on && id != "picker") S.Targets.Remove("picker");
+        if (on) S.Targets.Add(id);
+        if (S.Targets.Count == 0) S.Targets.Add("picker"); // sonst wäre die Aufnahme einfach weg
+        Dispatcher.BeginInvoke(() => Open("after"));
+    });
+
+    private void EditApp(ExternalApp? app)
+    {
+        var a = app ?? new ExternalApp();
+        TextBox name = new() { Text = a.Name }, exe = new() { Text = a.Exe }, args = new() { Text = a.Args };
+        void Browse()
+        {
+            var dlg = new OpenFileDialog { Filter = L.T("Programme", "Programs") + "|*.exe;*.cmd;*.bat|" + L.T("Alle Dateien", "All files") + "|*.*" };
+            if (dlg.ShowDialog(this) != true) return;
+            exe.Text = dlg.FileName;
+            if (name.Text.Trim().Length > 0) return;
+            var v = FileVersionInfo.GetVersionInfo(dlg.FileName).FileDescription;
+            name.Text = string.IsNullOrWhiteSpace(v) ? Path.GetFileNameWithoutExtension(dlg.FileName) : v.Trim();
+        }
+        if (app == null) Browse();
+        if (app == null && exe.Text.Length == 0) return;
+        var browse = Ui.Button(null, "…", Browse);
+        browse.Margin = new(6, 0, 0, 0);
+        var line = new DockPanel { Children = { browse.At(Dock.Right), exe } };
+        TextBlock Label(string t)
+        {
+            var l = Ui.Text(t);
+            l.Margin = new(0, 10, 0, 4);
+            return l;
+        }
+        var body = Ui.Down(Label(L.T("Name", "Name")), name, Label(L.T("Programm", "Program")), line, Label(L.T("Aufruf, {0} steht für die Bilddatei", "Arguments, {0} stands for the image file")), args);
+        body.Width = 400;
+        if (Ui.Dialog(this, app == null ? L.T("Programm hinzufügen", "Add a program") : L.T("Programm ändern", "Edit program"), body, L.T("Übernehmen", "Apply"), L.T("Abbrechen", "Cancel")) != 0) return;
+        var n = name.Text.Trim();
+        if (n.Length == 0 || exe.Text.Trim().Length == 0) return;
+        for (var i = 2; S.Apps.Any(x => x != a && x.Name == n); i++) n = name.Text.Trim() + " " + i; // der Name ist zugleich die Kennung des Ziels
+        var at = S.Targets.IndexOf("app:" + a.Name);
+        if (app != null && at >= 0) S.Targets[at] = "app:" + n;
+        (a.Name, a.Exe, a.Args) = (n, exe.Text.Trim().Trim('"'), args.Text.Trim());
+        if (app == null) S.Apps.Add(a);
+        S.Save();
+        Open("after");
+    }
+
+    // ---- Speichern
+
+    private IEnumerable<UIElement> Saving()
+    {
+        var folder = Ui.Across(Ui.Button(null, L.T("Ändern …", "Change …"), () =>
+        {
+            var dlg = new OpenFolderDialog { InitialDirectory = Directory.Exists(S.Folder) ? S.Folder : "" };
+            if (dlg.ShowDialog(this) != true) return;
+            S.Folder = dlg.FolderName;
+            S.Save();
+            Open("save");
+        }), Ui.Button("\uE838", null, App.OpenFolder, "Ghost"));
+        Ui.Tip((FrameworkElement)folder.Children[1], L.T("Ordner öffnen", "Open folder"));
+
+        var example = Ui.Text("");
+        var pattern = new TextBox { Text = S.Pattern };
+        void Show() => example.Text = L.T("Beispiel: ", "Example: ") + ImageFiles.Name(S.Pattern, L.T("Unbenannt - Editor", "Untitled - Notepad"), DateTime.Now, S.Counter) + "." + S.Format;
+        pattern.TextChanged += (_, _) =>
+        {
+            if (string.IsNullOrWhiteSpace(pattern.Text)) return;
+            S.Pattern = pattern.Text;
+            Show();
+        };
+        pattern.LostFocus += (_, _) => S.Save();
+        var chips = new WrapPanel { Margin = new(0, 7, 0, 5) };
+        foreach (var (code, name) in new[]
+                 {
+                     ("${YYYY}", L.T("Jahr", "Year")), ("${MM}", L.T("Monat", "Month")), ("${DD}", L.T("Tag", "Day")), ("${hh}", L.T("Stunde", "Hour")), ("${mm}", L.T("Minute", "Minute")), ("${ss}", L.T("Sekunde", "Second")),
+                     ("${title}", L.T("Fenstertitel", "Window title")), ("${NUM}", L.T("Zähler", "Counter")), ("\\", L.T("Unterordner", "Subfolder")),
+                 })
+        {
+            var b = Ui.Button(null, name, () =>
+            {
+                pattern.SelectedText = code;
+                pattern.CaretIndex = pattern.SelectionStart + code.Length;
+                pattern.Focus();
+            });
+            b.Padding = new(9, 3, 9, 3);
+            b.FontSize = 12;
+            b.Margin = new(0, 0, 5, 5);
+            Ui.Tip(b, code);
+            chips.Children.Add(b);
+        }
+        Show();
+
+        yield return Ui.Group(L.T("Ort und Name", "Place and name"),
+            Ui.Row("\uE8B7", L.T("Ordner", "Folder"), S.Folder, folder),
+            Ui.Row("\uE8AC", L.T("Dateiname", "File name"), null, null, Ui.Down(pattern, chips, example)));
+        yield return Ui.Group("Format",
+            Ui.Row("\uEB9F", L.T("Dateiformat", "File format"), L.T("PNG bleibt scharf und kann durchsichtig sein, JPG ist bei Fotos kleiner", "PNG stays sharp and can be transparent, JPG is smaller for photos"),
+                Ui.Segments(ImageFiles.Formats.Select(f => (f, f.ToUpperInvariant())), S.Format, v =>
+                {
+                    S.Format = v;
+                    S.Save();
+                    Dispatcher.BeginInvoke(() => Open("save"));
+                })),
+            S.Format == "jpg" ? Ui.Row(null, L.T("JPG-Qualität", "JPG quality"), null, Ui.Range(30, 100, Math.Max(30, S.Quality), v => $"{v:0} %", v => S.Quality = (int)v)) : null);
+        yield return Ui.Group(L.T("Nach dem Speichern", "After saving"),
+            Ui.Row("\uE71B", L.T("Pfad kopieren", "Copy the path"), L.T("Der Dateipfad liegt danach in der Zwischenablage", "The file path is then on the clipboard"), Sw(S.CopyPath, v => S.CopyPath = v)));
+    }
+
+    // ---- Tasten
+
+    private IEnumerable<UIElement> KeysPage()
+    {
+        if (App.KeyWarning is { } w)
+        {
+            var rival = Hotkeys.Rival();
+            var links = new WrapPanel { Margin = new(0, 8, 0, 0) };
+            links.Children.Add(Ui.Button("\uE72C", L.T("Erneut versuchen", "Try again"), () =>
+            {
+                App.BindKeys();
+                Open("keys");
+            }));
+            if (Hotkeys.SnippingTool)
+            {
+                var b = Ui.Button(null, L.T("Windows-Tastatureinstellungen", "Windows keyboard settings"), () => Start("ms-settings:easeofaccess-keyboard"));
+                b.Margin = new(8, 0, 0, 0);
+                links.Children.Add(b);
+            }
+            var what = Ui.Down(Ui.Text(w, "Title"), Ui.Text(rival != null && rival != L.T("Snipping Tool von Windows", "Windows Snipping Tool")
+                ? L.T($"Beende {rival}, dann übernimmt Gimbo Shot die Tasten, oder wähle unten andere.", $"Quit {rival} and Gimbo Shot takes over the keys, or choose others below.")
+                : L.T("Ein anderes Programm oder Windows nutzt sie. Dort abschalten oder unten andere wählen.", "Another program or Windows is using them. Turn them off there or choose others below.")), links);
+            var g = Ui.Glyph("\uE7BA", 20, "Link1");
+            g.Margin = new(0, 0, 14, 0);
+            yield return new Border { Style = Ui.Style("Card"), Margin = new(0, 16, 0, 0), Padding = new(16, 13, 16, 14), Child = new DockPanel { Children = { g, what } } }.Res(Border.BorderBrushProperty, "Accent1");
+        }
+        FrameworkElement Key(string glyph, string name, string? sub, string value, Action<string> set) => Ui.Row(glyph, name, sub, new KeyField(value, name, v =>
+        {
+            set(v);
+            S.Save();
+            Dispatcher.BeginInvoke(() => Open("keys"));
+        }));
+        yield return Ui.Group(L.T("Überall", "Everywhere"),
+            Key("\uEF20", L.T("Bereich", "Region"), L.T("Leertaste wechselt dort zu Fenstern", "Space switches to windows there"), S.KeyRegion, v => S.KeyRegion = v),
+            Key("\uE81C", L.T("Letzter Bereich", "Last region"), L.T("Noch einmal dieselbe Stelle", "The same spot again"), S.KeyLast, v => S.KeyLast = v),
+            Key("\uE737", L.T("Fenster", "Window"), null, S.KeyWindow, v => S.KeyWindow = v),
+            Key("\uE7F4", L.T("Ganzer Bildschirm", "Full screen"), null, S.KeyScreen, v => S.KeyScreen = v),
+            Key("\uE8D2", L.T("Text vom Bildschirm holen", "Grab text from screen"), L.T("Bereich wählen, der Text landet in der Zwischenablage", "Pick a region, the text goes to the clipboard"), S.KeyText, v => S.KeyText = v));
+        FrameworkElement Fix(string keys, string what)
+        {
+            var k = Ui.Text(keys, "Title");
+            k.TextWrapping = TextWrapping.NoWrap;
+            var r = (DockPanel)Ui.Row(null, what, null, k);
+            r.MinHeight = 0;
+            r.Margin = new(16, 7, 16, 7);
+            return r;
+        }
+        yield return Ui.Group(L.T("Beim Auswählen", "While selecting"),
+            Fix(L.T("Leertaste", "Space"), L.T("Bereich oder Fenster", "Region or window")),
+            Fix(L.T("Bild auf / ab", "Page up / down"), L.T("Teile eines Fensters, z. B. nur den Inhalt", "Parts of a window, e.g. only its content")),
+            Fix(L.T("Umschalt", "Shift"), L.T("Quadrat", "Square")),
+            Fix(L.T("Pfeiltasten", "Arrow keys"), L.T("Pixelgenau rücken", "Move pixel by pixel")),
+            Fix("F", L.T("Ganzer Bildschirm", "Full screen")),
+            Fix("M", L.T("Lupe an oder aus", "Magnifier on or off")),
+            Fix(L.T("Esc, Rechtsklick", "Esc, right-click"), L.T("Abbrechen", "Cancel")));
+    }
+
+    // ---- Editor
+
+    private IEnumerable<UIElement> EditorPage()
+    {
+        yield return Ui.Group(L.T("Schließen", "Closing"),
+            Ui.Row("\uE9CE", L.T("Vor dem Schließen fragen", "Ask before closing"), L.T("Wenn die Aufnahme noch nicht gespeichert ist", "When the capture hasn't been saved"), Sw(S.AskOnClose, v => S.AskOnClose = v)),
+            Ui.Row("\uE8BB", L.T("Nach dem Ausgeben schließen", "Close after exporting"), L.T("Sobald gespeichert oder kopiert ist", "As soon as it is saved or copied"), Sw(S.CloseAfterExport, v => S.CloseAfterExport = v)));
+        yield return Ui.Group(L.T("Werkzeuge", "Tools"),
+            Ui.Row("\uE777", L.T("Farben und Stärken zurücksetzen", "Reset colours and widths"), L.T("Der Editor merkt sich je Werkzeug, was du zuletzt eingestellt hast", "The editor remembers your last choice for each tool"), Ui.Button(null, L.T("Zurücksetzen", "Reset"), () =>
+            {
+                S.Styles.Clear();
+                S.RecentColors.Clear();
+                S.Save();
+            })),
+            Ui.Row("\uE8E5", L.T("Bild bearbeiten", "Edit an image"), L.T("Eine vorhandene Datei oder ein Projekt öffnen", "Open an existing file or project"), Ui.Button(null, L.T("Öffnen …", "Open …"), App.OpenImage)));
+    }
+
+    // ---- Darstellung
+
+    private IEnumerable<UIElement> Look()
+    {
+        yield return Ui.Group(L.T("Aussehen", "Look"),
+            Ui.Row("\uE790", L.T("Farben", "Colours"), L.T("System folgt der Einstellung von Windows", "System follows the Windows setting"),
+                Ui.Segments([("auto", "System"), ("light", L.T("Hell", "Light")), ("warm", "Warm"), ("dark", L.T("Dunkel", "Dark"))], S.Theme, v =>
+                {
+                    S.Theme = v;
+                    S.Save();
+                    Design.Apply(v);
+                })),
+            Ui.Row("\uE774", L.T("Sprache", "Language"), null,
+                Ui.Segments([("", "System"), ("de", "Deutsch"), ("en", "English")], S.Language, v =>
+                {
+                    S.Language = v;
+                    S.Save();
+                    L.Use(v);
+                    App.BindKeys();
+                    Dispatcher.BeginInvoke(() => App.Me.RebuildSettings("look"));
+                })));
+        yield return Ui.Group("Start",
+            Ui.Row("\uE7E8", L.T("Mit Windows starten", "Start with Windows"), L.T("Still im Infobereich, damit die Tasten immer gehen", "Quietly in the tray, so the keys always work"), Ui.Switch(Autostart.IsOn, v => Autostart.Set(v, minimized: true))));
+        yield return Ui.Group(L.T("Einstellungen", "Settings"),
+            Ui.Row("\uE72C", L.T("Auf Standard zurücksetzen", "Reset to defaults"), L.T("Aufnahmen bleiben, wo sie sind", "Your captures stay where they are"), Ui.Button(null, L.T("Zurücksetzen …", "Reset …"), () =>
+            {
+                if (Ui.Ask(this, L.T("Alles zurücksetzen?", "Reset everything?"), L.T("Tasten, Ziele, Ordner und eigene Programme gehen auf den Anfangszustand.", "Keys, targets, folder and your programs return to their initial state."), L.T("Zurücksetzen", "Reset"), L.T("Abbrechen", "Cancel")) != 0) return;
+                App.Settings = new();
+                S.Save();
+                L.Use(S.Language);
+                Design.Apply(S.Theme);
+                App.BindKeys();
+                Dispatcher.BeginInvoke(() => App.Me.RebuildSettings("look"));
+            })));
+    }
+
+    // ---- Updates und Info
+
+    private IEnumerable<UIElement> Info()
+    {
+        var badge = new TextBlock { FontSize = 12, FontWeight = FontWeights.SemiBold };
+        var (state, text) = App.Updating ? (true, L.T("wird installiert …", "installing …"))
+            : App.Update is { } u ? (true, L.T($"{u.VersionText} ist da", $"{u.VersionText} is available"))
+            : App.UpdateError != null ? (false, App.UpdateError)
+            : App.UpdateChecked is { } t ? (false, L.T($"aktuell, geprüft {t:HH:mm}", $"up to date, checked {t:HH:mm}")) : (false, L.T("noch nicht geprüft", "not checked yet"));
+        badge.Text = text;
+        badge.SetResourceReference(TextBlock.ForegroundProperty, state ? "Link1" : "Text2");
+        badge.VerticalAlignment = VerticalAlignment.Center;
+        badge.TextWrapping = TextWrapping.Wrap;
+        badge.MaxWidth = 230;
+        badge.Margin = new(0, 0, 12, 0);
+        var act = App.Update != null
+            ? Ui.Button("\uE896", L.T("Installieren", "Install"), () => _ = App.Me.InstallUpdate(), "Primary")
+            : Ui.Button(null, L.T("Jetzt prüfen", "Check now"), () => _ = App.Me.CheckUpdate());
+        act.IsEnabled = !App.Updating;
+        yield return Ui.Group(L.T("Programm-Update", "Program update"),
+            Ui.Row("\uE895", "Version " + Version, null, Ui.Across(badge, act)),
+            Ui.Row("\uE777", L.T("Automatisch aktualisieren", "Update automatically"), L.T("Prüft alle 6 Stunden bei GitHub und wartet, bis kein Editor offen ist", "Checks GitHub every 6 hours and waits until no editor is open"), Sw(S.AutoUpdate, v => S.AutoUpdate = v)));
+
+        var notes = ChangelogNotes.Load();
+        if (notes.Count > 0)
+        {
+            var all = Ui.Button(null, L.T($"Alle {notes.Count} Versionen anzeigen …", $"Show all {notes.Count} versions …"), () => new ChangelogWindow(notes) { Owner = this }.ShowDialog(), "Link");
+            all.HorizontalAlignment = HorizontalAlignment.Left;
+            all.Margin = new(-5, 6, 0, 0);
+            var body = ChangelogWindow.Notes(notes[0]);
+            if (notes.Count > 1) body.Children.Add(all);
+            yield return Ui.Group(L.T("Was ist neu", "What's new"), Ui.Row("\uE8F1", "Version " + notes[0].Version, null, null, body));
+        }
+        yield return Ui.Group(L.T("Über", "About"),
+            Ui.Row("\uE72E", L.T("Bleibt auf deinem PC", "Stays on your PC"), L.T("Kein Konto, keine Werbung, kein Hochladen. Ins Internet geht nur die Update-Suche.", "No account, no ads, no uploads. Only the update check goes online.")),
+            Ui.Row("\uE943", L.T("Quellcode", "Source code"), "GPL-3.0 · Hiarni", Ui.Button(null, "GitHub", () => Start("https://github.com/" + AppUpdate.Repo))),
+            Ui.Row("\uE9D9", L.T("Fehlerprotokoll", "Error log"), L.T("Hilft, wenn etwas nicht geht", "Helps when something goes wrong"), Ui.Button(null, L.T("Ordner öffnen", "Open folder"), () =>
+            {
+                Directory.CreateDirectory(Settings.Dir);
+                Start(Settings.Dir);
+            })));
+    }
+
+    private static void Start(string what)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(what) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException)
+        {
+            App.Log(e);
+        }
+    }
+}
