@@ -32,9 +32,17 @@ public static class Reader
             var px = new byte[big.PixelWidth * 4 * big.PixelHeight];
             big.CopyPixels(px, big.PixelWidth * 4, 0);
             using var soft = SoftwareBitmap.CreateCopyFromBuffer(px.AsBuffer(), BitmapPixelFormat.Bgra8, big.PixelWidth, big.PixelHeight, BitmapAlphaMode.Premultiplied);
-            foreach (var line in (await engine.RecognizeAsync(soft)).Lines)
+            var result = await engine.RecognizeAsync(soft);
+            // Bei schiefen Fotos liefert Windows die Stellen im gerade gedrehten Bild: zurück auf das echte
+            var turn = Matrix.Identity;
+            turn.RotateAt(result.TextAngle ?? 0, big.PixelWidth / 2.0, big.PixelHeight / 2.0);
+            foreach (var line in result.Lines)
             {
-                var words = line.Words.Select(w => new Word(w.Text, new(w.BoundingRect.X / scale, w.BoundingRect.Y / scale + top, w.BoundingRect.Width / scale, w.BoundingRect.Height / scale))).ToArray();
+                var words = line.Words.Select(w =>
+                {
+                    var b = Rect.Transform(new Rect(w.BoundingRect.X, w.BoundingRect.Y, w.BoundingRect.Width, w.BoundingRect.Height), turn);
+                    return new Word(w.Text, new(b.X / scale, b.Y / scale + top, b.Width / scale, b.Height / scale));
+                }).ToArray();
                 if (words.Length == 0) continue;
                 // Im überlappenden Stück zählt jede Zeile nur in dem Streifen, in dem ihre Mitte weiter innen liegt
                 var mid = words.Average(w => w.Box.Y + w.Box.Height / 2);

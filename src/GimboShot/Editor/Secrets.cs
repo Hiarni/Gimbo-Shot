@@ -16,22 +16,23 @@ public sealed record Finding(Secret Kind, string Text, Rect Box);
 public static partial class Secrets
 {
     // Die Erkennung macht aus @ gern © und setzt Leerzeichen um den Punkt
-    [GeneratedRegex(@"[\w.+-]+\s?[@©®]\s?[\w-]+(?:\s?\.\s?[a-z0-9-]+)+")]
+    [GeneratedRegex(@"[\w.+-]+\s?[@©®]\s?[\w-]+(?:\.[A-Za-z0-9-]+|\s?\.\s?[a-z0-9-]+)+")]
     private static partial Regex Mail();
 
     [GeneratedRegex(@"(?<![A-Za-z0-9])[A-Z]{2}\s?[0-9OIl]{2}(?:\s?[A-Z0-9]{1,4}){3,8}(?![A-Za-z0-9])")]
     private static partial Regex Iban();
 
-    [GeneratedRegex(@"(?<![\d.,-])\d{4}[ -]?\d{4,6}[ -]?\d{4,5}(?:[ -]?\d{1,4})?(?![\d,-])")]
+    [GeneratedRegex(@"(?<![\d.,-])\d{4}[ -]?\d{4,6}[ -]?\d{4,5}(?:[ -]?\d{1,4})?(?![\d-]|,\d)")]
     private static partial Regex Card();
 
-    [GeneratedRegex(@"(?<![\d.])\d{1,3}(?:\s?\.\s?\d{1,3}){3}(?![\d]|\.\d)|(?<![\w:])(?:[0-9A-Fa-f]{0,4}:){3,7}[0-9A-Fa-f]{1,4}(?![\w:])|(?<![\w-])(?:[0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2}(?![\w-])")]
+    [GeneratedRegex(@"(?<![\d.])\d{1,3}(?:\s?\.\s?\d{1,3}){3}(?![\d]|\.\d)|(?<![\w:])(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,6})?::(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,6})?(?![\w:])|(?<![\w:])(?:[0-9A-Fa-f]{0,4}:){3,7}[0-9A-Fa-f]{1,4}(?![\w:])|(?<![\w-])(?:[0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2}(?![\w-])")]
     private static partial Regex Address();
 
-    [GeneratedRegex(@"(?<![\w.,:-])(?:\+\s?\d|\(?0)[\d\s()/.–-]{5,}\d(?![\w:])")]
+    [GeneratedRegex(@"(?<![\w.,-])(?<!\d:)(?:\+\s?\d|\(?0)[\d\s()/.–-]{5,}\d(?![\w:])")]
     private static partial Regex Phone();
 
-    [GeneratedRegex(@"^\(?\d{1,2}\s?[.\-/]\s?\d{1,2}\s?[.\-/]\s?\d{2,4}|\d{4}-\d{2}-\d{2}")]
+    // Nur Datum, auch „von bis“ und mit Stunde dahinter; bleibt etwas übrig, ist es eine Nummer
+    [GeneratedRegex(@"^\(?\d{1,2}\s?[.\-/]\s?\d{1,2}\s?[.\-/]\s?(?:\d{4}|\d{2})(?:[\s–-]+\d{1,2}\s?[.\-/]\s?\d{1,2}\s?[.\-/]\s?(?:\d{4}|\d{2}))*(?:\s+\d{1,2})?\)?$")]
     private static partial Regex Date();
 
     private static int Digits(string s) => s.Count(char.IsDigit);
@@ -69,8 +70,8 @@ public static partial class Secrets
             Look(Secret.Mail, Mail(), _ => true);
             Look(Secret.Iban, Iban(), v => Digits(v) >= 10 && v.Count(char.IsLetterOrDigit) is >= 15 and <= 34);
             Look(Secret.Card, Card(), v => Digits(v) is >= 13 and <= 19);
-            Look(Secret.Address, Address(), v => v.Contains(':') || v.Contains('-') || v.Split('.').All(p => int.Parse(p) < 256));
-            Look(Secret.Phone, Phone(), v => Digits(v) is >= 7 and <= 15 && !Date().IsMatch(v));
+            Look(Secret.Address, Address(), v => v.Contains("::") ? Digits(v) > 0 : v.Contains(':') || v.Contains('-') || v.Split('.').All(p => int.Parse(p) < 256));
+            Look(Secret.Phone, Phone(), v => Digits(v) >= 7 && !Date().IsMatch(v));
         }
         return found;
     }
