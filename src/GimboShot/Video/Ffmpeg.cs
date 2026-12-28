@@ -66,7 +66,16 @@ public static class Ffmpeg
         {
             foreach (var e in files) e.ExtractToFile(Path.Combine(temp, e.Name));
             if (Directory.Exists(target)) Directory.Delete(target, true);
-            Directory.Move(temp, target);
+            for (var i = 0; ; i++)
+                try
+                {
+                    Directory.Move(temp, target);
+                    break;
+                }
+                catch (Exception e) when (i < 25 && e is IOException or UnauthorizedAccessException && !Whole())
+                {
+                    Thread.Sleep(200); // der Virenscanner sieht sich die frischen Dateien noch an
+                }
         }
         catch
         {
@@ -133,7 +142,7 @@ public static class Ffmpeg
             Kill(p);
             throw;
         }
-        if (p.ExitCode != 0) throw new InvalidOperationException(Last(await errors));
+        if (p.ExitCode != 0) throw new InvalidOperationException(Last(await errors) + (p.ExitCode is > 0 and < 256 ? "" : $" (0x{p.ExitCode:X8})")); // sonst von außen beendet oder abgestürzt
     }
 
     /// <summary>Was FFmpeg über sich selbst sagt, z. B. „-filters“.</summary>
@@ -197,12 +206,12 @@ public static class Ffmpeg
     }
 
     /// <summary>Einzelnes Bild aus einem Video.</summary>
-    public static async Task<BitmapSource> Frame(string file, double at, int width = 0)
+    public static async Task<BitmapSource> Frame(string file, double at, int width = 0, CancellationToken stop = default)
     {
         var tmp = Path.Combine(Path.GetTempPath(), "gimboshot-" + Guid.NewGuid().ToString("N") + ".png");
         try
         {
-            await Run(["-y", "-ss", N(at), "-i", file, "-frames:v", "1", "-vf", (width > 0 ? $"scale='min({width},iw)':-2:" : "scale=") + "out_range=pc,format=rgb24", tmp]).ConfigureAwait(false);
+            await Run(["-y", "-ss", N(at), "-i", file, "-frames:v", "1", "-vf", (width > 0 ? $"scale='min({width},iw)':-2:" : "scale=") + "out_range=pc,format=rgb24", tmp], stop: stop).ConfigureAwait(false);
             return ImageFiles.Read(new MemoryStream(File.ReadAllBytes(tmp)));
         }
         finally

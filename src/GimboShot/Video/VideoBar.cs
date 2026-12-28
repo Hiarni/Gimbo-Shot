@@ -245,8 +245,7 @@ public sealed class VideoBar : TrayPane
             var clip = await Film.Open(await _rec.Finish());
             if (App.Settings.VideoThen == "save")
             {
-                var path = Deliver.Name(_title, DateTime.Now, "mp4");
-                await clip.Save(path, new(false, 0, clip.Length, App.Settings.VideoQuality));
+                var path = await clip.Save(Deliver.Name(_title, DateTime.Now, "mp4"), new(false, 0, clip.Length, App.Settings.VideoQuality));
                 await Deliver.Saved(clip, path, _title, DateTime.Now);
                 Recorder.Drop(_dir);
             }
@@ -256,7 +255,8 @@ public sealed class VideoBar : TrayPane
         {
             // Der Ordner bleibt: beim nächsten Start wird die Aufnahme noch einmal angeboten
             App.Log(e);
-            Toast.Show(null, L.T("Video nicht fertig geworden", "The video couldn't be finished"), e.Message, null, error: true);
+            if (Recorder.Holds(_dir)) Toast.Show(null, L.T("Video nicht fertig geworden", "The video couldn't be finished"), L.T("Die Aufnahme ist noch da: Platz schaffen und hier klicken, oder Gimbo Shot neu starten. ", "The recording is still there: free some space and click here, or restart Gimbo Shot. ") + e.Message, null, error: true, click: () => _ = Reopen(_dir));
+            else Toast.Show(null, L.T("Video nicht fertig geworden", "The video couldn't be finished"), e.Message, null, error: true);
         }
         _leave = true;
         CloseOnce();
@@ -300,18 +300,23 @@ public sealed class VideoBar : TrayPane
         if (all.Count == 0) return;
         Toast.Show(null, L.T("Unterbrochene Videoaufnahme gefunden", "Interrupted recording found"), L.T("Hier klicken, um sie zu öffnen", "Click here to open it"), null, click: async () =>
         {
-            foreach (var dir in all)
-                try
-                {
-                    new VideoWindow(await Film.Open(await Recorder.Join(dir)), "", dir).Show();
-                }
-                catch (Exception e)
-                {
-                    App.Log(e);
-                    // „Behalten“ steht vorn: vielleicht war nur die Platte voll
-                    if (Ui.Ask(null, L.T("Diese Aufnahme ist nicht zu retten", "This recording can't be recovered"), e.Message, L.T("Behalten", "Keep"), L.T("Löschen", "Delete")) == 1) Recorder.Drop(dir);
-                }
+            foreach (var dir in all) await Reopen(dir);
         });
+    }
+
+    private static async Task Reopen(string dir)
+    {
+        try
+        {
+            var time = Directory.GetCreationTime(dir);
+            new VideoWindow(await Film.Open(await Recorder.Join(dir)), "", dir, time).Show();
+        }
+        catch (Exception e)
+        {
+            App.Log(e);
+            // „Behalten“ steht vorn: vielleicht war nur die Platte voll
+            if (Ui.Ask(null, L.T("Diese Aufnahme lässt sich gerade nicht öffnen", "This recording can't be opened right now"), e.Message, L.T("Behalten", "Keep"), L.T("Löschen", "Delete")) == 1) Recorder.Drop(dir);
+        }
     }
 
     internal void PauseForTest() => _step = PauseOrGoOn();
@@ -392,10 +397,19 @@ internal static class Deliver
             App.ReadSoon();
         }
         s.Save();
-        if (copy) await Targets.SetClipboard(Files(path));
-        else if (s.CopyPath) await Targets.SetClipboard(new DataObject(DataFormats.UnicodeText, path));
+        var busy = false; // gespeichert ist es trotzdem
+        try
+        {
+            if (copy) await Targets.SetClipboard(Files(path));
+            else if (s.CopyPath) await Targets.SetClipboard(new DataObject(DataFormats.UnicodeText, path));
+        }
+        catch (System.Runtime.InteropServices.ExternalException e)
+        {
+            App.Log(e);
+            busy = true;
+        }
         var pic = await Task.Run(() => HistoryWindow.Thumb(path));
-        Toast.Show(pic, copy ? L.T("Gespeichert und kopiert", "Saved and copied") : L.T("Gespeichert", "Saved"), Path.GetFileName(path), path, routine: true);
+        Toast.Show(pic, busy ? L.T("Gespeichert, die Zwischenablage ist aber belegt", "Saved, but the clipboard is busy") : copy ? L.T("Gespeichert und kopiert", "Saved and copied") : L.T("Gespeichert", "Saved"), Path.GetFileName(path), path, routine: !busy);
     }
 
     /// <summary>Die Datei selbst, wie im Explorer kopiert: so nehmen sie Mail und Chats an.</summary>

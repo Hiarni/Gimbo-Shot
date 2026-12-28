@@ -41,7 +41,7 @@ public sealed class Recorder(Take take, string dir) : IAsyncDisposable
     public static Int32Rect Even(Int32Rect r) => new(r.X, r.Y, Math.Max(2, r.Width & ~1), Math.Max(2, r.Height & ~1));
 
     /// <summary>Kleiner oder größer kann H.264 auf vielen Grafikkarten nicht.</summary>
-    private static bool Fits(Int32Rect r) => r.Width is >= 256 and <= 4096 && r.Height is >= 128 and <= 4096;
+    internal static bool Fits(int width, int height) => width is >= 256 and <= 4096 && height is >= 128 and <= 4096;
 
     internal static string Source(Take t, bool plain)
     {
@@ -72,7 +72,7 @@ public sealed class Recorder(Take take, string dir) : IAsyncDisposable
         var exe = await Ffmpeg.Ready();
         var hardware = await Ffmpeg.Hardware();
         Directory.CreateDirectory(dir);
-        if (_step == 0 && (hardware == null || !Fits(take.Area))) _step = 1;
+        if (_step == 0 && (hardware == null || !Fits(take.Area.Width, take.Area.Height))) _step = 1;
         for (; ; _step++)
         {
             var file = Path.Combine(dir, $"{_parts.Count + 1:D3}{(_step == 0 ? "" : Soft)}.mkv");
@@ -167,16 +167,43 @@ public sealed class Recorder(Take take, string dir) : IAsyncDisposable
         var list = Path.Combine(dir, "stuecke.txt");
         File.WriteAllLines(list, parts.Select(p => $"file '{Path.GetFileName(p)}'"));
         var file = Path.Combine(dir, "video.mp4");
+        try
+        {
+            await Join(parts, list, file);
+            return file;
+        }
+        catch
+        {
+            try { File.Delete(file); } // auf einer vollen Platte zählt jeder Platz; die Stücke bleiben
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
+    }
+
+    /// <summary>Steht in dem Ordner noch etwas, das sich retten lässt?</summary>
+    internal static bool Holds(string dir)
+    {
+        try
+        {
+            return Directory.Exists(dir) && Directory.GetFiles(dir, "*.mkv").Any(f => new FileInfo(f).Length > 0);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
+    private static async Task Join(List<string> parts, string list, string file)
+    {
         if (parts.Select(p => p.EndsWith(Soft + ".mkv")).Distinct().Count() > 1)
         {
             // Nach einer Pause wollte die Grafikkarte nicht mehr: verschieden kodierte Stücke lassen sich nicht einfach aneinanderhängen
             var sound = (await Film.Open(parts[0])).HasSound ? 1 : 0;
             await Ffmpeg.Run(["-y", .. parts.SelectMany(p => new[] { "-i", p }), "-filter_complex", string.Concat(parts.Select((_, i) => $"[{i}:v]" + (sound == 1 ? $"[{i}:a]" : ""))) + $"concat=n={parts.Count}:v=1:a={sound}[v]" + (sound == 1 ? "[a]" : ""),
                 "-map", "[v]", .. sound == 1 ? new[] { "-map", "[a]", "-c:a", "aac", "-b:a", "160k" } : [], "-pix_fmt", "yuv420p", .. Ffmpeg.Encoder(null, App.Settings.VideoQuality), "-movflags", "+faststart", file]);
-            return file;
+            return;
         }
         await Ffmpeg.Run(["-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", "-movflags", "+faststart", file]);
-        return file;
     }
 
     /// <summary>Ordner von Aufnahmen, die ein Absturz unterbrochen hat.</summary>

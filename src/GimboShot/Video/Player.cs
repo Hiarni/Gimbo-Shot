@@ -59,9 +59,11 @@ internal sealed class Player(Film film) : IDisposable
             var frame = new byte[_w * _h * 4];
             var from0 = video.StandardOutput.BaseStream;
             Stopwatch? clock = null;
+            var shown = 0.0;
             for (var n = 0; ; n++)
             {
                 if (await from0.ReadAtLeastAsync(frame, frame.Length, false, run.Token) < frame.Length) break;
+                if (run.IsCancellationRequested) return; // inzwischen angehalten oder woanders
                 if (clock == null)
                 {
                     for (var i = 0; i < 40 && sound is { BufferedBytes: 0 }; i++) await Task.Delay(10, run.Token);
@@ -69,8 +71,9 @@ internal sealed class Player(Film film) : IDisposable
                     clock = Stopwatch.StartNew();
                 }
                 var wait = n / fps - clock.Elapsed.TotalSeconds;
-                if (wait < -0.15) continue; // zu langsam: Bilder auslassen statt dem Ton nachzulaufen
+                if (wait < -0.15 && clock.Elapsed.TotalSeconds - shown < 0.5) continue; // zu langsam: Bilder auslassen statt dem Ton nachzulaufen, aber nie ganz stehen bleiben
                 if (wait > 0.002) await Task.Delay(TimeSpan.FromSeconds(wait), run.Token);
+                shown = clock.Elapsed.TotalSeconds;
                 _picture.WritePixels(new(0, 0, _w, _h), frame, _w * 4, 0);
                 Shown?.Invoke(_picture, from + n / fps);
             }

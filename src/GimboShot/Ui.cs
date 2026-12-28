@@ -88,6 +88,30 @@ public static class Ui
     private static int _group;
 
     /// <summary>Auswahl-Leiste wie im Materialmanager.</summary>
+    /// <summary>Zeichnen und Rechnen neben der Oberfläche. WPF braucht dafür einen eigenen Faden; das Ergebnis muss eingefroren sein.</summary>
+    public static Task<T> Aside<T>(Func<T> work)
+    {
+        var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var t = new Thread(() =>
+        {
+            try
+            {
+                done.SetResult(work());
+            }
+            catch (Exception e)
+            {
+                done.SetException(e);
+            }
+            finally
+            {
+                System.Windows.Threading.Dispatcher.CurrentDispatcher.InvokeShutdown();
+            }
+        }) { IsBackground = true };
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+        return done.Task;
+    }
+
     public static Border Segments<T>(IEnumerable<(T Value, string Name)> items, T current, Action<T> set)
     {
         var p = new StackPanel { Orientation = Orientation.Horizontal };
@@ -242,7 +266,10 @@ public static class Ui
     }
 
     /// <summary>Kleine Rückfrage im Stil des Programms. Gibt die Nummer des Knopfs zurück, -1 bei Esc oder Schließen.</summary>
-    public static int Ask(Window? owner, string title, string text, params string[] buttons) => Dialog(owner, title, Text(text), buttons);
+    /// <summary>Tests antworten selbst, sonst stünde das Fenster für immer da.</summary>
+    internal static Func<string, int>? Answer;
+
+    public static int Ask(Window? owner, string title, string text, params string[] buttons) => Answer?.Invoke(title) ?? Dialog(owner, title, Text(text), buttons);
 
     public static int Dialog(Window? owner, string title, FrameworkElement body, params string[] buttons)
     {

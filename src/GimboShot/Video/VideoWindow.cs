@@ -15,7 +15,7 @@ public sealed class VideoWindow : Window
     private readonly Film _clip;
     private readonly string _title;
     private readonly string? _dir; // Ordner der Aufnahme, wenn sie noch nirgends gespeichert ist
-    private readonly DateTime _time = DateTime.Now;
+    private readonly DateTime _time;
     private readonly Player _player;
     private readonly Image _still = new() { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };
     private readonly TrimBar _bar;
@@ -29,8 +29,10 @@ public sealed class VideoWindow : Window
     private int _stillRun;
 
     /// <param name="dir">null: ein schon gespeichertes Video.</param>
-    public VideoWindow(Film clip, string title, string? dir)
+    /// <param name="time">Wann es aufgenommen wurde, wenn nicht gerade eben.</param>
+    public VideoWindow(Film clip, string title, string? dir, DateTime? time = null)
     {
+        _time = time ?? DateTime.Now;
         _clip = clip;
         _player = new(clip);
         _title = title;
@@ -49,7 +51,8 @@ public sealed class VideoWindow : Window
         _bar.Seek += t => Seek(t);
         _bar.Changed += () =>
         {
-            if (_dir == null) _dirty = _bar.Trimmed;
+            // Neues Video: solange das ganze nirgends liegt, ist jeder andere Ausschnitt wieder ungespeichert
+            _dirty = _dir == null || _whole ? _bar.Trimmed : true;
             Options();
         };
         _play = Ui.Button("\uE768", null, Play, "Ghost");
@@ -70,7 +73,7 @@ public sealed class VideoWindow : Window
             Small("\uE892", L.T("Anfang hierher", "Start here"), "I", () => _bar.Set(from: _bar.At)),
             Small("\uE893", L.T("Ende hierher", "End here"), "O", () => _bar.Set(to: _bar.At)),
             Small("\uE7A7", L.T("Wieder ganz", "Whole video"), "R", () => _bar.Set(0, clip.Length)),
-            Small("\uE722", L.T("Dieses Bild in den Editor", "This frame to the editor"), "B", () => _ = Still())).At(Dock.Right));
+            Small("\uE722", L.T("Dieses Bild in den Editor", "This frame to the editor"), "B", () => Watch(Still()))).At(Dock.Right));
         controls.Children.Add(_note);
 
         _save = Ui.Button("\uE74E", L.T("Speichern", "Save"), () => _ = Save(), "Primary");
@@ -106,14 +109,15 @@ public sealed class VideoWindow : Window
         Closing += OnClosing;
         Closed += (_, _) =>
         {
+            _gone.Cancel();
             _player.Dispose(); // gibt die Datei frei
-            if (_dir != null && !App.Ending) Recorder.Drop(_dir);
+            if (_dir != null && !App.Ending) _leaving = Task.WhenAll(_leaving, Leave());
         };
         Loaded += (_, _) =>
         {
-            _ = _bar.Fill(clip);
+            _strip = _bar.Fill(clip, _gone.Token);
             if (Settings.ReadOnly) return; // Bilder fürs README
-            ShowStill(0);
+            Watch(ShowStill(0));
             Activate();
         };
         Options();
@@ -121,6 +125,32 @@ public sealed class VideoWindow : Window
     }
 
     private static Settings S => App.Settings;
+
+    private readonly CancellationTokenSource _gone = new();
+    private Task _strip = Task.CompletedTask, _frames = Task.CompletedTask;
+    private static Task _leaving = Task.CompletedTask;
+
+    /// <summary>Erst wenn kein FFmpeg mehr liest, lässt sich der Ordner löschen.</summary>
+    private async Task Leave()
+    {
+        await Task.WhenAll(_strip, _frames);
+        Recorder.Drop(_dir!);
+    }
+
+    /// <summary>Vor dem Beenden: verworfene Aufnahmen sind weg, sonst böte der nächste Start sie wieder an.</summary>
+    internal static async Task Settled()
+    {
+        try
+        {
+            await _leaving.WaitAsync(TimeSpan.FromSeconds(15));
+        }
+        catch (Exception e)
+        {
+            App.Log(e);
+        }
+    }
+
+    private void Watch(Task t) => _frames = _frames.IsCompleted ? t : Task.WhenAll(_frames, t);
 
     // ---- Ansehen
 
@@ -138,7 +168,21 @@ public sealed class VideoWindow : Window
         _playing = true;
         _stillRun++; // ein Standbild, das noch rechnet, käme zu spät
         ((TextBlock)_play.Content).Text = "\uE769";
-        _ = _player.Play(_bar.At, _bar.To);
+        _ = Run();
+
+        async Task Run()
+        {
+            try
+            {
+                await _player.Play(_bar.At, _bar.To);
+            }
+            catch (Exception e)
+            {
+                App.Log(e);
+                Stop(null);
+                _note.Text = L.T("Lässt sich gerade nicht abspielen", "Can't be played right now");
+            }
+        }
     }
 
     private void Stop(double? to)
@@ -153,31 +197,35 @@ public sealed class VideoWindow : Window
     {
         if (_playing) Stop(null);
         _bar.At = Math.Clamp(t, 0, _clip.Length);
-        ShowStill(_bar.At);
+        Watch(ShowStill(_bar.At));
         Where();
     }
 
-    private async void ShowStill(double t)
+    /// <summary>Ganz am Ende liegt kein Bild mehr, bei wenigen Bildern je Sekunde schon etwas früher.</summary>
+    private double Near(double t) => Math.Min(t, Math.Max(0, _clip.Length - Math.Max(0.1, 1.5 / Math.Max(0.5, _clip.Fps))));
+
+    private async Task ShowStill(double t)
     {
         var run = ++_stillRun;
         try
         {
             if (run > 1) await Task.Delay(60); // beim Ziehen nicht für jede Zwischenstelle rechnen
             if (run != _stillRun) return;
-            var b = await Ffmpeg.Frame(_clip.File, Math.Min(t, Math.Max(0, _clip.Length - 0.1)), 1600);
+            var b = await Ffmpeg.Frame(_clip.File, Near(t), 1600, _gone.Token);
             if (run == _stillRun) _still.Source = b;
         }
         catch (Exception e) when (e is InvalidOperationException or IOException)
         {
             App.Log(e);
         }
+        catch (OperationCanceledException) { } // Fenster zu
     }
 
     private async Task Still()
     {
         try
         {
-            new EditorWindow(new Shot(await Ffmpeg.Frame(_clip.File, Math.Min(_bar.At, Math.Max(0, _clip.Length - 0.1))), _title)).Show();
+            new EditorWindow(new Shot(await Ffmpeg.Frame(_clip.File, Near(_bar.At)), _title)).Show();
         }
         catch (Exception e)
         {
@@ -205,7 +253,7 @@ public sealed class VideoWindow : Window
             case Key.I when !ctrl: _bar.Set(from: _bar.At); break;
             case Key.O when !ctrl: _bar.Set(to: _bar.At); break;
             case Key.R when !ctrl: _bar.Set(0, _clip.Length); break;
-            case Key.B when !ctrl: _ = Still(); break;
+            case Key.B when !ctrl: Watch(Still()); break;
             case Key.Home: Seek(_bar.From); break;
             case Key.End: Seek(_bar.To); break;
             case Key.Left or Key.Right when _bar.IsKeyboardFocusWithin || Keyboard.FocusedElement is Window or ScrollViewer:
@@ -247,11 +295,13 @@ public sealed class VideoWindow : Window
         _options.Child = row;
         var n = _bar.To - _bar.From;
         _note.Text = S.VideoGif && n > 30 ? L.T("So lange GIFs werden sehr groß", "GIFs this long get very large") : _bar.Trimmed ? L.T($"Gekürzt auf {Film.Time(n)}", $"Trimmed to {Film.Time(n)}") : "";
+        // Ohne Nachfrage beim Schließen, aber gesagt: das Original gibt es nur, solange das Fenster offen ist
+        if (_part && !_whole && !_dirty) _note.Text = L.T("Gespeichert. Das ganze Video ist weg, wenn du schließt", "Saved. The full video is gone once you close");
     }
 
     private Export Wanted(bool gif) => new(gif, _bar.From, _bar.To, S.VideoQuality, S.GifWidth, S.GifFps);
 
-    internal Task<bool> Save(bool copy = false) => _working != null ? Task.FromResult(false) : Write(Deliver.Name(_title, _time, S.VideoGif ? "gif" : "mp4"), S.VideoGif, copy);
+    internal Task<bool> Save(bool copy = false) => _working != null ? Task.FromResult(false) : Write(Deliver.Name(_title, _time, S.VideoGif ? "gif" : "mp4"), S.VideoGif, copy, false);
 
     private Task<bool> SaveAs()
     {
@@ -270,17 +320,17 @@ public sealed class VideoWindow : Window
             Ui.Ask(this, L.T("Bitte einen anderen Namen wählen", "Please choose another name"), L.T("Das Video kann sich nicht selbst überschreiben.", "The video can't overwrite itself."), "OK");
             return Task.FromResult(false);
         }
-        return Write(path, gif, false);
+        return Write(path, gif, false, true);
     }
 
-    private async Task<bool> Write(string path, bool gif, bool copy)
+    private async Task<bool> Write(string path, bool gif, bool copy, bool replace)
     {
         if (_playing) Stop(null);
         _working = new();
         Lock(true);
         try
         {
-            await _clip.Save(path, Wanted(gif), p => Dispatcher.BeginInvoke(() => _progress.Value = p), _working.Token);
+            path = await _clip.Save(path, Wanted(gif), p => Dispatcher.BeginInvoke(() => _progress.Value = p), _working.Token, replace);
             _dirty = false;
             _part = _dir != null && (gif || _bar.Trimmed);
             _whole |= _dir != null && !_part;
@@ -313,8 +363,6 @@ public sealed class VideoWindow : Window
         _progress.Visibility = on ? Visibility.Visible : Visibility.Hidden;
         if (on) _note.Text = L.T("Wird gespeichert, Esc bricht ab", "Saving, Esc cancels");
         else Options();
-        // Ohne Nachfrage beim Schließen, aber gesagt: das Original gibt es nur, solange das Fenster offen ist
-        if (!on && _part && !_whole && !_dirty) _note.Text = L.T("Gespeichert. Das ganze Video ist weg, wenn du schließt", "Saved. The full video is gone once you close");
     }
 
     private bool _sure, _part, _whole;
@@ -329,7 +377,7 @@ public sealed class VideoWindow : Window
         }
         if (!_dirty) return;
         Activate();
-        var a = Ui.Ask(this, L.T("Video speichern?", "Save the video?"), _dir != null ? L.T("Es ist noch nirgends gespeichert.", "It isn't saved anywhere yet.") : L.T("Die gekürzte Fassung ist noch nicht gespeichert. Das ganze Video bleibt.", "The trimmed version isn't saved yet. The full video stays."),
+        var a = Ui.Ask(this, L.T("Video speichern?", "Save the video?"), _dir != null && !_whole ? _part ? L.T("Dieser Ausschnitt ist noch nicht gespeichert, und das ganze Video auch nicht.", "This part isn't saved yet, and neither is the full video.") : L.T("Es ist noch nirgends gespeichert.", "It isn't saved anywhere yet.") : L.T("Die gekürzte Fassung ist noch nicht gespeichert. Das ganze Video bleibt.", "The trimmed version isn't saved yet. The full video stays."),
             L.T("Speichern", "Save"), L.T("Nicht speichern", "Don't save"), L.T("Abbrechen", "Cancel"));
         if (a == 1) return;
         e.Cancel = true;
@@ -390,7 +438,7 @@ public sealed class TrimBar : FrameworkElement
         Changed?.Invoke();
     }
 
-    public async Task Fill(Film c)
+    public async Task Fill(Film c, CancellationToken stop = default)
     {
         var tmp = Path.Combine(Path.GetTempPath(), "gimboshot-" + Guid.NewGuid().ToString("N") + ".png");
         try
@@ -398,7 +446,7 @@ public sealed class TrimBar : FrameworkElement
             const int n = 14;
             // Lange Videos: nur Schlüsselbilder, sonst müsste alles gerechnet werden
             string[] quick = c.Length > 40 ? ["-skip_frame", "nokey"] : [];
-            await Ffmpeg.Run(["-y", .. quick, "-i", c.File, "-vf", $"fps={n}/{Ffmpeg.N(_length)}:round=up,scale=-2:80:out_range=pc,format=rgb24,tile={n}x1", "-frames:v", "1", tmp]);
+            await Ffmpeg.Run(["-y", .. quick, "-i", c.File, "-vf", $"fps={n}/{Ffmpeg.N(_length)}:round=up,scale=-2:80:out_range=pc,format=rgb24,tile={n}x1", "-frames:v", "1", tmp], stop: stop);
             var b = ImageFiles.Read(new MemoryStream(await File.ReadAllBytesAsync(tmp)));
             _strip = new(b) { Stretch = Stretch.Fill };
             InvalidateVisual();
@@ -407,6 +455,7 @@ public sealed class TrimBar : FrameworkElement
         {
             App.Log(e); // nur die Zierde fehlt
         }
+        catch (OperationCanceledException) { } // Fenster zu
         finally
         {
             File.Delete(tmp);
@@ -430,7 +479,13 @@ public sealed class TrimBar : FrameworkElement
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
-        if (_hold != Hold.None) Drag(e.GetPosition(this).X);
+        if (_hold != Hold.None && e.LeftButton == MouseButtonState.Pressed) Drag(e.GetPosition(this).X);
+    }
+
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        _hold = Hold.None; // Taste woanders losgelassen
+        base.OnLostMouseCapture(e);
     }
 
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)

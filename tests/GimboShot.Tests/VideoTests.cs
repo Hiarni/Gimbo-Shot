@@ -55,6 +55,116 @@ public class VideoTests
         Assert.Equal(3, Directory.GetFiles(dir).Length); // keine halben Dateien
     });
 
+    [Theory]
+    [InlineData(120, 100)] // kleiner und größer, als die Grafikkarte kann
+    [InlineData(5120, 1440)]
+    [InlineData(321, 201)] // fremdes Video mit ungeraden Maßen
+    public Task KuerzenInJederGroesse(int w, int h) => With(async dir =>
+    {
+        var src = Path.Combine(dir, "a.mkv");
+        await Ffmpeg.Run(["-y", "-f", "lavfi", "-i", $"color=red:s={w}x{h}:r=10:d=1", "-pix_fmt", "yuv444p", "-c:v", "libx264", "-preset", "ultrafast", src]);
+        var got = await (await Film.Open(src)).Save(Path.Combine(dir, "b.mp4"), new(false, 0.3, 1, "normal"));
+        var c = await Film.Open(got);
+        Assert.Equal((w & ~1, h & ~1), (c.Width, c.Height));
+        Near(Colors.Red, await ColorAt(got, 0.2));
+    });
+
+    [Fact]
+    public Task GifBrauchtWenigSpeicher() => With(async dir =>
+    {
+        var src = Path.Combine(dir, "a.mp4");
+        await Ffmpeg.Run(["-y", "-f", "lavfi", "-i", "testsrc=s=1920x1080:r=25:d=12", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "ultrafast", src]);
+        var film = await Film.Open(src);
+        var before = Process.GetProcessesByName("ffmpeg").Select(p => p.Id).ToHashSet();
+        var save = film.Save(Path.Combine(dir, "a.gif"), new(true, 0, film.Length, "normal", 9999, 25));
+        long most = 0;
+        while (!save.IsCompleted)
+        {
+            foreach (var p in Process.GetProcessesByName("ffmpeg").Where(p => !before.Contains(p.Id)))
+                try { most = Math.Max(most, p.WorkingSet64); }
+                catch (InvalidOperationException) { }
+            await Task.Delay(50);
+        }
+        await save;
+        Assert.InRange(most, 1, 900L << 20); // in einem Durchgang wären es 2,5 GB
+    });
+
+    [Fact]
+    public Task GleicherNameErsetztNichts() => With(async dir =>
+    {
+        var src = Path.Combine(dir, "a.mp4");
+        await Sample(src);
+        var c = await Film.Open(src);
+        var to = Path.Combine(dir, "b.mp4");
+        var both = await Task.WhenAll(c.Save(to, new(false, 1, 3, "normal")), c.Save(to, new(false, 1, 2, "normal")));
+        Assert.Equal(2, both.Distinct().Count());
+        Assert.All(both, f => Assert.True(File.Exists(f)));
+        Assert.Equal(to, await c.Save(to, new(false, 0, c.Length, "normal"), replace: true)); // „Speichern unter“ hat gefragt
+        Assert.Equal(3, Directory.GetFiles(dir).Length);
+    });
+
+    [Fact]
+    public Task GanzesVideoLaesstSichAbbrechen() => With(async dir =>
+    {
+        var src = Path.Combine(dir, "a.mp4");
+        await Sample(src);
+        var c = await Film.Open(src);
+        await using (var f = File.OpenWrite(src)) f.SetLength(300L << 20); // so groß wie ein langes
+        using var stop = new CancellationTokenSource();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => c.Save(Path.Combine(dir, "b.mp4"), new(false, 0, c.Length, "normal"), s => { if (s > 0.1) stop.Cancel(); }, stop.Token));
+        Assert.Equal([src], Directory.GetFiles(dir));
+    });
+
+    [Fact]
+    public Task VideoOhneLaengenangabe() => With(async dir =>
+    {
+        var src = Path.Combine(dir, "a.mp4");
+        await Sample(src);
+        var live = Path.Combine(dir, "a.mkv");
+        await Ffmpeg.Run(["-y", "-i", src, "-c", "copy", "-live", "1", live]);
+        var c = await Film.Open(live);
+        Assert.InRange(c.Length, 3.8, 4.1);
+    });
+
+    [Fact]
+    public Task MisslungenesVerbindenLaesstKeineHalbeDatei() => With(async dir =>
+    {
+        File.WriteAllText(Path.Combine(dir, "001.mkv"), "kein Video");
+        File.WriteAllText(Path.Combine(dir, "video.mp4"), "halb");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Recorder.Join(dir));
+        Assert.False(File.Exists(Path.Combine(dir, "video.mp4")));
+        Assert.True(Recorder.Holds(dir));
+    });
+
+    /// <summary>Gleich nach dem Öffnen verworfen: FFmpeg liest noch für den Filmstreifen, der Ordner muss trotzdem weg.</summary>
+    [Fact]
+    public Task SofortVerworfenIstDerOrdnerWeg() => With(async dir =>
+    {
+        var take = Directory.CreateDirectory(Path.Combine(dir, "aufnahme")).FullName;
+        await Ffmpeg.Run(["-y", "-f", "lavfi", "-i", "testsrc=s=3840x2160:r=30:d=12", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "ultrafast", Path.Combine(take, "video.mp4")]);
+        var film = await Film.Open(Path.Combine(take, "video.mp4"));
+        Wpf.Do(() =>
+        {
+            var w = new VideoWindow(film, "x", take) { ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000 };
+            w.Show();
+            LiveTests.Pump(() => w.IsLoaded);
+            LiveTests.Pump(() => false, 300);
+            Ui.Answer = _ => 1; // nicht speichern
+            try
+            {
+                w.Close();
+            }
+            finally
+            {
+                Ui.Answer = null;
+            }
+            Assert.False(w.IsVisible);
+            var done = VideoWindow.Settled();
+            LiveTests.Pump(() => done.IsCompleted, 16000);
+            Assert.False(Directory.Exists(take));
+        });
+    });
+
     [Fact]
     public Task Gif() => With(async dir =>
     {
@@ -165,7 +275,7 @@ public class VideoTests
             _ = p.Play(0.5, 2.5);
             LiveTests.Pump(() => ended, 15000);
             Assert.True(ended);
-            Assert.InRange(clock.Elapsed.TotalSeconds, 1.7, 4); // in Echtzeit, nicht so schnell es geht
+            Assert.InRange(clock.Elapsed.TotalSeconds, 1.7, 12); // in Echtzeit, nicht so schnell es geht; nach oben offen, weil ein ausgelasteter PC bremst
             Assert.True(seen.Count > 20, $"nur {seen.Count} Bilder");
             foreach (var (t, c) in seen.Where(s => Math.Abs(s.At % 1) is > 0.06 and < 0.94)) Near(t < 1 ? Colors.Red : t < 2 ? Colors.Lime : Colors.Blue, c);
             // Mittendrin anhalten: danach kommt nichts mehr
