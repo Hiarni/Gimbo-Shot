@@ -129,6 +129,7 @@ public static class Grab
             if (!Native.IsWindowVisible(h) || Native.IsIconic(h)) return true;
             if ((Native.GetWindowLong(h, -20) & 0x20 /* WS_EX_TRANSPARENT: unsichtbare Überlagerungen */) != 0) return true;
             if (Native.DwmGetWindowAttribute(h, 14 /* CLOAKED */, out int cloaked, 4) == 0 && cloaked != 0) return true;
+            if (Native.GetWindowDisplayAffinity(h, out var hidden) && hidden == 0x11) return true; // auf dem Bild nicht zu sehen
             cls.Clear();
             Native.GetClassName(h, cls, cls.Capacity);
             if (cls.ToString() is "Progman" or "WorkerW") return true; // Desktop: dafür gibt es den ganzen Bildschirm

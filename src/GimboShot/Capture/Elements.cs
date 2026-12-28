@@ -22,7 +22,7 @@ public sealed class Elements : IDisposable
     ];
 
     private readonly Action<Chain> _found;
-    private readonly Action<Int32Rect[]>? _alike;
+    private readonly Action<IntPtr, Int32Rect[]>? _alike;
     private readonly AutoResetEvent _wake = new(false);
     private readonly Dictionary<AutomationElement, (long At, List<Node> Nodes)> _children = [];
     private readonly CacheRequest _cache = new() { TreeFilter = Automation.ControlViewCondition, AutomationElementMode = AutomationElementMode.Full };
@@ -31,7 +31,7 @@ public sealed class Elements : IDisposable
     private (IntPtr Window, int X, int Y, Int32Rect Rect)? _like;
     private volatile bool _stop;
 
-    public Elements(Action<Chain> found, Action<Int32Rect[]>? alike = null)
+    public Elements(Action<Chain> found, Action<IntPtr, Int32Rect[]>? alike = null)
     {
         _found = found;
         _alike = alike;
@@ -67,7 +67,7 @@ public sealed class Elements : IDisposable
             if (!_stop && like is { } l)
             {
                 var same = Alike(l.Window, l.X, l.Y, l.Rect);
-                if (!_stop) _alike?.Invoke(same);
+                if (!_stop) _alike?.Invoke(l.Window, same);
             }
             if (_stop || ask is not { } a) continue;
             var chain = Find(a.Window, a.X, a.Y);

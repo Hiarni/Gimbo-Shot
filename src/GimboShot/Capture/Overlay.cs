@@ -48,8 +48,7 @@ public sealed class Overlay : Window
         Loaded += (_, _) =>
         {
             Fit();
-            Activate();
-            Focus();
+            Front();
             Track();
         };
         MouseMove += (_, _) => Track();
@@ -95,6 +94,24 @@ public sealed class Overlay : Window
         };
     }
 
+    /// <summary>Windows verweigert den Vordergrund manchmal beim ersten Mal; ohne ihn kämen weder Esc noch die anderen Tasten an.</summary>
+    private async void Front()
+    {
+        var h = new WindowInteropHelper(this).Handle;
+        for (var i = 0; i < 10 && !_closing; i++)
+        {
+            if (i > 0)
+            {
+                await Task.Delay(40);
+                if (_closing) return;
+                Native.Nudge();
+            }
+            Activate();
+            Focus();
+            if (Native.GetForegroundWindow() == h) return;
+        }
+    }
+
     private void Fit()
     {
         var h = new WindowInteropHelper(this).Handle;
@@ -108,7 +125,7 @@ public sealed class Overlay : Window
         var p = Native.Mouse;
         _view.MoveTo(p.X - _all.X, p.Y - _all.Y, Keyboard.IsKeyDown(Key.Space), (Keyboard.Modifiers & ModifierKeys.Shift) != 0);
         if (_view.Mode != Pick.Element) return;
-        _elements ??= new(c => Dispatcher.BeginInvoke(() => _view.Show(c)), r => Dispatcher.BeginInvoke(() => _view.MarkAll(r)));
+        _elements ??= new(c => Dispatcher.BeginInvoke(() => _view.Show(c)), (win, r) => Dispatcher.BeginInvoke(() => _view.MarkAll(win, r)));
         _elements.Ask(_view.Target?.Handle ?? 0, p.X, p.Y);
     }
 
@@ -248,12 +265,28 @@ public sealed class OverlayView : Grid
 
     public bool Magnifier { get => _magnifier; set { _magnifier = value; _layer.InvalidateVisual(); } }
 
-    public Pick Mode { get => _mode; set { _mode = value; _level = 0; _chain = null; Marked.Clear(); _layer.InvalidateVisual(); } }
+    public Pick Mode { get => _mode; set { _mode = value; _level = 0; _chain = null; Marked.Clear(); _marks = null; _layer.InvalidateVisual(); } }
 
     // ---- Elemente
 
     /// <summary>Mit Strg gesammelte Elemente.</summary>
     public List<Outline> Marked { get; } = [];
+
+    // Umrisse der gesammelten Elemente und die Fläche ringsum: bei hunderten zu teuer, um sie bei jeder Mausbewegung neu zu rechnen
+    private (Geometry All, Geometry Around)? _marks;
+
+    private (Geometry All, Geometry Around) Marks()
+    {
+        if (_marks is { } known) return known;
+        var all = new GeometryGroup { FillRule = FillRule.Nonzero };
+        foreach (var p in Marked) all.Children.Add(p.Shape());
+        Geometry rest = new RectangleGeometry(new(0, 0, _all.Width, _all.Height));
+        if (Marked.Count > 0) rest = Geometry.Combine(rest, all, GeometryCombineMode.Exclude, null);
+        all.Freeze();
+        rest.Freeze();
+        _marks = (all, rest);
+        return (all, rest);
+    }
 
     /// <summary>Was Windows unter der Maus gefunden hat. Kommt etwas später als die Maus, darum gilt es nur, solange sie noch darauf steht.</summary>
     public void Show(Chain c)
@@ -288,15 +321,17 @@ public sealed class OverlayView : Grid
     }
 
     /// <summary>Gleichartige dazunehmen; was ein anderes Fenster verdeckt, bleibt weg.</summary>
-    public void MarkAll(Int32Rect[] rects)
+    /// <param name="window">Fenster, in dem gesucht wurde; die Maus kann inzwischen über einem anderen stehen.</param>
+    public void MarkAll(IntPtr window, Int32Rect[] rects)
     {
         if (_mode != Pick.Element) return;
         foreach (var r in rects)
         {
             int cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2;
-            if (_windows.FirstOrDefault(w => Inside(w.Rect, cx, cy)) is { } top && top != Target) continue;
+            if (_windows.FirstOrDefault(w => Inside(w.Rect, cx, cy)) is { } top && top.Handle != window) continue;
             if (OutlineOf(r) is { } o && !Marked.Contains(o)) Marked.Add(o);
         }
+        _marks = null;
         _layer.InvalidateVisual();
     }
 
@@ -340,12 +375,14 @@ public sealed class OverlayView : Grid
         if (Element is not { } e) return;
         if (!Marked.Contains(e)) Marked.Add(e);
         else if (!only) Marked.Remove(e);
+        _marks = null;
         _layer.InvalidateVisual();
     }
 
     public void Unmark()
     {
         Marked.Clear();
+        _marks = null;
         _layer.InvalidateVisual();
     }
 
@@ -400,7 +437,8 @@ public sealed class OverlayView : Grid
         }
         else if (Dragging && square)
         {
-            var d = Math.Max(Math.Abs(x - _sx), Math.Abs(y - _sy));
+            // Nur so weit, wie auf beiden Seiten Platz ist: sonst läge die Ecke außerhalb des Bildes
+            var d = Math.Min(Math.Max(Math.Abs(x - _sx), Math.Abs(y - _sy)), Math.Min(x < _sx ? _sx : _all.Width - 1 - _sx, y < _sy ? _sy : _all.Height - 1 - _sy));
             x = _sx + (x < _sx ? -d : d);
             y = _sy + (y < _sy ? -d : d);
         }
@@ -426,7 +464,7 @@ public sealed class OverlayView : Grid
         {
             double w = v._all.Width, h = v._all.Height, s = Grab.ScaleAt(v._x + v._all.X, v._y + v._all.Y);
             var sel = v.Selection;
-            if (v._mode == Pick.Element) Parts(dc, w, h, s);
+            if (v._mode == Pick.Element) Parts(dc, s);
             else if (sel.Width == 0) dc.DrawRectangle(Dim, null, new(0, 0, w, h));
             else
             {
@@ -453,14 +491,13 @@ public sealed class OverlayView : Grid
         private static readonly Brush Chosen = Frozen(Color.FromArgb(0x30, 0xF0, 0xA0, 0x70));
 
         /// <summary>Alles abdunkeln außer den gesammelten Elementen und dem unter der Maus, mit ihrer echten Rundung.</summary>
-        private void Parts(DrawingContext dc, double w, double h, double s)
+        private void Parts(DrawingContext dc, double s)
         {
             var hover = v.Element;
-            Geometry rest = new RectangleGeometry(new(0, 0, w, h));
-            foreach (var p in hover == null ? v.Marked : v.Marked.Append(hover)) rest = new CombinedGeometry(GeometryCombineMode.Exclude, rest, p.Shape());
-            dc.DrawGeometry(Dim, null, rest);
+            var (marks, rest) = v.Marks();
+            dc.DrawGeometry(Dim, null, hover == null || v.Marked.Contains(hover) ? rest : new CombinedGeometry(GeometryCombineMode.Exclude, rest, hover.Shape()));
             var pen = new Pen(Accent, Math.Max(1, Math.Round(1.5 * s)));
-            foreach (var p in v.Marked) dc.DrawGeometry(Chosen, pen, p.Shape());
+            if (v.Marked.Count > 0) dc.DrawGeometry(Chosen, pen, marks);
             if (hover == null) return;
             if (!v.Marked.Contains(hover)) dc.DrawGeometry(null, new Pen(Accent, pen.Thickness) { DashStyle = v.Marked.Count > 0 ? DashStyles.Dash : DashStyles.Solid }, hover.Shape());
             Label(dc, $"{hover.Rect.Width} × {hover.Rect.Height}", hover.Rect.X, hover.Rect.Y, hover.Rect.Y + hover.Rect.Height, s);

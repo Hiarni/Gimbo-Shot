@@ -63,10 +63,10 @@ internal static class Native
     [DllImport("user32.dll")] public static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
     [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint affinity);
+    [DllImport("user32.dll")] public static extern bool GetWindowDisplayAffinity(IntPtr hwnd, out uint affinity);
     [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out RECT r, int size);
     [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
     [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
-    [DllImport("dwmapi.dll")] public static extern int DwmFlush();
     [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint x, out uint y);
 
     [DllImport("user32.dll", SetLastError = true)] public static extern bool RegisterHotKey(IntPtr hwnd, int id, uint mods, uint vk);
@@ -78,6 +78,9 @@ internal static class Native
 
     /// <summary>Mausrad drehen, dort wo der Zeiger steht; negativ heißt nach unten.</summary>
     public static void Wheel(int delta) => MouseEvent(0x0800, 0, 0, delta, 0);
+
+    /// <summary>Mausereignis ohne Bewegung: wer zuletzt eine Eingabe hatte, darf ein Fenster nach vorn holen.</summary>
+    public static void Nudge() => MouseEvent(0x0001, 0, 0, 0, 0);
 
     public static POINT Mouse
     {

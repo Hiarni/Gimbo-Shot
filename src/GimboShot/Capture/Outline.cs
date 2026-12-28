@@ -70,15 +70,15 @@ public sealed record Outline(Int32Rect Rect, double[] Radii)
         int At(int x, int y) => ((bottom ? h - 1 - y : y) * w + (right ? w - 1 - x : x)) * 4;
         int n = Math.Min(w, h) / 2, corner = At(0, 0), edge = At(w / 2, 0);
         if (n < 2 || Diff(px, corner, edge) < 18) return 0; // kein sichtbarer Rand
-        double[] d = [px[edge] - px[corner], px[edge + 1] - px[corner + 1], px[edge + 2] - px[corner + 2]];
-        var len = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+        int d0 = px[edge] - px[corner], d1 = px[edge + 1] - px[corner + 1], d2 = px[edge + 2] - px[corner + 2];
+        double len = d0 * d0 + d1 * d1 + d2 * d2;
         bool Outside(int x, int y)
         {
             var i = At(x, y);
-            double[] c = [px[i] - px[corner], px[i + 1] - px[corner + 1], px[i + 2] - px[corner + 2]];
-            var t = (c[0] * d[0] + c[1] * d[1] + c[2] * d[2]) / len;
+            int c0 = px[i] - px[corner], c1 = px[i + 1] - px[corner + 1], c2 = px[i + 2] - px[corner + 2];
+            var t = (c0 * d0 + c1 * d1 + c2 * d2) / len;
             // Auch quer zur Richtung Hintergrund–Rand darf die Farbe nicht weit weg sein
-            var off = c[0] * c[0] + c[1] * c[1] + c[2] * c[2] - t * t * len;
+            var off = c0 * c0 + c1 * c1 + c2 * c2 - t * t * len;
             return t < 0.5 && off < 900;
         }
         var seen = new bool[n * n];
@@ -88,21 +88,36 @@ public sealed record Outline(Int32Rect Rect, double[] Radii)
         while (todo.TryPop(out var p))
         {
             count++;
-            foreach (var (x, y) in new[] { (p.X + 1, p.Y), (p.X - 1, p.Y), (p.X, p.Y + 1), (p.X, p.Y - 1) })
-            {
-                if (x < 0 || y < 0 || x >= n || y >= n || seen[y * n + x] || !Outside(x, y)) continue;
-                seen[y * n + x] = true;
-                todo.Push((x, y));
-            }
+            Try(p.X + 1, p.Y);
+            Try(p.X - 1, p.Y);
+            Try(p.X, p.Y + 1);
+            Try(p.X, p.Y - 1);
         }
+        void Try(int x, int y)
+        {
+            if (x < 0 || y < 0 || x >= n || y >= n || seen[y * n + x] || !Outside(x, y)) return;
+            seen[y * n + x] = true;
+            todo.Push((x, y));
+        }
+        // Je Zeile mitzählen, wie viele Pixel links davon Hintergrund sind: so kostet ein Radius nur eine Rechnung je Zeile
+        var left = new int[n * (n + 1)];
+        for (var y = 0; y < n; y++)
+            for (var x = 0; x < n; x++) left[y * (n + 1) + x + 1] = left[y * (n + 1) + x] + (seen[y * n + x] ? 1 : 0);
         double best = 0;
         var cost = count;
         for (var r = 1.0; r <= Math.Min(w, h) / 2.0; r += 0.5)
         {
             var wrong = 0;
             for (var y = 0; y < n && wrong < cost; y++)
-                for (var x = 0; x < n; x++)
-                    if (seen[y * n + x] != Cover(x, y, r) < 0.5) wrong++;
+            {
+                // Erste Spalte, die laut Kreis zum Element gehört; davor soll Hintergrund sein, danach keiner
+                var dy = r - y - 0.5;
+                var x = dy <= 0 ? 0 : Math.Clamp((int)(r - Math.Sqrt(Math.Max(0, r * r - dy * dy))), 0, n);
+                while (x > 0 && Cover(x - 1, y, r) >= 0.5) x--;
+                while (x < n && Cover(x, y, r) < 0.5) x++;
+                var row = y * (n + 1);
+                wrong += x - left[row + x] + left[row + n] - left[row + x];
+            }
             if (wrong < cost) (best, cost) = (r, wrong);
         }
         return best > 0 && cost <= 1 + count * 0.25 ? best : 0;

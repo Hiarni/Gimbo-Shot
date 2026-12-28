@@ -53,6 +53,15 @@ public class ElementTests
     });
 
     [Fact]
+    public void GrossesElementHaeltNichtAuf() => Wpf.Do(() =>
+    {
+        var img = Draw(3840, 2160, Colors.White, dc => dc.DrawRoundedRectangle(Brushes.Navy, null, new(20, 20, 3800, 2120), 700, 700));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.All(Outline.Of(img, new(20, 20, 3800, 2120)).Radii, r => Assert.InRange(r, 695, 705));
+        Assert.True(watch.ElapsedMilliseconds < 3000, $"{watch.ElapsedMilliseconds} ms");
+    });
+
+    [Fact]
     public void TextOhneRandBleibtRechteck() => Wpf.Do(() =>
     {
         var img = Draw(200, 60, Colors.White, dc => dc.DrawText(new FormattedText("Nur Text", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 24, Brushes.Black, 1), new(40, 12)));
@@ -101,7 +110,7 @@ public class ElementTests
             var info = Grab.Describe(new WindowInteropHelper(w).Handle)!;
             var view = new OverlayView(Grab.Pixels(all, false), all, [info]) { Mode = Pick.Element };
             Chain? chain = null;
-            using var find = new Elements(c => w.Dispatcher.BeginInvoke(() => view.Show(chain = c)), r => w.Dispatcher.BeginInvoke(() => view.MarkAll(r)));
+            using var find = new Elements(c => w.Dispatcher.BeginInvoke(() => view.Show(chain = c)), (win, r) => w.Dispatcher.BeginInvoke(() => view.MarkAll(win, r)));
             foreach (var button in new[] { a, b })
             {
                 var p = button.PointToScreen(new(button.ActualWidth / 2, button.ActualHeight / 2));

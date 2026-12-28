@@ -211,6 +211,31 @@ public class EditorTests
         Assert.Equal(new Int32Rect(50, 20, 60, 40), v.Selection);
     });
 
+    [Theory]
+    [InlineData(150, 80, 10, 90), InlineData(20, 80, 5, 5), InlineData(190, 10, 0, 99), InlineData(10, 95, 199, 0)]
+    public void QuadratBleibtImBild(int x, int y, int toX, int toY) => Wpf.Do(() =>
+    {
+        var v = new OverlayView(Wpf.Grid(200, 100), new(0, 0, 200, 100), []);
+        v.MoveTo(x, y, false, false);
+        v.Begin();
+        v.MoveTo(toX, toY, false, true);
+        Assert.Equal(v.Selection.Width, v.Selection.Height);
+        _ = v.ColorAt; // las sonst außerhalb des Bildes
+        v.Measure(new(200, 100));
+        v.Arrange(new(0, 0, 200, 100));
+        v.UpdateLayout();
+    });
+
+    [Fact]
+    public void GleichartigeGehoerenZumGefragtenFenster() => Wpf.Do(() =>
+    {
+        WindowInfo a = new(1, new(0, 0, 100, 100), "A", false, []), b = new(2, new(100, 0, 100, 100), "B", false, []);
+        var v = new OverlayView(Wpf.Plain(200, 100, Colors.White), new(0, 0, 200, 100), [a, b]) { Mode = Pick.Element };
+        v.MoveTo(150, 50, false, false); // Maus steht inzwischen über B
+        v.MarkAll(1, [new(10, 10, 20, 10), new(50, 10, 20, 10), new(120, 10, 20, 10)]);
+        Assert.Equal([10, 50], v.Marked.Select(m => m.Rect.X));
+    });
+
     // Nimmt wirklich auf, sieht sich aber nur Größe und Deckkraft an und hebt nichts auf
     [Fact]
     public void EchteAufnahme() => Wpf.Do(() =>

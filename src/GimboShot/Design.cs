@@ -56,7 +56,6 @@ public static class Design
         ["SubtleFillColorTertiaryBrush"] = "Press1",
     };
 
-    public static event Action? Changed;
     public static bool IsDark { get; private set; }
 
     public static bool WindowsIsDark
@@ -96,7 +95,6 @@ public static class Design
         app.Resources["CheckBoxCheckGlyphForeground"] = app.Resources["CheckBoxCheckGlyphForegroundPressed"] = Brushes.White; // wie die Schrift auf Kupfer
         foreach (var (key, from) in Fluent) app.Resources[key] = app.Resources[from];
         foreach (Window w in app.Windows) Frame(w);
-        Changed?.Invoke();
     }
 
     /// <summary>Hintergrund und Titelleiste eines Fensters in den Farben des Designs, samt Schriftglättung.</summary>
