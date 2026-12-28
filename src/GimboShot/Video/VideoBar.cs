@@ -220,7 +220,8 @@ public sealed class VideoBar : TrayPane
         {
             // Bis hierher ist alles da: damit weitermachen statt es zu verlieren
             App.Log(e);
-            Broke(e.Message);
+            if (Over) await Throw(); // inzwischen verworfen
+            else Broke(e.Message);
         }
     }
 
@@ -289,7 +290,7 @@ public sealed class VideoBar : TrayPane
         {
             App.Log(e);
         }
-        Recorder.Drop(_dir);
+        if (!App.Ending) Recorder.Drop(_dir);
     }
 
     /// <summary>Beim Start: was ein Absturz oder Stromausfall unterbrochen hat, wieder anbieten.</summary>

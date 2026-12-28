@@ -289,6 +289,7 @@ internal static class Pictures
         // Für das README: dieselbe Szene als kleines GIF
         Wait(film.Save(to("video-beispiel").Replace(".png", ".gif"), new(true, 0, film.Length, "normal", 720, 10)).ContinueWith(t => { t.GetAwaiter().GetResult(); return 0; }));
         App.Library.Add(file, L.T("Fähre buchen", "Book the ferry"), new DateTime(2026, 12, 28, 11, 3, 0), film.Width, film.Height);
+        foreach (var w in new[] { 160, 400 }) Wait(Task.Run(() => HistoryWindow.Thumb(file, w))); // sonst fehlt es auf dem Bild, wenn der PC gerade viel zu tun hat
     }
 
     private static void Rest(int ms)

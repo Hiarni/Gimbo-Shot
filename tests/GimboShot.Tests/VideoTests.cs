@@ -155,12 +155,17 @@ public class VideoTests
             var seen = new List<(double At, Color Color)>();
             var ended = false;
             p.Shown += (b, t) => seen.Add((t, Wpf.At((System.Windows.Media.Imaging.BitmapSource)b, 160, 100)));
-            p.Ended += () => ended = true;
-            var clock = Stopwatch.StartNew();
+            var clock = new Stopwatch(); // ab dem ersten Bild: wie schnell FFmpeg startet, hängt vom PC ab
+            p.Shown += (_, _) => clock.Start();
+            p.Ended += () =>
+            {
+                clock.Stop(); // nicht erst nach dem Warten: dort kann ein anderer Test dazwischenkommen
+                ended = true;
+            };
             _ = p.Play(0.5, 2.5);
             LiveTests.Pump(() => ended, 15000);
             Assert.True(ended);
-            Assert.InRange(clock.Elapsed.TotalSeconds, 1.8, 6); // in Echtzeit, nicht so schnell es geht
+            Assert.InRange(clock.Elapsed.TotalSeconds, 1.7, 4); // in Echtzeit, nicht so schnell es geht
             Assert.True(seen.Count > 20, $"nur {seen.Count} Bilder");
             foreach (var (t, c) in seen.Where(s => Math.Abs(s.At % 1) is > 0.06 and < 0.94)) Near(t < 1 ? Colors.Red : t < 2 ? Colors.Lime : Colors.Blue, c);
             // Mittendrin anhalten: danach kommt nichts mehr
@@ -320,6 +325,24 @@ public class VideoTests
             Assert.Equal(before, Takes);
             Assert.False(VideoBar.Running);
         }
+    });
+
+    [LiveFact(Quiet = true)]
+    public void VerworfenWaehrendDasFortsetzenScheitert() => Bar(area =>
+    {
+        var before = Takes;
+        var b = VideoBar.Begin(area, "Test");
+        Idle(() => State(b) == "Running", 15000);
+        b.PauseForTest();
+        Idle(() => State(b) == "Paused", 15000);
+        var take = Takes.Except(before).Single();
+        foreach (var n in new[] { "", Recorder.Soft }) Directory.CreateDirectory(Path.Combine(take, "002" + n + ".mkv")); // dorthin kann FFmpeg nicht schreiben
+        b.PauseForTest();
+        Assert.True(b.Discard());
+        var gone = b.Gone();
+        Idle(() => gone.IsCompleted, 25000);
+        Assert.True(gone.IsCompletedSuccessfully);
+        Assert.Equal(before, Takes);
     });
 
     [LiveFact(Quiet = true)]

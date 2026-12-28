@@ -172,12 +172,24 @@ public sealed class Library
         }
     }
 
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern bool GetVolumeNameForVolumeMountPoint(string mount, System.Text.StringBuilder name, uint length);
+
+    /// <summary>In den Eigenschaften des Papierkorbs lässt er sich je Laufwerk abschalten, auch dann löscht Windows sofort endgültig.</summary>
+    private static bool BinOff(string root)
+    {
+        var name = new System.Text.StringBuilder(64);
+        if (!GetVolumeNameForVolumeMountPoint(root, name, 64) || name.ToString() is not { } n || n.IndexOf('{') is var i && i < 0) return false;
+        using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\" + n[i..].TrimEnd('\\'));
+        return k?.GetValue("NukeOnDelete") is 1;
+    }
+
     /// <summary>Netzlaufwerke und Sticks haben keinen Papierkorb von Windows: dort löschte Windows ohne Rückfrage endgültig.</summary>
     internal static bool HasWindowsBin(string path)
     {
         try
         {
-            return Path.GetPathRoot(Path.GetFullPath(path)) is { Length: > 0 } root && !root.StartsWith(@"\\") && new DriveInfo(root).DriveType == DriveType.Fixed;
+            return Path.GetPathRoot(Path.GetFullPath(path)) is { Length: > 0 } root && !root.StartsWith(@"\\") && new DriveInfo(root).DriveType == DriveType.Fixed && !BinOff(root);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
