@@ -687,7 +687,12 @@ public sealed class EditorWindow : Window
     private async Task<bool> Export(string target)
     {
         EndText();
-        if (target == "file" && _projectPath != null) return SaveTo(_projectPath); // ein geöffnetes Projekt bleibt ein Projekt
+        if (target == "file" && _projectPath != null) // ein geöffnetes Projekt bleibt ein Projekt
+        {
+            if (!SaveTo(_projectPath)) return false;
+            if (App.Settings.CloseAfterExport && !_closing) Close();
+            return true;
+        }
         _lastChange = default;
         var revision = Doc.Revision; // während E-Mail oder Programm läuft, kann weitergezeichnet werden
         var shot = new Shot(Doc.Flatten(), _shot.Title);

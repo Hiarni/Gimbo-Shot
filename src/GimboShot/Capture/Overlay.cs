@@ -438,8 +438,8 @@ public sealed class OverlayView : Grid
         y = Math.Clamp(y, 0, _all.Height - 1);
         if (Dragging && shift) // Leertaste beim Ziehen: den ganzen Bereich verschieben
         {
-            _sx += x - _x;
-            _sy += y - _y;
+            _sx = Math.Clamp(_sx + x - _x, 0, _all.Width - 1);
+            _sy = Math.Clamp(_sy + y - _y, 0, _all.Height - 1);
         }
         else if (Dragging && square)
         {

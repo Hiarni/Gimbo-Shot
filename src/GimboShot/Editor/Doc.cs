@@ -95,8 +95,8 @@ public sealed class Doc(BitmapSource image)
     private bool Covered(Func<Shape, bool> stays) => Shapes.Where((s, i) => stays(s) && Shapes.Skip(i + 1).Any(c => Covers(c, s) && c.Bounds.IntersectsWith(s.Bounds))).Any();
 
     // Ein dünner Rahmen oder Pfeil verdeckt nichts, ein Strich ab halber Schrifthöhe schon
-    private static bool Covers(Shape c, Shape text) => c.Kind is Kind.Obscure or Kind.Image || Filled(c)
-        || !c.IsFilter && Painter.Color(c.Stroke).A > 0 && c.Thick >= text.Size / 2;
+    private static bool Covers(Shape c, Shape text) => c.IsFilter || c.Kind == Kind.Image || Filled(c) // auch ein schwarzer Textmarker verdeckt
+        || Painter.Color(c.Stroke).A > 0 && c.Thick >= text.Size / 2;
 
     private static bool Filled(Shape s) => s.Kind is Kind.Rect or Kind.Ellipse or Kind.Text or Kind.Bubble or Kind.Counter && Painter.Color(s.Fill).A > 0;
 

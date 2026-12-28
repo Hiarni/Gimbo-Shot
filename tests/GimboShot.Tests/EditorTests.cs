@@ -227,6 +227,19 @@ public class EditorTests
     });
 
     [Fact]
+    public void AnkerBleibtBeimVerschiebenImBild() => Wpf.Do(() =>
+    {
+        var v = new OverlayView(Wpf.Grid(200, 100), new(0, 0, 200, 100), []);
+        v.MoveTo(150, 5, false, false);
+        v.Begin();
+        v.MoveTo(10, 50, false, false);
+        v.MoveTo(160, 50, true, false);
+        v.MoveTo(160, 0, false, true);
+        _ = v.ColorAt;
+        Assert.True(v.Selection is { Width: > 0, Height: > 0 });
+    });
+
+    [Fact]
     public void GleichartigeGehoerenZumGefragtenFenster() => Wpf.Do(() =>
     {
         WindowInfo a = new(1, new(0, 0, 100, 100), "A", false, []), b = new(2, new(100, 0, 100, 100), "B", false, []);

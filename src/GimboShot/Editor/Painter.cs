@@ -17,7 +17,7 @@ public static class Painter
         {
             return (Color)ColorConverter.ConvertFromString(hex);
         }
-        catch (Exception e) when (e is FormatException or NullReferenceException or NotSupportedException)
+        catch (Exception e) when (e is FormatException or NullReferenceException or NotSupportedException or InvalidOperationException or ArgumentException or OverflowException)
         {
             return Colors.Transparent;
         }

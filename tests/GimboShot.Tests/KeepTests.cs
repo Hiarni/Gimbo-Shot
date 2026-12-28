@@ -149,6 +149,41 @@ public class KeepTests
     });
 
     [Fact]
+    public void SchwarzerTextmarkerDecktWeiter() => Wpf.Do(() =>
+    {
+        var doc = new Doc(Wpf.Plain(400, 300, Colors.White));
+        doc.Shapes.Add(new() { Kind = Kind.Text, Text = "MMMMMM", Size = 24, Stroke = "#FFFF0000", X = 60, Y = 60, W = 200, H = 34, Thick = 0, Shadow = false });
+        var s = Box(Kind.Highlight, 50, 50, 230, 60);
+        s.Filter = Filter.Marker;
+        doc.Shapes.Add(s);
+        Assert.False(Has(doc.Flatten(), Colors.Red));
+        doc.Rotate(true);
+        Assert.False(Has(doc.Flatten(), Colors.Red));
+    });
+
+    [Theory]
+    [InlineData("sc#1,2"), InlineData("Unsinn"), InlineData(""), InlineData("ContextColor x")]
+    public void UnsinnigeFarbeWirftNicht(string c) => Wpf.Do(() => _ = Painter.Color(c));
+
+    // Während ein Ziel noch arbeitet, zeichnet man weiter: das Neue ist damit nicht gespeichert
+    [Fact]
+    public void WeitergezeichnetesGiltNichtAlsGespeichert() => InEditor(w =>
+    {
+        var all = Application.Current.Windows.OfType<EditorWindow>().ToArray();
+        var wait = (Window)Activator.CreateInstance(typeof(Capture.Overlay), BindingFlags.NonPublic | BindingFlags.Instance, null,
+            [Wpf.Plain(5, 5, Colors.White), new Int32Rect(0, 0, 5, 5), new List<Capture.WindowInfo>(), Capture.Pick.Region, null], null)!; // offene Auswahl: das Ziel wartet
+        var run = w.ExportForTest("editor");
+        Assert.False(run.IsCompleted);
+        w.Doc.Mark();
+        w.Doc.Shapes.Add(Box(Kind.Rect, 5, 5, 10, 10));
+        wait.Close();
+        LiveTests.Pump(() => run.IsCompleted, 5000);
+        Assert.True(run.Result);
+        Assert.True(Dirty(w));
+        foreach (var e in Application.Current.Windows.OfType<EditorWindow>().Except(all).ToArray()) e.Close();
+    });
+
+    [Fact]
     public void DickerStrichDecktWeiter() => Wpf.Do(() =>
     {
         var doc = new Doc(Wpf.Plain(400, 300, Colors.White));
@@ -346,9 +381,12 @@ public class KeepTests
         high.Filter = Filter.Marker;
         w.Doc.Shapes.AddRange([high, cover]);
         w.Surface.Pick(high, cover);
-        var change = typeof(EditorWindow).GetMethods(BindingFlags.NonPublic | BindingFlags.Instance).Single(m => m.Name == "Change" && m.GetParameters().Length == 3);
-        change.Invoke(w, ["filter", (Kind?)Kind.Highlight, (Action<Shape>)(s => s.Filter = Filter.Grayscale)]);
-        Assert.Equal((Filter.Grayscale, Filter.Pixelate), (high.Filter, cover.Filter));
-        Assert.False(App.Settings.Styles.ContainsKey("Obscure"));
+        w.UpdateLayout();
+        // Über den echten Umschalter in der Leiste, je nachdem, welches der beiden sie zeigt
+        static IEnumerable<DependencyObject> All(DependencyObject o) => Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(o)).Select(i => VisualTreeHelper.GetChild(o, i)).SelectMany(c => All(c).Prepend(c));
+        var other = All(w).OfType<RadioButton>().Single(r => r.Content is "Graustufen" or "Weichzeichnen");
+        other.IsChecked = true;
+        Assert.Equal((string)other.Content == "Graustufen" ? (Filter.Grayscale, Filter.Pixelate) : (Filter.Marker, Filter.Blur), (high.Filter, cover.Filter));
+        Assert.Single(App.Settings.Styles);
     });
 }
