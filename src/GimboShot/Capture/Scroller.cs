@@ -20,22 +20,26 @@ public static class Scroller
     /// <param name="stop">Zusätzlicher Abbruch neben Esc, für Tests.</param>
     public static async Task<(BitmapSource Image, Ending End)> Run(Int32Rect area, IntPtr window, Func<bool>? stop = null)
     {
-        bool Esc() => (Native.GetAsyncKeyState(0x1B) & 0x8000) != 0 || stop?.Invoke() == true;
+        var stopped = false;
+        // Auch ein kurzer Tipp zwischen zwei Abfragen zählt (unterstes Bit: seit der letzten Abfrage gedrückt)
+        bool Esc() => stopped |= (Native.GetAsyncKeyState(0x1B) & 0x8001) != 0 || stop?.Invoke() == true;
         // Mit gehaltener Strg-Taste würde das Rad zoomen
         for (var i = 0; i < 40 && new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C }.Any(k => (Native.GetAsyncKeyState(k) & 0x8000) != 0); i++) await Task.Delay(50);
         var back = Native.Mouse;
         var note = new Note(area);
+        var s = new Stitcher(area.Width, area.Height);
         try
         {
+            Native.GetAsyncKeyState(0x1B); // ein Esc von vorhin gilt nicht mehr
             note.Show();
             if (window != 0) Native.SetForegroundWindow(window);
             int cx = area.X + area.Width / 2, cy = area.Y + area.Height / 2;
             Native.SetCursorPos(cx, cy);
             await Task.Delay(250); // Hervorhebungen unter der Maus zur Ruhe kommen lassen
-            var s = new Stitcher(area.Width, area.Height);
             var frame = Pixels(area);
             s.Add(frame);
             int notches = 1, still = 0;
+            var torn = false; // Anschluss verloren und seither nichts Neues dazugekommen
             var perNotch = 0.0;
             for (var round = 0; ; round++)
             {
@@ -47,11 +51,12 @@ public static class Scroller
                     if (i > 0) await Task.Delay(20); // zu schnell hintereinander zählt mancher Programmrahmen nur als eine Raste
                     Native.Wheel(-120);
                 }
-                s.Expected = (int)(perNotch * notches);
+                var want = (int)(perNotch * notches);
                 var gained = 0;
                 async Task<Step> Look()
                 {
                     frame = await Settled(area, frame, Esc);
+                    s.Expected = Math.Max(0, want - gained);
                     if (Esc()) return Step.Same; // mitten im Schritt: dieses Bild nicht mehr nehmen
                     var r = await Task.Run(() => s.Add(frame));
                     if (r == Step.Moved) gained += s.Moved;
@@ -59,33 +64,47 @@ public static class Scroller
                 }
                 var step = await Look();
                 // Auf einem ausgelasteten Rechner läuft das Scrollen nach: erst weiterdrehen, wenn der Schritt ganz angekommen ist
-                for (var i = 0; i < (still > 0 ? 1 : 4) && step != Step.Lost && gained < s.Expected * 0.8 && !Esc(); i++)
+                for (var i = 0; i < (still > 0 ? 1 : 4) && step != Step.Lost && gained < want * 0.8 && !Esc(); i++)
                 {
                     await Task.Delay(150);
                     step = await Look();
                 }
                 // Zu weit gesprungen: stückweise zurück, bis der Anschluss wieder passt
+                torn |= step == Step.Lost;
                 for (var i = 0; i < notches + 4 && step == Step.Lost && !Esc(); i++)
                 {
                     await Task.Delay(150);
                     if (i > 0) Native.Wheel(120);
                     step = await Look();
                 }
+                if (stopped) return (s.Result(), Ending.Stopped);
                 if (step == Step.Lost) return (s.Result(), Ending.Lost);
-                if (step == Step.Back) notches = 1; // von hier in kleinen Schritten wieder heran
+                if (step == Step.Back || torn) notches = 1; // von hier in kleinen Schritten wieder heran
                 if (gained == 0 && step != Step.Back)
                 {
-                    if (++still >= 3) return (s.Result(), Ending.Bottom);
+                    if (++still >= 3) return (s.Result(), torn ? Ending.Lost : Ending.Bottom);
                     await Task.Delay(250); // viele Seiten laden am Ende nach
                     continue;
                 }
                 still = 0;
                 if (gained == 0) continue;
+                if (torn)
+                {
+                    // Den Abriss hinter sich lassen, dann erst wieder größere Schritte
+                    torn = false;
+                    note.Tell(s.Height);
+                    continue;
+                }
                 note.Tell(s.Height);
                 perNotch = Math.Max(perNotch, (double)gained / notches);
                 // Gut die Hälfte überlappen lassen, damit die Naht sicher sitzt
                 notches = Math.Clamp((int)(area.Height * 0.45 / perNotch), 1, 12);
             }
+        }
+        catch (InvalidOperationException e) when (s.Height > 0)
+        {
+            App.Log(e); // Bildschirm gesperrt oder Abfrage der Benutzerkontensteuerung: behalten, was schon da ist
+            return (s.Result(), Ending.Lost);
         }
         finally
         {

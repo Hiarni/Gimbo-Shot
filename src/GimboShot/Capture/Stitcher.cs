@@ -128,8 +128,8 @@ public sealed class Stitcher(int width, int height)
             score[d] = all >= 6 ? hit / all : 0;
         });
         var best = score.Max();
-        // Bei gleichmäßigen Mustern (Tabellen) passen mehrere: der Schritt wie zuletzt ist dann der wahrscheinlichste
-        var near = Enumerable.Range(0, score.Length).Where(d => score[d] >= best - 0.02).ToArray();
+        // Bei gleichmäßigen Mustern (Tabellen) passen mehrere gleich gut: der Schritt wie zuletzt ist dann der wahrscheinlichste
+        var near = Enumerable.Range(0, score.Length).Where(d => score[d] >= best - 0.002).ToArray();
         return (Moved > 0 ? near.MinBy(d => Math.Abs(d - Expected)) : near.MaxBy(d => score[d]), best);
     }
 

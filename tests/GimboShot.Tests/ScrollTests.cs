@@ -106,6 +106,58 @@ public class ScrollTests
         Assert.Equal(H, s.Result().PixelHeight);
     });
 
+    // Tabelle, in der sich die Zeilen kaum unterscheiden: der beste Treffer zählt, nicht der erwartete Weg
+    [Fact]
+    public void FastGleicheZeilenSitzenGenau() => Wpf.Do(() =>
+    {
+        const int total = 1200;
+        var page = Filters.Pixels(Wpf.Plain(W, total, Colors.White));
+        void Box(int x, int y, int w, int h) { for (var yy = y; yy < y + h; yy++) page.AsSpan((yy * W + x) * 4, w * 4).Fill(20); }
+        for (var i = 0; i * 24 + 20 < total; i++)
+        {
+            Box(20, i * 24 + 6, 300, 12);
+            if (i % 9 == 4) Box(330, i * 24 + 6, 30, 12); // nur jede neunte Zeile sieht anders aus
+        }
+        var s = new Stitcher(W, H) { Expected = 120 };
+        s.Add(Frame(page, 0));
+        Assert.Equal(Step.Moved, s.Add(Frame(page, 96)));
+        Assert.Equal(96, s.Moved);
+    });
+
+    // Springt weiter, als der Ausschnitt hoch ist: das darf nicht als „Ende erreicht“ gelten
+    [LiveFact]
+    public void SprungIstNichtDasEnde() => Wpf.Do(() =>
+    {
+        var list = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = new Image { Source = Filters.Image(Page(2600), W, 2600), Stretch = Stretch.None, HorizontalAlignment = HorizontalAlignment.Left } };
+        var w = new Window { WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, Topmost = true, Left = 60, Top = 60, Content = list };
+        var y = 0;
+        list.PreviewMouseWheel += (_, e) =>
+        {
+            e.Handled = true;
+            y = e.Delta < 0 ? y >= 600 ? 1600 : y + 60 : y >= 1600 ? 600 : Math.Max(0, y - 60);
+            list.ScrollToVerticalOffset(y);
+        };
+        w.SourceInitialized += (_, _) =>
+        {
+            var k = 1 / HwndSource.FromHwnd(new WindowInteropHelper(w).Handle).CompositionTarget.TransformToDevice.M11;
+            list.LayoutTransform = new ScaleTransform(k, k);
+            (w.Width, w.Height) = (W * k, 420 * k);
+        };
+        try
+        {
+            w.Show();
+            LiveTests.Pump(() => false, 400);
+            var info = Grab.Describe(new WindowInteropHelper(w).Handle)!;
+            var run = Scroller.Run(info.Rect, info.Handle);
+            LiveTests.Pump(() => run.IsCompleted, 40000);
+            Assert.Equal((Ending.Lost, 600 + 420), (run.Result.End, run.Result.Image.PixelHeight));
+        }
+        finally
+        {
+            w.Close();
+        }
+    });
+
     // Bewegt kurz die echte Maus, darum nur auf Wunsch: GIMBO_SHOT_LIVE=1
     [LiveFact]
     public void EchtesFenster() => Wpf.Do(() =>
