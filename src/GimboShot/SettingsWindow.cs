@@ -20,6 +20,7 @@ public sealed class SettingsWindow : Window
     private static (string Id, string Glyph, string Name, string Sub)[] Pages =>
     [
         ("capture", "\uE722", L.T("Aufnahme", "Capture"), L.T("Was auf das Bild kommt", "What ends up in the picture")),
+        ("video", "\uE714", "Video", L.T("Bildschirm mit Ton aufnehmen", "Record the screen with sound")),
         ("after", "\uE72A", L.T("Danach", "Afterwards"), L.T("Wohin eine Aufnahme geht", "Where a capture goes")),
         ("save", "\uE74E", L.T("Speichern", "Saving"), L.T("Ordner, Name und Format", "Folder, name and format")),
         ("history", "\uE81C", L.T("Verlauf", "History"), L.T("Alte Aufnahmen, Fristen und Papierkorb", "Old captures, time limits and recycle bin")),
@@ -105,6 +106,7 @@ public sealed class SettingsWindow : Window
         foreach (var g in id switch
                  {
                      "capture" => Capture(),
+                     "video" => VideoPage(),
                      "after" => After(),
                      "save" => Saving(),
                      "history" => HistoryPage(),
@@ -156,6 +158,26 @@ public sealed class SettingsWindow : Window
             Ui.Row("\uE7F4", L.T("Bild je Klick", "Image per click"), L.T("Das Fenster, in das geklickt wird, oder der ganze Bildschirm", "The window that is clicked or the full screen"),
                 Ui.Segments([(false, L.T("Fenster", "Window")), (true, L.T("Bildschirm", "Screen"))], S.GuideScreen, Save<bool>(v => S.GuideScreen = v))),
             Ui.Row("\uE8B0", L.T("Klickstelle markieren", "Mark the click"), L.T("Roter Ring dort, wo geklickt wurde", "Red ring where the click happened"), Sw(S.GuideMark, v => S.GuideMark = v)));
+    }
+
+    // ---- Video
+
+    private static IEnumerable<UIElement> VideoPage()
+    {
+        yield return Ui.Group(L.T("Bild", "Picture"),
+            Ui.Row("\uE916", L.T("Bilder pro Sekunde", "Frames per second"), L.T("60 für Spiele und schnelle Bewegung, sonst reichen 30", "60 for games and fast motion, otherwise 30 is enough"),
+                Ui.Segments([(15, "15"), (30, "30"), (60, "60")], S.VideoFps, Save<int>(v => S.VideoFps = v))),
+            Ui.Row("\uE9E9", L.T("Qualität", "Quality"), L.T("Höher heißt schärfer, aber größere Dateien", "Higher means sharper but larger files"),
+                Ui.Segments([("small", L.T("Klein", "Small")), ("normal", L.T("Normal", "Normal")), ("high", L.T("Hoch", "High"))], S.VideoQuality, Save<string>(v => S.VideoQuality = v))),
+            Ui.Row("\uE8B0", L.T("Mauszeiger mit aufnehmen", "Include the mouse pointer"), null, Sw(S.VideoCursor, v => S.VideoCursor = v)));
+        yield return Ui.Group(L.T("Ton", "Sound"),
+            Ui.Row("\uE767", L.T("Ton vom PC", "PC sound"), L.T("Alles, was gerade aus den Lautsprechern kommt", "Everything the speakers are playing"), Sw(S.VideoSound, v => S.VideoSound = v)),
+            Ui.Row("\uE720", L.T("Mikrofon", "Microphone"), L.T("Das Standardgerät für Gespräche in Windows", "The Windows default device for calls"), Sw(S.VideoMicrophone, v => S.VideoMicrophone = v)));
+        yield return Ui.Group(L.T("Ablauf", "How it works"),
+            Ui.Row("\uE823", "Countdown", L.T("Zählt im gewählten Bereich herunter", "Counts down inside the chosen region"),
+                Ui.Segments(new[] { 0, 3, 5, 10 }.Append(S.VideoCountdown).Distinct().Order().Select(n => (n, n == 0 ? L.T("Aus", "Off") : n + " s")), S.VideoCountdown, Save<int>(v => S.VideoCountdown = v))),
+            Ui.Row("\uE72A", L.T("Danach", "Afterwards"), L.T("Ansehen, kürzen und als MP4 oder GIF speichern, oder gleich als MP4 ablegen", "View, trim and save as MP4 or GIF, or store it as MP4 right away"),
+                Ui.Segments([("view", L.T("Ansehen", "View")), ("save", L.T("Gleich speichern", "Save at once"))], S.VideoThen, Save<string>(v => S.VideoThen = v))));
     }
 
     // ---- Danach
@@ -364,11 +386,11 @@ public sealed class SettingsWindow : Window
 
         if (S.KeepHistory && S.HistoryDays > 0)
             yield return Ui.Group(L.T("Aufräumen", "Tidying up"),
-                Ui.Row("\uEA99", L.T("Alte Bilder auch löschen", "Delete old images too"), L.T($"Nach {S.HistoryDays} Tagen auch die gespeicherte Datei, sofern sie seither nicht geändert wurde", $"After {S.HistoryDays} days the saved file goes too, unless it changed since"), Sw(S.DeleteOldFiles, v =>
+                Ui.Row("\uEA99", L.T("Alte Dateien auch löschen", "Delete old files too"), L.T($"Nach {S.HistoryDays} Tagen auch die gespeicherte Datei, sofern sie seither nicht geändert wurde", $"After {S.HistoryDays} days the saved file goes too, unless it changed since"), Sw(S.DeleteOldFiles, v =>
                 {
                     var n = lib.Expired(S.HistoryDays, DateTime.Now).Count;
                     var where = S.TrashMode == "own" ? L.T("in den Papierkorb", "to the recycle bin") : S.TrashMode == "windows" ? L.T("in den Papierkorb von Windows", "to the Windows recycle bin") : L.T("endgültig gelöscht, der Papierkorb ist abgeschaltet", "deleted permanently, the recycle bin is off");
-                    if (v && Ui.Ask(this, L.T("Alte Bilder von selbst löschen?", "Delete old images automatically?"), L.T($"Bilder aus dem Verlauf, die älter als {S.HistoryDays} Tage sind, kommen {where}. Gerade wären das {n}.", $"Images in the history older than {S.HistoryDays} days go {where}. Right now that would be {n}."),
+                    if (v && Ui.Ask(this, L.T("Alte Dateien von selbst löschen?", "Delete old files automatically?"), L.T($"Aufnahmen aus dem Verlauf, die älter als {S.HistoryDays} Tage sind, kommen {where}. Gerade wären das {n}.", $"Captures in the history older than {S.HistoryDays} days go {where}. Right now that would be {n}."),
                             L.T("Einschalten", "Turn on"), L.T("Abbrechen", "Cancel")) != 0) v = false;
                     S.DeleteOldFiles = v;
                     Again("history");
@@ -376,17 +398,17 @@ public sealed class SettingsWindow : Window
 
         var bin = lib.Trash.Count;
         yield return Ui.Group(L.T("Papierkorb", "Recycle bin"),
-            Ui.Row("\uE74D", L.T("Gelöschte Bilder", "Deleted images"), S.TrashMode == "own" ? L.T("Bleiben eine Zeit lang im Verlauf unter „Papierkorb“", "Stay in the history under “Recycle bin” for a while") : S.TrashMode == "windows" ? L.T("Kommen in den Papierkorb von Windows", "Go to the Windows recycle bin") : L.T("Sind sofort endgültig weg", "Are gone for good at once"),
+            Ui.Row("\uE74D", L.T("Gelöschte Aufnahmen", "Deleted captures"), S.TrashMode == "own" ? L.T("Bleiben eine Zeit lang im Verlauf unter „Papierkorb“", "Stay in the history under “Recycle bin” for a while") : S.TrashMode == "windows" ? L.T("Kommen in den Papierkorb von Windows", "Go to the Windows recycle bin") : L.T("Sind sofort endgültig weg", "Are gone for good at once"),
                 Ui.Segments([("own", "Gimbo Shot"), ("windows", "Windows"), ("none", L.T("Aus", "Off"))], S.TrashMode, v =>
                 {
                     // Aufräumen ohne Papierkorb hieße: Bilder verschwinden von selbst für immer
-                    if (v == "none" && S.DeleteOldFiles && Ui.Ask(this, L.T("Papierkorb abschalten?", "Turn off the recycle bin?"), L.T("„Alte Bilder auch löschen“ ist an. Solche Bilder wären dann sofort endgültig weg.", "“Delete old images too” is on. Such images would then be gone for good at once."), L.T("Abschalten", "Turn off"), L.T("Abbrechen", "Cancel")) != 0) v = S.TrashMode;
+                    if (v == "none" && S.DeleteOldFiles && Ui.Ask(this, L.T("Papierkorb abschalten?", "Turn off the recycle bin?"), L.T("„Alte Dateien auch löschen“ ist an. Solche Aufnahmen wären dann sofort endgültig weg.", "“Delete old files too” is on. Such captures would then be gone for good at once."), L.T("Abschalten", "Turn off"), L.T("Abbrechen", "Cancel")) != 0) v = S.TrashMode;
                     S.TrashMode = v;
                     S.Save();
                     Again("history");
                 })),
             S.TrashMode == "own" || bin > 0 ? Ui.Row("\uE787", L.T("Endgültig löschen", "Delete permanently"), L.T("Leert den Papierkorb von selbst", "Empties the bin automatically"), Days(S.TrashDays, 30, L.T("Nie", "Never"), v => S.TrashDays = v)) : null,
-            bin > 0 ? Ui.Row(null, bin == 1 ? L.T("1 Bild im Papierkorb", "1 image in the bin") : L.T($"{bin} Bilder im Papierkorb", $"{bin} images in the bin"), null, Ui.Button(null, L.T("Anzeigen", "Show"), () => App.ShowHistory(trash: true))) : null);
+            bin > 0 ? Ui.Row(null, bin == 1 ? L.T("1 Aufnahme im Papierkorb", "1 capture in the bin") : L.T($"{bin} Aufnahmen im Papierkorb", $"{bin} captures in the bin"), null, Ui.Button(null, L.T("Anzeigen", "Show"), () => App.ShowHistory(trash: true))) : null);
     }
 
     private static string ClearText(int own) => L.T("Gespeicherte Bilder bleiben, wo sie sind.", "Saved images stay where they are.")
@@ -559,6 +581,7 @@ public sealed class SettingsWindow : Window
             Key("\uE7F4", L.T("Ganzer Bildschirm", "Full screen"), null, S.KeyScreen, v => S.KeyScreen = v),
             Key("\uE8D2", L.T("Text vom Bildschirm holen", "Grab text from screen"), L.T("Bereich wählen, der Text landet in der Zwischenablage", "Pick a region, the text goes to the clipboard"), S.KeyText, v => S.KeyText = v),
             Key("\uED14", L.T("QR-Code lesen", "Read QR code"), L.T("Bereich wählen, der Inhalt landet in der Zwischenablage", "Pick a region, the content goes to the clipboard"), S.KeyCode, v => S.KeyCode = v),
+            Key("\uE714", "Video", L.T("Bereich wählen und aufnehmen, noch einmal drücken ist fertig", "Pick a region and record, press again to finish"), S.KeyVideo, v => S.KeyVideo = v),
             Key("\uE8FD", L.T("Anleitung aufzeichnen", "Record a guide"), L.T("Jeder Klick wird ein Schritt, noch einmal drücken ist fertig", "Every click becomes a step, press again to finish"), S.KeyGuide, v => S.KeyGuide = v),
             Key("\uE8AB", L.T("Vorher/Nachher", "Before/after"), L.T("Zweimal drücken, dazwischen etwas ändern", "Press twice, change something in between"), S.KeyCompare, v => S.KeyCompare = v),
             Key("\uE81C", L.T("Verlauf öffnen", "Open history"), null, S.KeyHistory, v => S.KeyHistory = v));

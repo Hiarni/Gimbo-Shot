@@ -14,7 +14,8 @@ internal static class Pictures
 {
     private const double Scale = 1.5;
 
-    public static void Make(string folder)
+    /// <param name="only">z. B. „dark-de“: nur diese Fassung, so lassen sich alle zugleich zeichnen.</param>
+    public static void Make(string folder, string? only = null)
     {
         TrayPane.Offscreen = true;
         Directory.CreateDirectory(folder);
@@ -23,8 +24,8 @@ internal static class Pictures
             L.Use(lang);
             foreach (var theme in new[] { "dark", "light", "warm" })
             {
-                if (lang == "en" && theme != "dark") continue;
-                var demo = Path.Combine(folder, "beispiel-" + lang);
+                if (lang == "en" && theme != "dark" || only != null && only != theme + "-" + lang) continue;
+                var demo = Path.Combine(folder, "beispiel-" + theme + "-" + lang);
                 var desk = Desk();
                 if (Directory.Exists(demo)) Directory.Delete(demo, true);
                 App.Library = new Services.Library(Path.Combine(demo, "liste"));
@@ -38,9 +39,10 @@ internal static class Pictures
                 }
                 Design.Apply(theme);
                 string To(string n) => Path.Combine(folder, $"{n}-{theme}-{lang}.png");
-                foreach (var page in new[] { "capture", "after", "save", "keys", "editor", "look", "info" })
+                foreach (var page in new[] { "capture", "video", "after", "save", "keys", "editor", "look", "info" })
                     Shoot(new SettingsWindow(page) { Width = 940, Height = 660 }, To("einstellungen-" + page));
-                Shoot(new Flyout(), To("karte"));
+                if (theme == "dark") Movie(desk, demo, To);
+                ShootSlow(new Flyout(), To("karte"));
                 News(desk, demo, To);
                 Shoot(new TrayMenu(), To("menue"));
                 Shoot(new TargetMenu(new Shot(Grab.Crop(desk, new(180, 110, 860, 560)), "Test")), To("auswahl"));
@@ -242,6 +244,51 @@ internal static class Pictures
         System.Windows.Documents.TextElement.SetForeground(form, (Brush)Application.Current.FindResource("Text1"));
         form.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
         Render(form, form.DesiredSize, to("vorlage"), Scale);
+    }
+
+    /// <summary>Beispielfilm aus dem erfundenen Schreibtisch: die Maus wandert zum Knopf und klickt.</summary>
+    private static void Movie(BitmapSource desk, string demo, Func<string, string> to)
+    {
+        static T Wait<T>(Task<T> t)
+        {
+            while (!t.IsCompleted) Rest(20);
+            return t.GetAwaiter().GetResult();
+        }
+        var dir = Directory.CreateDirectory(Path.Combine(demo, "film")).FullName;
+        BitmapSource At(int i) => Paint(1280, 800, dc =>
+        {
+            dc.DrawImage(desk, new(0, 0, 1280, 800));
+            var k = Math.Clamp((i - 6) / 26.0, 0, 1);
+            k = k * k * (3 - 2 * k);
+            double x = 700 + 262 * k, y = 610 - 84 * k;
+            if (i > 34) dc.DrawRoundedRectangle(null, new Pen(B("#F0A070"), 4), new(884, 508, 156, 42), 8, 8);
+            if (i is > 34 and < 42) dc.DrawEllipse(null, new Pen(B("#E5383B"), 3), new(x, y), (i - 34) * 5, (i - 34) * 5);
+            dc.PushTransform(new TranslateTransform(x, y));
+            dc.DrawGeometry(Brushes.White, new Pen(Brushes.Black, 1.4), Geometry.Parse("M0,0 L0,24 L6,18.5 L10,28 L14.5,26 L10.5,17 L18,16.5 Z"));
+        });
+        for (var i = 0; i < 60; i++) ImageFiles.Write(At(i), Path.Combine(dir, $"{i:000}.png"), 90);
+        var file = Path.Combine(dir, L.T("Fähre buchen", "Book the ferry") + ".mp4");
+        Wait(Video.Ffmpeg.Run(["-y", "-framerate", "5", "-i", Path.Combine(dir, "%03d.png"), "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", .. Video.Ffmpeg.Encoder(null, "high"), "-r", "30", file]).ContinueWith(t => { t.GetAwaiter().GetResult(); return 0; }));
+        var film = Wait(Video.Film.Open(file));
+        foreach (var gif in new[] { false, true })
+        {
+            App.Settings.VideoGif = gif;
+            ShootSlow(new Video.VideoWindow(film, "", null) { Width = 980, Height = gif ? 560 : 760 }, to(gif ? "video-gif" : "video"), w =>
+            {
+                w.Picture(At(38));
+                w.Bar.Set(1.6, 10.2);
+                w.Bar.At = 7.7;
+                w.Picture(At(38));
+                for (var i = 0; i < 60; i++) Rest(20); // der Filmstreifen rechnet noch
+            });
+        }
+        App.Settings.VideoGif = false;
+        var bar = new Video.VideoBar(new(100, 100, 1280, 720), "");
+        bar.ShowForPicture(TimeSpan.FromSeconds(83));
+        Shoot(bar, to("video-leiste"));
+        // Für das README: dieselbe Szene als kleines GIF
+        Wait(film.Save(to("video-beispiel").Replace(".png", ".gif"), new(true, 0, film.Length, "normal", 720, 10)).ContinueWith(t => { t.GetAwaiter().GetResult(); return 0; }));
+        App.Library.Add(file, L.T("Fähre buchen", "Book the ferry"), new DateTime(2026, 12, 28, 11, 3, 0), film.Width, film.Height);
     }
 
     private static void Rest(int ms)

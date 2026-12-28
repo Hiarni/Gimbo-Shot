@@ -6,6 +6,9 @@ publish/
 setup-out/
 TestResults/
 
+# Nur der Workflow packt es ein
+src/GimboShot/ffmpeg-bundle.zip
+
 # Signierschlüssel gehören nie ins Repo
 *.p12
 *.pfx

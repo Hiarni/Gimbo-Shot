@@ -135,7 +135,7 @@ public sealed class Library
     public Entry Add(string path, string title, DateTime time, int width, int height, bool own = false)
     {
         _data.Entries.RemoveAll(e => Same(e.Path, path));
-        var n = new Entry { Path = path, Title = title, Time = time, Width = width, Height = height, Own = own };
+        var n = new Entry { Path = path, Title = title, Time = time, Width = width, Height = height, Own = own, Text = Video.Film.Is(path) ? "" : null };
         var at = _data.Entries.FindIndex(e => e.Time <= time);
         _data.Entries.Insert(at < 0 ? _data.Entries.Count : at, n);
         Save();

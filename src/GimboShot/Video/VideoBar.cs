@@ -1,0 +1,361 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
+using GimboShot.Capture;
+using GimboShot.Output;
+using GimboShot.Services;
+
+namespace GimboShot.Video;
+
+/// <summary>Kleine Leiste, solange ein Video aufgenommen wird: Zeit, Pause, fertig, verwerfen. Auf dem Video ist sie nicht zu sehen.</summary>
+public sealed class VideoBar : TrayPane
+{
+    private enum State { Preparing, Counting, Running, Paused, Busy, Over }
+
+    private readonly string _title;
+    private readonly Take _take;
+    private readonly string _dir;
+    private readonly Recorder _rec;
+    private readonly TextBlock _time = Ui.Text("", "Title"), _info = Ui.Text("");
+    private readonly System.Windows.Shapes.Ellipse _dot;
+    private readonly Button _pause, _done, _drop;
+    private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private Frame? _frame;
+    private State _state;
+
+    public VideoBar(Int32Rect area, string title) : base(392)
+    {
+        var s = App.Settings;
+        _title = title;
+        _take = new(Recorder.Even(area), s.VideoFps, s.VideoQuality, s.VideoCursor, s.VideoSound, s.VideoMicrophone);
+        _dir = Path.Combine(Recorder.Root, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..4]);
+        _rec = new(_take, _dir);
+        CloseOnDeactivate = false;
+        ShowActivated = false;
+        _dot = new() { Width = 12, Height = 12, Fill = new SolidColorBrush(Color.FromRgb(0xE5, 0x38, 0x3B)), Margin = new(2, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
+        _pause = Ui.Button("\uE769", null, () => _ = PauseOrGoOn(), "Ghost");
+        _done = Ui.Button("\uE73E", L.T("Fertig", "Done"), () => _ = Finish(), "Primary");
+        _done.Margin = new(6, 0, 4, 0);
+        _drop = Ui.Button("\uE711", null, () => Discard(), "Ghost");
+        Ui.Tip(_drop, L.T("Verwerfen", "Discard"));
+        var d = new DockPanel { Margin = new(14, 10, 8, 10) };
+        d.Children.Add(_dot);
+        d.Children.Add(Ui.Across(_pause, _done, _drop).At(Dock.Right));
+        _info.TextWrapping = TextWrapping.NoWrap;
+        _info.TextTrimming = TextTrimming.CharacterEllipsis;
+        var text = Ui.Down(_time, _info);
+        text.VerticalAlignment = VerticalAlignment.Center;
+        d.Children.Add(text);
+        Body = Ui.Down(Ui.BrandLine(), d);
+        SourceInitialized += (_, _) =>
+        {
+            var h = new WindowInteropHelper(this).Handle;
+            Native.SetWindowLong(h, -20, Native.GetWindowLong(h, -20) | 0x08000000 | 0x80 /* NOACTIVATE, TOOLWINDOW */);
+            Native.SetWindowDisplayAffinity(h, 0x11);
+        };
+        Loaded += (_, _) => Place(_take.Area.X + _take.Area.Width / 2, _take.Area.Y + _take.Area.Height / 2, above: true, corner: true);
+        _tick.Tick += (_, _) => ShowState();
+        _rec.Broken += why => Dispatcher.BeginInvoke(() => Broke(why));
+        Closed += (_, _) =>
+        {
+            _state = State.Over;
+            _tick.Stop();
+            _frame?.Close();
+        };
+        ShowState();
+    }
+
+    private static VideoBar? Open => Application.Current.Windows.OfType<VideoBar>().FirstOrDefault();
+
+    public static bool Running => Open != null;
+
+    /// <summary>Taste oder Menü: Bereich wählen, beim zweiten Mal fertig.</summary>
+    public static void Toggle()
+    {
+        if (Open is { } b) _ = b.Finish();
+        else Shooter.Take(Mode.Video);
+    }
+
+    public static void Begin(Int32Rect area, string title)
+    {
+        var b = new VideoBar(area, title);
+        b.Show();
+        _ = b.Run();
+    }
+
+    private bool Over => _state == State.Over;
+
+    private async Task Run()
+    {
+        try
+        {
+            _frame = new Frame(_take.Area);
+            _frame.Show();
+            await Ffmpeg.Ready();
+            await Ffmpeg.Hardware();
+            _state = State.Counting;
+            for (var n = App.Settings.VideoCountdown; n > 0 && !Over; n--)
+            {
+                _frame.Say($"{n}");
+                ShowState();
+                await Task.Delay(1000);
+            }
+            if (Over) return;
+            _frame.Say(null);
+            await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ContextIdle); // die Zahl erst wirklich weg
+            await Task.Delay(60);
+            await Go();
+        }
+        catch (Exception e)
+        {
+            Fail(e);
+        }
+    }
+
+    private async Task Go()
+    {
+        _state = State.Preparing;
+        ShowState();
+        await _rec.Start();
+        if (Over)
+        {
+            await Throw();
+            return;
+        }
+        _state = State.Running;
+        _tick.Start();
+        ShowState();
+        if (_rec.Missing is { } m) Toast.Show(null, L.T($"{m} fehlt auf dem Video", $"No {m} in the video"), L.T("Windows gibt es gerade nicht frei. Das Bild wird aufgenommen.", "Windows isn't providing it right now. The picture is being recorded."), null, error: true);
+    }
+
+    private void Fail(Exception e)
+    {
+        App.Log(e);
+        Toast.Show(null, L.T("Video lässt sich nicht aufnehmen", "Can't record a video"), e.Message, null, error: true);
+        CloseOnce();
+        Recorder.Drop(_dir);
+    }
+
+    private void ShowState()
+    {
+        var size = 0L;
+        try
+        {
+            if (Directory.Exists(_dir)) size = new DirectoryInfo(_dir).EnumerateFiles().Sum(f => { f.Refresh(); return f.Length; });
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        var key = App.Settings.KeyVideo;
+        _time.Text = _state switch
+        {
+            State.Preparing or State.Counting when _rec.Time == default => _state == State.Counting ? L.T("Gleich geht es los", "About to start") : L.T("Video wird vorbereitet …", "Preparing the video …"),
+            State.Busy => L.T("Wird fertiggestellt …", "Finishing …"),
+            _ => Film.Time(_rec.Time.TotalSeconds),
+        };
+        var sound = _take is { PcSound: true, Microphone: true } ? L.T("mit Ton und Mikrofon", "with sound and microphone") : _take.PcSound ? L.T("mit Ton", "with sound") : _take.Microphone ? L.T("mit Mikrofon", "with microphone") : L.T("ohne Ton", "no sound");
+        _info.Text = _state == State.Paused ? L.T("Pause", "Paused")
+            : _state == State.Running ? $"{size / 1e6:0.0} MB" + (key.Length > 0 ? L.T($"  ·  {Hotkeys.Show(key)}: fertig", $"  ·  {Hotkeys.Show(key)}: done") : "  ·  " + sound)
+            : $"{_take.Area.Width} × {_take.Area.Height}  ·  {sound}";
+        _dot.Opacity = _state == State.Running && DateTime.Now.Millisecond < 500 ? 1 : 0.35;
+        _pause.IsEnabled = _state is State.Running or State.Paused;
+        _done.IsEnabled = _state is State.Running or State.Paused;
+        _drop.IsEnabled = _state != State.Busy;
+        ((TextBlock)_pause.Content).Text = _state == State.Paused ? "\uE768" : "\uE769";
+        Ui.Tip(_pause, _state == State.Paused ? L.T("Weiter", "Resume") : L.T("Pause", "Pause"));
+    }
+
+    private async Task PauseOrGoOn()
+    {
+        try
+        {
+            if (_state == State.Running)
+            {
+                _state = State.Preparing;
+                _tick.Stop();
+                ShowState();
+                await _rec.Pause();
+                if (Over) return;
+                _state = State.Paused;
+                ShowState();
+            }
+            else if (_state == State.Paused) await Go();
+        }
+        catch (Exception e)
+        {
+            // Bis hierher ist alles da: damit weitermachen statt es zu verlieren
+            App.Log(e);
+            Broke(e.Message);
+        }
+    }
+
+    private void Broke(string why)
+    {
+        if (_state is State.Over or State.Busy) return;
+        Toast.Show(null, L.T("Aufnahme hat von selbst aufgehört", "The recording stopped by itself"), why, null, error: true);
+        _state = State.Paused;
+        _ = Finish();
+    }
+
+    private async Task Finish()
+    {
+        if (_state is not (State.Running or State.Paused)) return;
+        _state = State.Busy;
+        _tick.Stop();
+        ShowState();
+        _frame?.Hide();
+        try
+        {
+            var clip = await Film.Open(await _rec.Finish());
+            if (App.Settings.VideoThen == "save")
+            {
+                var path = Deliver.Name(_title, DateTime.Now, "mp4");
+                await clip.Save(path, new(false, 0, clip.Length, App.Settings.VideoQuality));
+                await Deliver.Saved(clip, path, _title, DateTime.Now);
+                Recorder.Drop(_dir);
+            }
+            else new VideoWindow(clip, _title, _dir).Show();
+        }
+        catch (Exception e)
+        {
+            // Der Ordner bleibt: beim nächsten Start wird die Aufnahme noch einmal angeboten
+            App.Log(e);
+            Toast.Show(null, L.T("Video nicht fertig geworden", "The video couldn't be finished"), e.Message, null, error: true);
+        }
+        CloseOnce();
+    }
+
+    /// <returns>false, wenn der Nutzer es sich anders überlegt hat.</returns>
+    public bool Discard()
+    {
+        if (_state == State.Busy) return false;
+        if (_rec.Time.TotalSeconds > 3 && !Over)
+        {
+            if (Ui.Ask(this, L.T("Video verwerfen?", "Discard the video?"), L.T($"{Film.Time(_rec.Time.TotalSeconds)} gehen verloren. Die Aufnahme läuft, bis du dich entscheidest.", $"{Film.Time(_rec.Time.TotalSeconds)} will be lost. Recording goes on until you decide."),
+                    L.T("Verwerfen", "Discard"), L.T("Weiter aufnehmen", "Keep recording")) != 0) return false;
+            if (_state is State.Busy or State.Over) return Over; // inzwischen von selbst fertig geworden
+        }
+        var starting = _state == State.Preparing;
+        _state = State.Over;
+        CloseOnce();
+        if (!starting) _ = Throw(); // sonst räumt Go() auf, sobald FFmpeg da ist
+        return true;
+    }
+
+    private async Task Throw()
+    {
+        try
+        {
+            await _rec.Pause();
+        }
+        catch (Exception e)
+        {
+            App.Log(e);
+        }
+        Recorder.Drop(_dir);
+    }
+
+    /// <summary>Beim Start: was ein Absturz oder Stromausfall unterbrochen hat, wieder anbieten.</summary>
+    public static void OfferInterrupted()
+    {
+        var all = Recorder.Interrupted();
+        if (all.Count == 0) return;
+        Toast.Show(null, L.T("Unterbrochene Videoaufnahme gefunden", "Interrupted recording found"), L.T("Hier klicken, um sie zu öffnen", "Click here to open it"), null, click: async () =>
+        {
+            foreach (var dir in all)
+                try
+                {
+                    new VideoWindow(await Film.Open(await Recorder.Join(dir)), "", dir).Show();
+                }
+                catch (Exception e)
+                {
+                    App.Log(e);
+                    if (Ui.Ask(new Window(), L.T("Diese Aufnahme ist nicht zu retten", "This recording can't be recovered"), e.Message, L.T("Löschen", "Delete"), L.T("Behalten", "Keep")) == 0) Recorder.Drop(dir);
+                }
+        });
+    }
+
+    internal void ShowForPicture(TimeSpan time)
+    {
+        _state = State.Running;
+        ShowState();
+        _time.Text = Film.Time(time.TotalSeconds);
+        _info.Text = L.T("4,2 MB  ·  mit Ton", "4.2 MB  ·  with sound");
+        _dot.Opacity = 1;
+    }
+
+    /// <summary>Dünner Rahmen um den Bereich und die Zahlen davor. Klicks gehen hindurch, auf dem Video ist er nicht.</summary>
+    private sealed class Frame : Window
+    {
+        private readonly Int32Rect _r;
+        private readonly TextBlock _n = new() { FontSize = 72, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        private readonly Border _back;
+
+        public Frame(Int32Rect area)
+        {
+            _r = new(area.X - 3, area.Y - 3, area.Width + 6, area.Height + 6);
+            Title = "Gimbo Shot";
+            WindowStyle = WindowStyle.None;
+            ResizeMode = ResizeMode.NoResize;
+            AllowsTransparency = true;
+            Background = Brushes.Transparent;
+            ShowInTaskbar = false;
+            ShowActivated = false;
+            Topmost = true;
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            IsHitTestVisible = false;
+            _back = new() { Width = 132, Height = 132, CornerRadius = new(66), Background = new SolidColorBrush(Color.FromArgb(0xC8, 0x1C, 0x1C, 0x20)), Child = _n, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
+            var line = new Border { BorderBrush = new SolidColorBrush(Color.FromRgb(0xE5, 0x38, 0x3B)) };
+            Content = new Grid { Children = { line, _back } };
+            SourceInitialized += (_, _) =>
+            {
+                var h = new WindowInteropHelper(this).Handle;
+                Native.SetWindowLong(h, -20, Native.GetWindowLong(h, -20) | 0x08000000 | 0x80 | 0x20 /* NOACTIVATE, TOOLWINDOW, TRANSPARENT */);
+                Native.SetWindowDisplayAffinity(h, 0x11);
+                Fit();
+            };
+            Loaded += (_, _) => Fit();
+            void Fit()
+            {
+                Native.SetWindowPos(new WindowInteropHelper(this).Handle, -1, _r.X, _r.Y, _r.Width, _r.Height, 0x0010 | 0x0040);
+                line.BorderThickness = new(2 / (PresentationSource.FromVisual(this)?.CompositionTarget?.TransformToDevice.M11 ?? 1));
+            }
+        }
+
+        public void Say(string? n)
+        {
+            _n.Text = n;
+            _back.Visibility = n == null ? Visibility.Collapsed : Visibility.Visible;
+        }
+    }
+}
+
+/// <summary>Gespeichertes Video in Verlauf und Meldung bringen.</summary>
+internal static class Deliver
+{
+    public static string Name(string title, DateTime time, string ext)
+    {
+        var s = App.Settings;
+        var path = ImageFiles.Free(Path.Combine(s.Folder, ImageFiles.Name(s.Pattern, title, time, s.Counter) + "." + ext));
+        if (s.Pattern.Contains("${NUM}")) s.Counter++;
+        return path;
+    }
+
+    public static async Task Saved(Film clip, string path, string title, DateTime time, bool copy = false)
+    {
+        var s = App.Settings;
+        if (s.KeepHistory)
+        {
+            App.Library.Add(path, title, time, clip.Width, clip.Height);
+            App.ReadSoon();
+        }
+        s.Save();
+        if (copy) await Targets.SetClipboard(Files(path));
+        else if (s.CopyPath) await Targets.SetClipboard(new DataObject(DataFormats.UnicodeText, path));
+        var pic = await Task.Run(() => HistoryWindow.Thumb(path));
+        Toast.Show(pic, copy ? L.T("Gespeichert und kopiert", "Saved and copied") : L.T("Gespeichert", "Saved"), Path.GetFileName(path), path, routine: true);
+    }
+
+    /// <summary>Die Datei selbst, wie im Explorer kopiert: so nehmen sie Mail und Chats an.</summary>
+    public static DataObject Files(string path) => new(DataFormats.FileDrop, new[] { path });
+}

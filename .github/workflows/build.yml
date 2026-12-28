@@ -9,6 +9,9 @@ on:
       - 'tests/**'
       - 'installer/**'
       - 'CHANGELOG*.md'
+      - 'licenses/**'
+      - 'THIRD-PARTY-NOTICES.md'
+      - '.github/scripts/**'
       - '.github/workflows/build.yml'
   workflow_dispatch:
     inputs:
@@ -27,11 +30,13 @@ permissions:
 
 env:
   DOTNET_NOLOGO: 'true'
+  # ffmpeg vom gyan.dev-Spiegel (GyanD/codexffmpeg); Repository-Variable FFMPEG_VERSION, leer = neueste, bei Fehlern die vorletzte
+  FFMPEG_VERSION: ${{ vars.FFMPEG_VERSION }}
 
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     outputs:
       version: ${{ steps.version.outputs.version }}
       prerelease: ${{ steps.version.outputs.prerelease }}
@@ -61,9 +66,44 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: ffmpeg laden
+        shell: pwsh
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          . ./.github/scripts/ffmpeg.ps1
+          $candidates = @(Get-FfmpegCandidates $env:FFMPEG_VERSION)
+          $got = $null
+          foreach ($rel in $candidates) {
+            try { $got = Install-FfmpegRelease $rel; break }
+            catch {
+              if ($rel -eq $candidates[-1]) { throw }
+              Write-Output "::warning::ffmpeg $($rel.tag_name) nicht nutzbar ($($_.Exception.Message)), nehme die vorige Version"
+            }
+          }
+          "FFMPEG_DIR=$($got.Bin)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "FFMPEG_BUILD=$($got.Build)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
       - name: Tests
         timeout-minutes: 15
         run: dotnet test tests/GimboShot.Tests -c Release -nologo
+
+      - name: ffmpeg fuer die EXE einpacken
+        shell: pwsh
+        run: |
+          . ./.github/scripts/ffmpeg.ps1
+          # ffmpeg.exe und DLLs, version.txt ist der Ordnername beim Entpacken
+          if (-not $env:FFMPEG_BUILD) { throw 'FFMPEG_BUILD fehlt' }
+          $tmp = Join-Path $env:RUNNER_TEMP 'ffmpeg-bundle'
+          New-Item -ItemType Directory -Force $tmp | Out-Null
+          Copy-Item (Join-Path $env:FFMPEG_DIR 'ffmpeg.exe') $tmp
+          foreach ($pattern in $FfmpegDllPatterns) { Copy-Item (Join-Path $env:FFMPEG_DIR $pattern) $tmp }
+          [IO.File]::WriteAllText((Join-Path $tmp 'version.txt'), $env:FFMPEG_BUILD)
+          $problems = @(Test-FfmpegFolder $tmp)
+          if ($problems.Count -gt 0) { throw "ffmpeg-Buendel unvollstaendig: $($problems -join '; ')" }
+          Compress-Archive -Path (Join-Path $tmp '*') -DestinationPath 'src/GimboShot/ffmpeg-bundle.zip' -CompressionLevel Optimal -Force
+          Get-Item 'src/GimboShot/ffmpeg-bundle.zip' | Format-Table Name, Length
 
       - name: Programm bauen
         timeout-minutes: 20
@@ -77,13 +117,19 @@ jobs:
         run: |
           Rename-Item 'publish\GimboShot.exe' 'Gimbo Shot.exe'
           # Selbsttest der fertigen EXE (Signaturprüfung, Zeichnen, Bildformate, Fenster)
+          # FFMPEG_DIR weg: geprüft wird das FFmpeg in der EXE, nicht das vom Bau
+          Remove-Item Env:FFMPEG_DIR
           $check = Start-Process 'publish\Gimbo Shot.exe' -ArgumentList '--selfcheck' -Wait -PassThru
           if ($check.ExitCode -ne 0) { throw "Selbsttest fehlgeschlagen (Ende-Code $($check.ExitCode))" }
+          if (-not (Test-Path "$env:LOCALAPPDATA\Gimbo Shot\ffmpeg\$env:FFMPEG_BUILD\ffmpeg.exe")) { throw 'Das FFmpeg in der EXE wurde nicht entpackt' }
+          # Bleibt für den Installationstest liegen: die Deinstallation muss es mitnehmen
           Copy-Item 'LICENSE' 'publish\LICENSE.txt'
+          Copy-Item 'THIRD-PARTY-NOTICES.md' 'publish\THIRD-PARTY-NOTICES.txt'
+          Copy-Item 'licenses\GPL-3.0.txt' 'publish\FFmpeg-GPL-3.0.txt'
           # Portabel heißt eine einzige EXE: läge etwas daneben, bestünde der Selbsttest hier, die ZIP liefe beim Nutzer aber nicht
-          $extra = @(Get-ChildItem 'publish' | Where-Object { $_.Name -notin 'Gimbo Shot.exe', 'LICENSE.txt' })
+          $extra = @(Get-ChildItem 'publish' | Where-Object { $_.Name -notin 'Gimbo Shot.exe', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt', 'FFmpeg-GPL-3.0.txt' })
           if ($extra.Count -gt 0) { throw "Portable Fassung ist keine einzelne EXE, daneben liegen: $($extra.Name -join ', ')" }
-          Compress-Archive -Path 'publish\Gimbo Shot.exe', 'publish\LICENSE.txt' -DestinationPath 'Gimbo-Shot.zip' -CompressionLevel Optimal
+          Compress-Archive -Path 'publish\Gimbo Shot.exe', 'publish\LICENSE.txt', 'publish\THIRD-PARTY-NOTICES.txt', 'publish\FFmpeg-GPL-3.0.txt' -DestinationPath 'Gimbo-Shot.zip' -CompressionLevel Optimal
           Get-Item 'publish\Gimbo Shot.exe', 'Gimbo-Shot.zip' | Format-Table Name, Length
 
       - name: Setup bauen (Inno Setup)
@@ -153,6 +199,7 @@ jobs:
           catch { throw "Programmordner bleibt liegen: $((Get-ChildItem $app -ErrorAction SilentlyContinue).Name -join ', ')" }
           if ((Get-Running).Count -gt 0) { throw 'Programm läuft nach der Deinstallation weiter' }
           if (Test-Path 'HKCU:\Software\Classes\.gimboshot') { throw 'Dateizuordnung bleibt liegen' }
+          if (Test-Path "$env:LOCALAPPDATA\Gimbo Shot\ffmpeg") { throw 'Entpacktes FFmpeg bleibt liegen' }
           if (Test-Path $menu) { throw 'Startmenü-Eintrag bleibt liegen' }
           if (Get-Autostart) { throw 'Autostart-Eintrag bleibt liegen' }
           'Setup, Start und Deinstallation in Ordnung, nichts bleibt liegen'

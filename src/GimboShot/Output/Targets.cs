@@ -175,6 +175,11 @@ public static class Targets
         return SetClipboard(d);
     }
 
+    /// <summary>Gespeicherte Aufnahme kopieren: Bilder als Bild, Videos und bewegte GIFs als Datei.</summary>
+    public static Task CopyFile(string file) => Video.Film.Is(file) || file.EndsWith(".gif", StringComparison.OrdinalIgnoreCase) && App.Moves(file)
+        ? SetClipboard(Video.Deliver.Files(file))
+        : Copy(ImageFiles.Read(file));
+
     /// <summary>Andere Programme halten die Zwischenablage oft kurz offen: ein paarmal versuchen.</summary>
     public static async Task SetClipboard(DataObject d)
     {

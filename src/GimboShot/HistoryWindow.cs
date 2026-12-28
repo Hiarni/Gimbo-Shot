@@ -234,7 +234,8 @@ public sealed class HistoryWindow : Window
         var pic = new Border { Height = 124, CornerRadius = new(7), ClipToBounds = true }.Res(Border.BackgroundProperty, "Field1");
         var name = new TextBlock { Text = e.Name, Style = Ui.Style("Title"), FontSize = 12.5, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new(0, 8, 0, 0) };
         var when = x is Trashed d ? Rest(d) : Day(e.Time) + (e.Own ? L.T("  ·  nicht gespeichert", "  ·  not saved") : "");
-        var body = Ui.Down(pic, name, One(when));
+        var badge = new Border();
+        var body = Ui.Down(new Grid { Children = { pic, badge } }, name, One(when));
         if (query.Length > 0 && Library.Snippet(e, query) is { } s) body.Children.Add(One(L.T($"„{s}“", $"“{s}”")));
         var i = new ListBoxItem { Tag = x, Style = Ui.Style("Tile"), Width = 214, Margin = new(4), Padding = new(9), Content = body, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Top };
         System.Windows.Automation.AutomationProperties.SetName(i, e.Name + ", " + when);
@@ -248,7 +249,14 @@ public sealed class HistoryWindow : Window
         };
         i.ContextMenuOpening += (_, _) => i.ContextMenu = MenuFor();
         i.ContextMenu = new();
-        Load(pic, file, _run);
+        var run = _run;
+        Load(pic, file, 400, Stretch.Uniform, () => run == _run);
+        if (Video.Film.Is(file))
+        {
+            var mark = Ui.Glyph("\uE768", 11, "Text1");
+            mark.Foreground = Brushes.White;
+            badge.Child = new Border { Width = 26, Height = 26, CornerRadius = new(13), Background = new SolidColorBrush(Color.FromArgb(0xB0, 0, 0, 0)), Child = mark, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new(6) };
+        }
         return i;
     }
 
@@ -267,25 +275,27 @@ public sealed class HistoryWindow : Window
         return n <= 1 ? L.T("noch bis morgen", "until tomorrow") : L.T($"noch {n} Tage", $"{n} days left");
     }
 
-    private async void Load(Border pic, string file, int run)
+    internal static async void Load(Border pic, string file, int width, Stretch stretch, Func<bool>? still = null)
     {
-        var b = await Task.Run(() => run == _run ? Thumb(file) : null);
-        if (run != _run) return;
+        var b = await Task.Run(() => still?.Invoke() != false ? Thumb(file, width) : null);
+        if (still?.Invoke() == false) return;
         if (b == null)
         {
-            var g = Ui.Glyph("\uEB90", 22, "Text2");
-            Ui.Tip(pic, L.T("Die Datei ist nicht (mehr) da", "The file isn't there (any more)"));
+            var there = File.Exists(file);
+            var g = Ui.Glyph(there && Video.Film.Is(file) ? "\uE714" : "\uEB90", Math.Min(22, pic.Height / 2), "Text2");
+            if (!there) Ui.Tip(pic, L.T("Die Datei ist nicht (mehr) da", "The file isn't there (any more)"));
             pic.Child = g;
             return;
         }
         // Immer das ganze Bild; Kleines nicht aufblasen
         var small = b.PixelWidth < 196 && b.PixelHeight < 124;
-        pic.Background = new ImageBrush(b) { Stretch = small ? Stretch.None : Stretch.Uniform };
+        pic.Background = new ImageBrush(b) { Stretch = small && stretch == Stretch.Uniform ? Stretch.None : stretch };
         RenderOptions.SetBitmapScalingMode(pic, BitmapScalingMode.HighQuality);
     }
 
     internal static BitmapSource? Thumb(string file, int width = 400)
     {
+        if (Video.Film.Is(file)) return Film(file, width);
         try
         {
             // Datei ganz lesen und gleich wieder loslassen: sonst ließe sie sich nicht löschen
@@ -304,6 +314,36 @@ public sealed class HistoryWindow : Window
         catch (Exception e) when (e is IOException or NotSupportedException or UnauthorizedAccessException or ArgumentException or FileFormatException or OverflowException or System.Runtime.InteropServices.COMException)
         {
             return null;
+        }
+    }
+
+    private static readonly SemaphoreSlim FilmOne = new(2);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string, DateTime, int), BitmapSource> Films = new();
+
+    /// <summary>Vorschaubild aus dem Video selbst; einmal gerechnet, bleibt es für diese Sitzung.</summary>
+    private static BitmapSource? Film(string file, int width)
+    {
+        if (!File.Exists(file)) return null;
+        var key = (file, File.GetLastWriteTimeUtc(file), width);
+        if (Films.TryGetValue(key, out var known)) return known;
+        FilmOne.Wait();
+        try
+        {
+            if (Films.TryGetValue(key, out known)) return known;
+            BitmapSource b;
+            try { b = Video.Ffmpeg.Frame(file, 0.7, width).GetAwaiter().GetResult(); }
+            catch (Exception e) when (e is IOException or InvalidOperationException) { b = Video.Ffmpeg.Frame(file, 0, width).GetAwaiter().GetResult(); } // kürzer als das
+            if (Films.Count > 300) Films.Clear();
+            return Films[key] = b;
+        }
+        catch (Exception e)
+        {
+            App.Log(e);
+            return null;
+        }
+        finally
+        {
+            FilmOne.Release();
         }
     }
 
@@ -348,7 +388,7 @@ public sealed class HistoryWindow : Window
         else if (_trash && Lib.Trash.Count > 0) _actions.Children.Add(Ui.Button("\uE74D", L.T("Papierkorb leeren …", "Empty recycle bin …"), () => Purge([.. Lib.Trash]), "Ghost"));
         var unread = !_trash && App.Settings.SearchText && !Lib.NoReader ? Lib.Entries.Count(e => e.Text == null) : 0;
         _info.Text = n > 0 ? L.T($"{n} ausgewählt", $"{n} selected")
-            : (_all.Count == 1 ? L.T("1 Bild", "1 image") : L.T($"{_all.Count} Bilder", $"{_all.Count} images"))
+            : (_all.Count == 1 ? L.T("1 Aufnahme", "1 capture") : L.T($"{_all.Count} Aufnahmen", $"{_all.Count} captures"))
             + (Lib.NoReader && !_trash ? L.T("  ·  Windows hat keine Texterkennung installiert", "  ·  Windows has no text recognition installed") : unread > 0 ? L.T($"  ·  Text wird gelesen, noch {unread}", $"  ·  reading text, {unread} left") : "");
     }
 
@@ -358,10 +398,10 @@ public sealed class HistoryWindow : Window
         {
             var list = Chosen<Trashed>();
             var bad = list.Count(t => !Lib.Restore(t));
-            if (bad > 0) Ui.Ask(this, L.T("Nicht alles wiederhergestellt", "Not everything was restored"), L.T($"{bad} Bild(er) sind noch im Papierkorb. Ist der alte Ordner erreichbar?", $"{bad} image(s) are still in the bin. Is the old folder reachable?"), "OK");
+            if (bad > 0) Ui.Ask(this, L.T("Nicht alles wiederhergestellt", "Not everything was restored"), L.T($"{bad} Aufnahme(n) sind noch im Papierkorb. Ist der alte Ordner erreichbar?", $"{bad} capture(s) are still in the bin. Is the old folder reachable?"), "OK");
             return;
         }
-        foreach (var e in Chosen<Entry>().Take(8)) App.Open(e.Path);
+        foreach (var e in Chosen<Entry>().Take(8)) App.View(e.Path);
     }
 
     private async void CopyChosen()
@@ -369,12 +409,12 @@ public sealed class HistoryWindow : Window
         if (Chosen<Entry>() is not [{ } e]) return;
         try
         {
-            await Targets.Copy(ImageFiles.Read(e.Path));
+            await Targets.CopyFile(e.Path);
         }
         catch (Exception x)
         {
             App.Log(x);
-            Ui.Ask(this, L.T("Bild lässt sich nicht kopieren", "Can't copy the image"), e.Name + ": " + x.Message, "OK");
+            Ui.Ask(this, L.T("Das lässt sich nicht kopieren", "Can't copy this"), e.Name + ": " + x.Message, "OK");
         }
     }
 
@@ -388,7 +428,7 @@ public sealed class HistoryWindow : Window
         var list = Chosen<Entry>();
         if (list.Count == 0) return;
         var mode = App.Settings.TrashMode;
-        if (mode == "none" && Ui.Ask(this, list.Count == 1 ? L.T("Bild endgültig löschen?", "Delete the image permanently?") : L.T($"{list.Count} Bilder endgültig löschen?", $"Delete {list.Count} images permanently?"),
+        if (mode == "none" && Ui.Ask(this, list.Count == 1 ? L.T("Aufnahme endgültig löschen?", "Delete the capture permanently?") : L.T($"{list.Count} Aufnahmen endgültig löschen?", $"Delete {list.Count} captures permanently?"),
                 L.T("Der Papierkorb ist abgeschaltet, das lässt sich nicht rückgängig machen.", "The recycle bin is turned off, this can't be undone."), L.T("Löschen", "Delete"), L.T("Abbrechen", "Cancel")) != 0) return;
         var failed = Lib.Delete(list, mode);
         if (failed.Count > 0) Ui.Ask(this, L.T("Nicht alles gelöscht", "Not everything was deleted"), L.T("Noch in Benutzung oder geschützt: ", "Still in use or protected: ") + string.Join(", ", failed.Take(5).Select(f => f.Name)), "OK");
@@ -397,7 +437,7 @@ public sealed class HistoryWindow : Window
     private void Purge(List<Trashed> list)
     {
         if (list.Count == 0) return;
-        if (Ui.Ask(this, list.Count == 1 ? L.T("Bild endgültig löschen?", "Delete the image permanently?") : L.T($"{list.Count} Bilder endgültig löschen?", $"Delete {list.Count} images permanently?"),
+        if (Ui.Ask(this, list.Count == 1 ? L.T("Aufnahme endgültig löschen?", "Delete the capture permanently?") : L.T($"{list.Count} Aufnahmen endgültig löschen?", $"Delete {list.Count} captures permanently?"),
                 L.T("Das lässt sich nicht rückgängig machen.", "This can't be undone."), L.T("Löschen", "Delete"), L.T("Abbrechen", "Cancel")) == 0) Lib.Purge(list);
     }
 

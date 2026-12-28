@@ -43,8 +43,11 @@
   <ItemGroup>
     <EmbeddedResource Include="..\..\CHANGELOG.md" LogicalName="Changelog.de.md" />
     <EmbeddedResource Include="..\..\CHANGELOG.en.md" LogicalName="Changelog.en.md" WithCulture="false" />
+    <!-- FFmpeg für Videos: packt nur der Workflow ein, ein eigener Bau nimmt ein installiertes -->
+    <EmbeddedResource Include="ffmpeg-bundle.zip" LogicalName="ffmpeg-bundle.zip" Condition="Exists('ffmpeg-bundle.zip')" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="NAudio.Wasapi" Version="3.4.0" />
     <PackageReference Include="ZXing.Net" Version="0.16.11" />
   </ItemGroup>
 

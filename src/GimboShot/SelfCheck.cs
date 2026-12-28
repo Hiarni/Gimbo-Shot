@@ -48,9 +48,32 @@ internal static class SelfCheck
         // Fenster einmal aufbauen: fehlende Stile oder DLLs fallen sonst erst beim Nutzer auf
         Design.Apply("dark");
         new EditorWindow(new Shot(img, "Test")).Measure(new(900, 600));
-        foreach (var p in new[] { "capture", "history", "presets", "keys" }) new SettingsWindow(p).Measure(new(900, 600));
+        foreach (var p in new[] { "capture", "video", "history", "presets", "keys" }) new SettingsWindow(p).Measure(new(900, 600));
         new HistoryWindow().Measure(new(900, 600));
         new CompareWindow(new Shot(img, "a"), new Shot(flat, "b")).Measure(new(900, 600));
+        // Das eingebaute FFmpeg entpacken und einmal wirklich benutzen: Encoder, Filter, GIF
+        if (Video.Ffmpeg.Built || Environment.GetEnvironmentVariable("FFMPEG_DIR") is { Length: > 0 })
+        {
+            var dir = Directory.CreateTempSubdirectory("gimboshot").FullName;
+            try
+            {
+                Task.Run(async () =>
+                {
+                    var a = Path.Combine(dir, "a.mp4");
+                    await Video.Ffmpeg.Run(["-f", "lavfi", "-i", "testsrc=s=320x200:r=30:d=1", "-f", "lavfi", "-i", "sine=d=1", "-pix_fmt", "yuv420p", .. Video.Ffmpeg.Encoder(null, "normal"), "-c:a", "aac", a]);
+                    var film = await Video.Film.Open(a);
+                    Need(film is { Width: 320, Height: 200, HasSound: true }, "Video");
+                    await film.Save(Path.Combine(dir, "b.gif"), new(true, 0.2, 0.8, "normal", 160, 10));
+                    Need(App.Moves(Path.Combine(dir, "b.gif")), "GIF");
+                    var filters = await Video.Ffmpeg.Text("-filters");
+                    Need(filters.Contains(" gfxcapture ") && (await Video.Ffmpeg.Text("-devices")).Contains(" gdigrab "), "Bildschirmaufnahme fehlt in FFmpeg");
+                }).GetAwaiter().GetResult();
+            }
+            finally
+            {
+                Directory.Delete(dir, true);
+            }
+        }
         var pdf = Pdf.Guide("Prüfung", [("Schritt", flat)]);
         Need(pdf.Length > 2000 && pdf[0] == '%', "PDF");
     }

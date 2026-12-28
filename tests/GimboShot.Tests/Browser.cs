@@ -8,21 +8,30 @@ namespace GimboShot.Tests;
 /// <summary>Braucht den echten Bildschirm. Ohne GIMBO_SHOT_LIVE=1 sichtbar übersprungen statt still bestanden.</summary>
 public sealed class LiveFactAttribute : FactAttribute
 {
-    public LiveFactAttribute()
-    {
-        if (Environment.GetEnvironmentVariable("GIMBO_SHOT_LIVE") != "1") Skip = "Nur mit GIMBO_SHOT_LIVE=1";
-        else if (Idle < 20) Skip = "Der PC wird gerade benutzt: Maus und Fenster kämen sich in die Quere";
-    }
+    public LiveFactAttribute() => Skip = Live.Why;
+}
 
+/// <inheritdoc cref="LiveFactAttribute"/>
+public sealed class LiveTheoryAttribute : TheoryAttribute
+{
+    /// <summary>Rührt weder Maus noch Tastatur an und stört nicht, wenn jemand am PC sitzt.</summary>
+    public bool Quiet { get; set; }
+
+    public override string? Skip { get => Quiet && Environment.GetEnvironmentVariable("GIMBO_SHOT_LIVE") == "1" ? null : Live.Why; set { } }
+}
+
+internal static class Live
+{
     [StructLayout(LayoutKind.Sequential)]
     private struct LastInput { public uint Size, Time; }
 
     [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInput i);
 
     // Einmal beim Start gemessen: danach zählen auch die Klicks der Tests selbst
-    private static readonly double Idle = Measure();
+    public static readonly string? Why = Environment.GetEnvironmentVariable("GIMBO_SHOT_LIVE") != "1" ? "Nur mit GIMBO_SHOT_LIVE=1"
+        : Idle() < 20 ? "Der PC wird gerade benutzt: Maus und Fenster kämen sich in die Quere" : null;
 
-    private static double Measure()
+    private static double Idle()
     {
         if (Environment.GetEnvironmentVariable("CI") == "true") return double.MaxValue;
         var i = new LastInput { Size = 8 };

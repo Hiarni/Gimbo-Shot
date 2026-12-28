@@ -62,7 +62,7 @@ public partial class App : Application
             try
             {
                 if (e.Args[0] == "--selfcheck") SelfCheck.Run();
-                else Pictures.Make(e.Args[1]);
+                else Pictures.Make(e.Args[1], e.Args.ElementAtOrDefault(2));
                 Shutdown(0);
             }
             catch (Exception x)
@@ -115,6 +115,7 @@ public partial class App : Application
         }
         Environment.CurrentDirectory = Environment.SystemDirectory; // nie Programme oder DLLs aus dem Ordner nehmen, aus dem gestartet wurde
         foreach (var f in files) Open(f);
+        Video.VideoBar.OfferInterrupted();
         if (files.Length == 0 && !e.Args.Contains("--tray")) ShowSettings();
         // Das Update tauscht nur die EXE: ohne Bitte um Neuladen zeigen Startmenü und Taskleiste weiter das alte Symbol
         if (e.Args.Contains("--nach-update")) Task.Run(() => SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero));
@@ -180,6 +181,7 @@ public partial class App : Application
             (s.KeyGuide, GuideBar.Toggle),
             (s.KeyCompare, () => Shooter.Take(Mode.Compare)),
             (s.KeyHistory, () => ShowHistory()),
+            (s.KeyVideo, Video.VideoBar.Toggle),
             .. s.Presets.Select(p => (p.Key, (Action)(() => Shooter.Take(p.Mode, p)))),
         ]);
         var rival = Keys.Taken.Count > 0 && Keys.Taken.Any(k => k.Contains("PrintScreen")) ? Hotkeys.Rival() : null;
@@ -277,7 +279,8 @@ public partial class App : Application
     {
         try
         {
-            if (path.EndsWith(Project.Extension, StringComparison.OrdinalIgnoreCase)) new EditorWindow(Project.Load(path), path).Show();
+            if (Video.Film.Is(path)) OpenVideo(path);
+            else if (path.EndsWith(Project.Extension, StringComparison.OrdinalIgnoreCase)) new EditorWindow(Project.Load(path), path).Show();
             else new EditorWindow(new Shot(ImageFiles.Read(path), Path.GetFileNameWithoutExtension(path)) { Path = path }).Show();
         }
         catch (Exception e)
@@ -287,7 +290,41 @@ public partial class App : Application
         }
     }
 
-    public static string OpenFilter => L.T("Bilder und Projekte", "Images and projects") + "|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.ico;*" + Project.Extension + "|" + L.T("Alle Dateien", "All files") + "|*.*";
+    private static async void OpenVideo(string path)
+    {
+        try
+        {
+            new Video.VideoWindow(await Video.Film.Open(path), Path.GetFileNameWithoutExtension(path), null).Show();
+        }
+        catch (Exception e)
+        {
+            Log(e);
+            Toast.Show(null, L.T("Video lässt sich nicht öffnen", "Can't open the video"), Path.GetFileName(path) + ": " + e.Message, null, error: true);
+        }
+    }
+
+    /// <summary>Aus Verlauf und Meldungen: bewegte GIFs abspielen lassen statt nur ihr erstes Bild zu bearbeiten.</summary>
+    public static void View(string path)
+    {
+        try
+        {
+            if (path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase) && Moves(path)) Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
+            else Open(path);
+        }
+        catch (Exception e)
+        {
+            Log(e);
+            Open(path); // kein Programm dafür
+        }
+    }
+
+    internal static bool Moves(string gif)
+    {
+        using var s = File.OpenRead(gif);
+        return System.Windows.Media.Imaging.BitmapDecoder.Create(s, System.Windows.Media.Imaging.BitmapCreateOptions.DelayCreation, System.Windows.Media.Imaging.BitmapCacheOption.None).Frames.Count > 1;
+    }
+
+    public static string OpenFilter => L.T("Bilder, Videos und Projekte", "Images, videos and projects") + "|*.png;*.mp4;*.mkv;*.webm;*.mov;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.ico;*" + Project.Extension + "|" + L.T("Alle Dateien", "All files") + "|*.*";
 
     public static void OpenImage()
     {
@@ -349,7 +386,7 @@ public partial class App : Application
     /// <summary>Offene Editoren, angeheftete Bilder oder eine laufende Aufnahme gingen beim Neustart verloren: warten.</summary>
     private bool InUse(bool settings) => Shooter.Busy || Windows.OfType<Window>().Any(w => Holds(w, settings));
 
-    internal static bool Holds(Window w, bool settings) => w is EditorWindow or TargetMenu or PinWindow or Capture.Overlay or GuideBar or GuideWindow or CompareWindow || settings && w is SettingsWindow or HistoryWindow;
+    internal static bool Holds(Window w, bool settings) => w is EditorWindow or TargetMenu or PinWindow or Capture.Overlay or GuideBar or GuideWindow or CompareWindow or Video.VideoBar or Video.VideoWindow || settings && w is SettingsWindow or HistoryWindow;
 
     /// <summary>Geladen, aber noch ist etwas offen.</summary>
     public static bool UpdateWaits { get; private set; }
@@ -429,6 +466,12 @@ public partial class App : Application
             w.Close();
             if (w.IsVisible) return;
         }
+        foreach (var w in Windows.OfType<Video.VideoWindow>().ToArray())
+        {
+            w.Close();
+            if (w.IsVisible) return;
+        }
+        if (Windows.OfType<Video.VideoBar>().FirstOrDefault() is { } film && !film.Discard()) return;
         if (Windows.OfType<GuideBar>().FirstOrDefault() is { } bar && !bar.Discard()) return;
         _updateTimer.Stop();
         Keys?.Dispose();

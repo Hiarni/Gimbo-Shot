@@ -25,6 +25,13 @@ public static class Ui
 
     public static TextBlock Text(string t, string style = "Sub") => new() { Text = t, Style = Style(style) };
 
+    /// <summary>Gleich beim Anlegen noch etwas damit tun.</summary>
+    public static T With<T>(this T e, Action<T> run)
+    {
+        run(e);
+        return e;
+    }
+
     public static T At<T>(this T e, Dock d) where T : UIElement
     {
         DockPanel.SetDock(e, d);
@@ -293,5 +300,6 @@ public static class Icons
     public const string Words = "M3,4 H12 M3,8 H9 M3,16 H8 M12,8 H17 M14.5,8 V17 M12,17 H17";
     public const string Compare = "M3,4 H9 V16 H3 Z M11,4 H17 V16 H11 Z M13,8 H15 M13,11 H15";
     public const string Steps = "M3,4 H5 V8 M3,8 H7 M9,6 H17 M3,12 H6.5 V14 H3.5 V16 H7 M9,14 H17";
+    public const string Film = "M2.5,5.5 H12.5 V14.5 H2.5 Z M12.5,9 L17.5,6 V14 L12.5,11";
     public const string Again = "M3,7 V3 H7 M13,3 H17 V7 M17,13 V17 H13 M7,17 H3 V13 M10,7 V10.5 L12.5,12";
 }

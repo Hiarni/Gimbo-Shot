@@ -4,7 +4,7 @@ using GimboShot.Output;
 
 namespace GimboShot;
 
-public enum Mode { Region, Last, Window, PickWindow, Screen, Text, Element, Code, Scroll, Compare }
+public enum Mode { Region, Last, Window, PickWindow, Screen, Text, Element, Code, Scroll, Compare, Video }
 
 /// <summary>Ablauf einer Aufnahme: Bild holen, Ausschnitt bestimmen, an die Ziele geben.</summary>
 public static class Shooter
@@ -104,14 +104,15 @@ public static class Shooter
         if (mode == Mode.Window && s.PickWindow) mode = Mode.PickWindow;
         // Aus Karte oder Menü gestartet: warten, bis Windows sie ausgeblendet hat
         if (TrayPane.CloseAll()) await Task.Delay(220);
-        if ((preset?.Delay ?? s.DelaySeconds) is > 0 and var delay) await Task.Delay(TimeSpan.FromSeconds(delay));
+        if (mode != Mode.Video && (preset?.Delay ?? s.DelaySeconds) is > 0 and var delay) // das Video zählt selbst herunter
+             await Task.Delay(TimeSpan.FromSeconds(delay));
 
         var front = Native.GetForegroundWindow(); // vor dem Auswahlbildschirm, danach wäre es der
         // Das eigene Auswahlmenü ist auf dem Bild nicht zu sehen: gemeint ist das Fenster darunter
         if (Native.GetWindowDisplayAffinity(front, out var hidden) && hidden == 0x11) front = Grab.Windows().FirstOrDefault()?.Handle ?? front;
         var all = Grab.Everything;
         var mouse = Native.Mouse;
-        var cursor = s.Cursor && mode is not (Mode.Text or Mode.Element or Mode.Code or Mode.Scroll or Mode.Compare);
+        var cursor = s.Cursor && mode is not (Mode.Text or Mode.Element or Mode.Code or Mode.Scroll or Mode.Compare or Mode.Video);
         // Beim Freistellen stört der Mauszeiger: die Stelle darunter auch ohne ihn aufheben
         var around = Grab.Intersect(new(mouse.X - 160, mouse.Y - 160, 320, 320), all);
         var clean = cursor && around.Width > 0 ? Grab.Pixels(around, false) : null;
@@ -132,11 +133,16 @@ public static class Shooter
             rect = s.AllScreens ? new(0, 0, all.Width, all.Height) : Local(Grab.MonitorAt(mouse.X, mouse.Y));
         else
         {
-            var hint = mode == Mode.Text ? L.T("Text erkennen", "Recognise text") : mode == Mode.Code ? L.T("QR-Code lesen", "Read QR code") : mode == Mode.Compare ? L.T("Vorher aufnehmen", "Capture before") : mode == Mode.Scroll ? L.T("Was soll gescrollt werden?", "What should be scrolled?") : null;
+            var hint = mode == Mode.Text ? L.T("Text erkennen", "Recognise text") : mode == Mode.Code ? L.T("QR-Code lesen", "Read QR code") : mode == Mode.Compare ? L.T("Vorher aufnehmen", "Capture before") : mode == Mode.Video ? L.T("Video aufnehmen", "Record a video") : mode == Mode.Scroll ? L.T("Was soll gescrollt werden?", "What should be scrolled?") : null;
             if (await Overlay.Ask(image, all, Grab.Windows(), mode is Mode.PickWindow or Mode.Scroll ? Pick.Window : mode == Mode.Element ? Pick.Element : Pick.Region, hint) is not { } picked) return null;
             rect = picked.Rect;
             window = picked.Window;
             if (mode == Mode.Scroll) return await Scrolled(new(rect.X + all.X, rect.Y + all.Y, rect.Width, rect.Height));
+            if (mode == Mode.Video)
+            {
+                Video.VideoBar.Begin(new(rect.X + all.X, rect.Y + all.Y, rect.Width, rect.Height), window?.Title is { Length: > 0 } name ? name : Grab.Describe(front)?.Title ?? "");
+                return null;
+            }
             if (picked.Parts is { } parts && mode != Mode.Compare)
             {
                 if (clean != null) image = Grab.Paste(image, clean, around.X - all.X, around.Y - all.Y);

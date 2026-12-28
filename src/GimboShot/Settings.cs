@@ -40,6 +40,7 @@ public sealed class Settings
     public string KeyGuide { get; set; } = "";
     public string KeyCompare { get; set; } = "";
     public string KeyHistory { get; set; } = "";
+    public string KeyVideo { get; set; } = "";
     public List<Preset> Presets { get; set; } = [];
 
     // Aufnahme
@@ -75,6 +76,18 @@ public sealed class Settings
     // Anleitung
     public bool GuideScreen { get; set; }
     public bool GuideMark { get; set; } = true;
+
+    // Video
+    public int VideoFps { get; set; } = 30;
+    public string VideoQuality { get; set; } = "normal"; // small, normal, high
+    public bool VideoSound { get; set; } = true;
+    public bool VideoMicrophone { get; set; }
+    public bool VideoCursor { get; set; } = true;
+    public int VideoCountdown { get; set; } = 3;
+    public string VideoThen { get; set; } = "view"; // view, save
+    public bool VideoGif { get; set; }
+    public int GifWidth { get; set; } = 960;
+    public int GifFps { get; set; } = 15;
 
     public int CompareTolerance { get; set; } = 24;
 
@@ -146,6 +159,12 @@ public sealed class Settings
         TrashDays = Math.Clamp(TrashDays, 0, 3650);
         if (TrashMode is not ("own" or "windows" or "none")) TrashMode = d.TrashMode;
         CompareTolerance = Math.Clamp(CompareTolerance, 0, 120);
+        if (VideoFps is not (15 or 30 or 60)) VideoFps = d.VideoFps;
+        if (VideoQuality is not ("small" or "normal" or "high")) VideoQuality = d.VideoQuality;
+        if (VideoThen is not ("view" or "save")) VideoThen = d.VideoThen;
+        VideoCountdown = Math.Clamp(VideoCountdown, 0, 10);
+        GifWidth = Math.Clamp(GifWidth, 100, 9999);
+        GifFps = Math.Clamp(GifFps, 1, 50);
         Styles ??= [];
         RecentColors ??= [];
         if (string.IsNullOrWhiteSpace(Folder)) Folder = d.Folder;

@@ -40,6 +40,7 @@ public sealed class TrayMenu : TrayPane
         Add(Small(Icons.Element), L.T("Elemente aussuchen", "Pick elements"), Key(s.KeyElement), () => Shooter.Take(Mode.Element));
         Add(Small(Icons.Screen), L.T("Ganzer Bildschirm", "Full screen"), Key(s.KeyScreen), () => Shooter.Take(Mode.Screen));
         Add(Small(Icons.Scroll), L.T("Scrollend aufnehmen", "Scrolling capture"), Key(s.KeyScroll), () => Shooter.Take(Mode.Scroll));
+        Add(Small(Icons.Film), Video.VideoBar.Running ? L.T("Video beenden", "Finish video") : L.T("Video aufnehmen", "Record video"), Key(s.KeyVideo), Video.VideoBar.Toggle);
         Glyph("\uE8D2", L.T("Text vom Bildschirm holen", "Grab text from screen"), () => Shooter.Take(Mode.Text));
         Glyph("\uED14", L.T("QR-Code lesen", "Read QR code"), () => Shooter.Take(Mode.Code));
         if (s.Presets.Count > 0)
@@ -85,17 +86,18 @@ public sealed class Flyout : TrayPane
         state.VerticalAlignment = VerticalAlignment.Center;
         head.Children.Add(state);
 
-        var tiles = new System.Windows.Controls.Primitives.UniformGrid { Columns = 5, Margin = new(12, 0, 12, 10) };
-        void Tile(string icon, string name, Mode mode)
+        var tiles = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, Margin = new(12, 0, 12, 7) };
+        void Tile(string icon, string name, Mode mode, Action? run = null)
         {
             var c = Ui.Down(new Viewbox { Width = 24, Height = 24, Child = Ui.Line(icon, 20, (Brush)FindResource("Link1")) },
                 new TextBlock { Text = name, FontSize = 11.5, Margin = new(0, 7, 0, 0), HorizontalAlignment = HorizontalAlignment.Center });
-            var b = new Button { Style = Ui.Style("Btn"), Content = c, Padding = new(2, 12, 2, 10), Margin = new(3, 0, 3, 0), HorizontalAlignment = HorizontalAlignment.Stretch };
+            var b = new Button { Style = Ui.Style("Btn"), Content = c, Padding = new(2, 10, 2, 9), Margin = new(3, 0, 3, 6), HorizontalAlignment = HorizontalAlignment.Stretch };
             System.Windows.Automation.AutomationProperties.SetName(b, name);
             b.Click += (_, _) =>
             {
                 CloseOnce();
-                Shooter.Take(mode);
+                if (run != null) run();
+                else Shooter.Take(mode);
             };
             tiles.Children.Add(b);
         }
@@ -104,6 +106,7 @@ public sealed class Flyout : TrayPane
         Tile(Icons.Window, L.T("Fenster", "Window"), Mode.PickWindow);
         Tile(Icons.Element, "Element", Mode.Element);
         Tile(Icons.Screen, L.T("Bildschirm", "Screen"), Mode.Screen);
+        Tile(Icons.Film, Video.VideoBar.Running ? L.T("Video beenden", "Finish video") : "Video", Mode.Video, Video.VideoBar.Toggle);
 
         var p = Ui.Down(Ui.BrandLine(), head, tiles);
         var recent = App.Library.Entries.Take(40).Where(e => File.Exists(e.Path)).Take(4).ToList();
@@ -170,18 +173,19 @@ public sealed class Flyout : TrayPane
     {
         var file = entry.Path;
         var d = new DockPanel();
-        d.Children.Add(new Border { Width = 52, Height = 34, CornerRadius = new(5), Margin = new(0, 0, 12, 0), Background = HistoryWindow.Thumb(file, 160) is { } t ? new ImageBrush(t) { Stretch = Stretch.UniformToFill } : null });
+        d.Children.Add(new Border { Width = 52, Height = 34, CornerRadius = new(5), Margin = new(0, 0, 12, 0) }.With(b => HistoryWindow.Load(b, file, 160, Stretch.UniformToFill)));
         d.Children.Add(Ui.Down(new TextBlock { Text = entry.Name, Style = Ui.Style("Title"), FontSize = 12.5, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis },
             Ui.Text(entry.Time.ToString("g"))));
         var b = new Button { Style = Ui.Style("MenuRow"), Content = d, Padding = new(10, 5, 10, 5) };
-        Ui.Tip(b, L.T("Im Editor öffnen; Rechtsklick für mehr", "Open in editor; right-click for more"));
+        var film = Video.Film.Is(file);
+        Ui.Tip(b, L.T("Öffnen; Rechtsklick für mehr", "Open; right-click for more"));
         b.Click += (_, _) =>
         {
             CloseOnce();
-            App.Open(file);
+            App.View(file);
         };
-        b.ContextMenu = Ui.Menu(("\uE70F", L.T("Im Editor öffnen", "Open in editor"), null, () => App.Open(file)),
-            ("\uE8C8", L.T("Bild kopieren", "Copy image"), null, () => _ = CopyFile(file)),
+        b.ContextMenu = Ui.Menu((film ? "\uE714" : "\uE70F", film ? L.T("Ansehen und kürzen", "View and trim") : L.T("Im Editor öffnen", "Open in editor"), null, () => App.Open(file)),
+            ("\uE8C8", L.T("Kopieren", "Copy"), null, () => _ = CopyFile(file)),
             ("\uE71B", L.T("Pfad kopieren", "Copy path"), null, async () => await Targets.SetClipboard(new DataObject(DataFormats.UnicodeText, file))),
             ("\uE838", L.T("Im Ordner zeigen", "Show in folder"), null, () => App.Reveal(file)));
         return b;
@@ -191,12 +195,12 @@ public sealed class Flyout : TrayPane
     {
         try
         {
-            await Targets.Copy(ImageFiles.Read(file));
+            await Targets.CopyFile(file);
         }
         catch (Exception e)
         {
             App.Log(e);
-            Toast.Show(null, L.T("Bild lässt sich nicht kopieren", "Can't copy the image"), System.IO.Path.GetFileName(file) + ": " + e.Message, null, error: true);
+            Toast.Show(null, L.T("Das lässt sich nicht kopieren", "Can't copy this"), System.IO.Path.GetFileName(file) + ": " + e.Message, null, error: true);
         }
     }
 }
@@ -295,7 +299,7 @@ public sealed class Toast : TrayPane
             var links = Ui.Across(Ui.Button(null, L.T("Im Ordner zeigen", "Show in folder"), () => Go(() => App.Reveal(path)), "Link"),
                 path.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)
                     ? Ui.Button(null, L.T("Öffnen", "Open"), () => Go(() => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose()), "Link")
-                    : Ui.Button(null, L.T("Bearbeiten", "Edit"), () => Go(() => App.Open(path)), "Link"));
+                    : Ui.Button(null, Video.Film.Is(path) || path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase) ? L.T("Öffnen", "Open") : L.T("Bearbeiten", "Edit"), () => Go(() => App.View(path)), "Link"));
             links.Margin = new(-5, 3, 0, -3);
             body.Children.Add(links);
         }

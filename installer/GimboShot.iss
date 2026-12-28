@@ -72,6 +72,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "{#SourceDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\FFmpeg-GPL-3.0.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
@@ -104,6 +106,10 @@ Root: HKCU; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; Va
 Type: files; Name: "{app}\{#AppExe}.old"
 Type: files; Name: "{app}\{#AppExe}.new"
 Type: files; Name: "{app}\.gimbo-update-*"
+; Entpacktes FFmpeg (rund 200 MB). Eine unterbrochene Videoaufnahme daneben bleibt liegen
+Type: filesandordirs; Name: "{localappdata}\Gimbo Shot\ffmpeg"
+Type: dirifempty; Name: "{localappdata}\Gimbo Shot\Aufnahme"
+Type: dirifempty; Name: "{localappdata}\Gimbo Shot"
 
 [Code]
 var

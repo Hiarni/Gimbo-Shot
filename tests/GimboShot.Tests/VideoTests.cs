@@ -1,0 +1,315 @@
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
+using GimboShot.Capture;
+using GimboShot.Editor;
+using GimboShot.Video;
+using NAudio.Wave;
+
+namespace GimboShot.Tests;
+
+public class VideoTests
+{
+    private static async Task With(Func<string, Task> test)
+    {
+        try { await Ffmpeg.Ready(); }
+        catch (InvalidOperationException) when (Environment.GetEnvironmentVariable("CI") != "true") { return; } // auf dem PC ohne FFmpeg; im Bau muss es da sein
+        var dir = Directory.CreateTempSubdirectory("gimboshot").FullName;
+        try { await test(dir); }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    /// <summary>Sekunde für Sekunde: rot, grün, blau, weiß; dazu ein Ton.</summary>
+    private static Task Sample(string file) => Ffmpeg.Run(["-y", "-f", "lavfi", "-i", "color=red:s=320x200:r=30:d=1[a];color=lime:s=320x200:r=30:d=1[b];color=blue:s=320x200:r=30:d=1[c];color=white:s=320x200:r=30:d=1[d];[a][b][c][d]concat=n=4,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
+        "-f", "lavfi", "-i", "sine=440:d=4,volume=0.002", .. Ffmpeg.Encoder(null, "high"), "-c:a", "aac", file]);
+
+    private static async Task<Color> ColorAt(string file, double at)
+    {
+        var b = await Ffmpeg.Frame(file, at);
+        return Wpf.At(b, b.PixelWidth / 2, b.PixelHeight / 2);
+    }
+
+    private static void Near(Color want, Color got) => Assert.True(Math.Abs(want.R - got.R) < 14 && Math.Abs(want.G - got.G) < 14 && Math.Abs(want.B - got.B) < 14, $"{want} erwartet, {got} bekommen");
+
+    [Fact]
+    public Task KuerzenIstBildgenau() => With(async dir =>
+    {
+        var src = Path.Combine(dir, "a.mp4");
+        await Sample(src);
+        var c = await Film.Open(src);
+        Assert.Equal((320, 200, 30.0, true), (c.Width, c.Height, c.Fps, c.HasSound));
+        Assert.InRange(c.Length, 3.95, 4.1);
+        var steps = new List<double>();
+        await c.Save(Path.Combine(dir, "b.mp4"), new(false, 1, 3, "normal"), steps.Add);
+        var b = await Film.Open(Path.Combine(dir, "b.mp4"));
+        Assert.InRange(b.Length, 1.95, 2.1);
+        Assert.True(b.HasSound);
+        Near(Colors.Lime, await ColorAt(b.File, 0));
+        Near(Colors.Blue, await ColorAt(b.File, 1.9));
+        Assert.All(steps, s => Assert.InRange(s, 0, 1));
+        // Ungekürzt: bitgleich, ohne neues Rechnen
+        await c.Save(Path.Combine(dir, "c.mp4"), new(false, 0, c.Length, "normal"));
+        Assert.Equal(File.ReadAllBytes(src), File.ReadAllBytes(Path.Combine(dir, "c.mp4")));
+        Assert.Equal(3, Directory.GetFiles(dir).Length); // keine halben Dateien
+    });
+
+    [Fact]
+    public Task Gif() => With(async dir =>
+    {
+        var src = Path.Combine(dir, "a.mp4");
+        await Sample(src);
+        var gif = Path.Combine(dir, "a.gif");
+        await (await Film.Open(src)).Save(gif, new(true, 0.5, 2.5, "normal", 160, 10));
+        var c = await Film.Open(gif);
+        Assert.Equal((160, 100), (c.Width, c.Height));
+        Assert.InRange(c.Length, 1.8, 2.2);
+        Near(Colors.Red, await ColorAt(gif, 0));
+        Near(Colors.Blue, await ColorAt(gif, 1.9));
+    });
+
+    [Fact]
+    public Task AbbrechenLaesstNichtsLiegen() => With(async dir =>
+    {
+        var src = Path.Combine(dir, "a.mp4");
+        await Sample(src);
+        using var stop = new CancellationTokenSource();
+        var c = await Film.Open(src);
+        stop.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => c.Save(Path.Combine(dir, "b.mp4"), new(false, 1, 3, "normal"), stop: stop.Token));
+        Assert.Single(Directory.GetFiles(dir));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Film.Open(typeof(VideoTests).Assembly.Location));
+    });
+
+    [Fact]
+    public Task UnterbrocheneStueckeVerbinden() => With(async dir =>
+    {
+        var src = Path.Combine(dir, "a.mp4");
+        await Sample(src);
+        var rec = Directory.CreateDirectory(Path.Combine(dir, "it's ein Ordner")).FullName;
+        await Ffmpeg.Run(["-i", src, "-c", "copy", Path.Combine(rec, "001.mkv")]);
+        // Das zweite Stück ist mittendrin abgerissen, wie nach einem Stromausfall
+        var whole = File.ReadAllBytes(Path.Combine(rec, "001.mkv"));
+        File.WriteAllBytes(Path.Combine(rec, "002.mkv"), whole[..(whole.Length * 7 / 10)]);
+        File.WriteAllBytes(Path.Combine(rec, "003.mkv"), []);
+        var c = await Film.Open(await Recorder.Join(rec));
+        Assert.InRange(c.Length, 5, 8.2);
+    });
+
+    [Fact]
+    public void PaketEntpacken()
+    {
+        var dir = Directory.CreateTempSubdirectory("gimboshot").FullName;
+        try
+        {
+            byte[] Zip(string version, string content)
+            {
+                var ms = new MemoryStream();
+                using (var z = new ZipArchive(ms, ZipArchiveMode.Create, true))
+                    foreach (var (n, t) in new[] { ("version.txt", version), ("ffmpeg.exe", content), ("a.dll", "x") })
+                        using (var w = new StreamWriter(z.CreateEntry(n).Open())) w.Write(t);
+                return ms.ToArray();
+            }
+            var a = Ffmpeg.Unpack(new MemoryStream(Zip("9.1-full", "eins")), dir);
+            Assert.Equal(Path.Combine(dir, "9.1-full"), a);
+            File.Delete(Path.Combine(a, "a.dll")); // vom Virenscanner geholt
+            Ffmpeg.Unpack(new MemoryStream(Zip("9.1-full", "eins")), dir);
+            Assert.True(File.Exists(Path.Combine(a, "a.dll")));
+            var b = Ffmpeg.Unpack(new MemoryStream(Zip(@"..\9.2 neu", "zwei")), dir);
+            Assert.Equal(dir, Path.GetDirectoryName(b));
+            Assert.Equal([b], Directory.GetDirectories(dir));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void Angaben()
+    {
+        var c = Film.Parse("x", "  Duration: 01:02:03.50, start: 0.000000, bitrate: 1 kb/s\n  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(tv, bt709, progressive), 1280x720, 900 kb/s, 59.94 fps, 60 tbr\n")!;
+        Assert.Equal((3723.5, 1280, 720, 59.94, false), (c.Length, c.Width, c.Height, c.Fps, c.HasSound));
+        Assert.Null(Film.Parse("x", "Invalid data"));
+        Assert.Equal(("1:05", "1:00:00"), (Film.Time(65.4), Film.Time(3600)));
+        Assert.Equal(new(3, 5, 100, 2), Recorder.Even(new(3, 5, 101, 1)));
+        Assert.True(Film.Is(@"C:\x\A.MP4") && !Film.Is("a.png"));
+    }
+
+    private static void Await(Task t)
+    {
+        LiveTests.Pump(() => t.IsCompleted, 30000);
+        t.GetAwaiter().GetResult();
+    }
+
+    [Fact]
+    public Task AbspielerZeigtDieRichtigenBilder() => With(async dir =>
+    {
+        var src = Path.Combine(dir, "a.mp4");
+        await Sample(src);
+        var film = await Film.Open(src);
+        Wpf.Do(() =>
+        {
+            using var p = new Player(film);
+            var seen = new List<(double At, Color Color)>();
+            var ended = false;
+            p.Shown += (b, t) => seen.Add((t, Wpf.At((System.Windows.Media.Imaging.BitmapSource)b, 160, 100)));
+            p.Ended += () => ended = true;
+            var clock = Stopwatch.StartNew();
+            _ = p.Play(0.5, 2.5);
+            LiveTests.Pump(() => ended, 15000);
+            Assert.True(ended);
+            Assert.InRange(clock.Elapsed.TotalSeconds, 1.8, 6); // in Echtzeit, nicht so schnell es geht
+            Assert.True(seen.Count > 20, $"nur {seen.Count} Bilder");
+            foreach (var (t, c) in seen.Where(s => Math.Abs(s.At % 1) is > 0.06 and < 0.94)) Near(t < 1 ? Colors.Red : t < 2 ? Colors.Lime : Colors.Blue, c);
+            // Mittendrin anhalten: danach kommt nichts mehr
+            _ = p.Play(0, 4);
+            var n = seen.Count;
+            LiveTests.Pump(() => seen.Count > n + 5, 10000);
+            p.Stop();
+            LiveTests.Pump(() => false, 50);
+            n = seen.Count;
+            LiveTests.Pump(() => false, 300);
+            Assert.Equal(n, seen.Count);
+        });
+    });
+
+    [Fact]
+    public Task VideofensterSpeichertGekuerztUndRaeumtAuf() => With(async dir =>
+    {
+        var take = Directory.CreateDirectory(Path.Combine(dir, "aufnahme")).FullName;
+        var src = Path.Combine(take, "video.mp4");
+        await Sample(src);
+        var film = await Film.Open(src);
+        Wpf.Do(() =>
+        {
+            var (oldS, oldL) = (App.Settings, App.Library);
+            var w = new VideoWindow(film, "Test: Film", take) { ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000 };
+            try
+            {
+                App.Settings = new() { Folder = Path.Combine(dir, "ziel"), Pattern = "${title}", Notify = false };
+                App.Library = new(null);
+                w.Show();
+                w.Bar.Set(1, 3);
+                var t = w.Save();
+                Await(t);
+                Assert.True(t.Result);
+                App.Settings.VideoGif = true;
+                w.Bar.Set(0, 1);
+                Await(w.Save());
+                var files = Directory.GetFiles(App.Settings.Folder).Select(Path.GetFileName).Order().ToArray();
+                Assert.Equal(2, files.Length);
+                Assert.EndsWith(".gif", files[0]);
+                Assert.EndsWith(".mp4", files[1]);
+                Assert.Equal(2, App.Library.Entries.Count);
+                Assert.Equal("", App.Library.Entries.Single(e => e.Path.EndsWith(".mp4")).Text); // Texterkennung überspringt Videos
+                Assert.InRange(Task.Run(() => Film.Open(App.Library.Entries.Single(e => e.Path.EndsWith(".mp4")).Path)).Result.Length, 1.95, 2.1);
+                Assert.True(App.Moves(App.Library.Entries.Single(e => e.Path.EndsWith(".gif")).Path));
+                Assert.NotNull(Task.Run(() => HistoryWindow.Thumb(App.Library.Entries.Single(e => e.Path.EndsWith(".mp4")).Path)).Result);
+                w.Close();
+                Assert.False(w.IsVisible); // gespeichert: keine Frage
+                Assert.False(Directory.Exists(take));
+            }
+            finally
+            {
+                (App.Settings, App.Library) = (oldS, oldL);
+            }
+        });
+    });
+
+    [Fact]
+    public void GriffeUeberkreuzenSichNie() => Wpf.Do(() =>
+    {
+        var b = new TrimBar(10);
+        b.Set(from: 12);
+        Assert.InRange(b.From, 9.8, 9.95);
+        b.Set(0, 10);
+        b.Set(to: -3);
+        Assert.Equal((0, 0.1), (b.From, b.To));
+        b.Set(0, 10);
+        Assert.False(b.Trimmed);
+        b.Set(4, 6);
+        b.Set(from: 5.98);
+        Assert.InRange(b.To - b.From, 0.0999, 0.11);
+    });
+
+    /// <summary>Blinkendes Fenster samt leisem Ton: Bild und Ton müssen zusammenpassen, Pausen fehlen, Stillstand zählt mit.</summary>
+    [LiveTheory(Quiet = true)]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void EchteAufnahme(int step) => Wpf.Do(() =>
+    {
+        var dir = Directory.CreateTempSubdirectory("gimboshot").FullName;
+        var w = new Window { WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowActivated = false, ShowInTaskbar = false, Topmost = true, Background = Brushes.Lime, Width = 320, Height = 240, Left = 60, Top = 60 };
+        using var beep = new WasapiPlayerBuilder().WithLatency(40).Build();
+        var tone = new Tone();
+        try
+        {
+            w.Show();
+            LiveTests.Shown(w, Colors.Lime);
+            beep.Init(tone.ToWaveProvider());
+            beep.Play();
+            var r = Grab.Describe(new WindowInteropHelper(w).Handle)!.Rect;
+            var rec = new Recorder(new(Recorder.Even(new(r.X + 20, r.Y + 20, r.Width - 41, r.Height - 41)), 30, "normal", false, true, false), dir);
+            typeof(Recorder).GetField("_step", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(rec, step);
+            Await(rec.Start());
+            Assert.Null(rec.Missing);
+            LiveTests.Pump(() => false, 1200);
+            w.Background = Brushes.Red;
+            tone.On = true;
+            LiveTests.Pump(() => false, 600);
+            w.Background = Brushes.Lime;
+            tone.On = false;
+            Await(rec.Pause());
+            LiveTests.Pump(() => false, 1500); // Pause
+            w.Background = Brushes.Blue;
+            LiveTests.Pump(() => false, 200);
+            Await(rec.Start());
+            LiveTests.Pump(() => false, 1500); // nichts bewegt sich: die Zeit muss trotzdem im Video sein
+            var want = rec.Time.TotalSeconds;
+            var file = rec.Finish();
+            Await(file);
+            var c = Task.Run(() => Film.Open(file.Result)).Result;
+            Assert.True(c.HasSound);
+            // Einzelbilder und Ton zerlegen
+            Task.Run(() => Ffmpeg.Run(["-i", file.Result, "-vf", "fps=30,scale=1:1:flags=area:out_range=pc,format=rgb24", "-f", "rawvideo", Path.Combine(dir, "v.raw"), "-af", "bandpass=f=9000:width_type=h:w=120", "-ac", "1", "-ar", "48000", "-f", "f32le", Path.Combine(dir, "a.raw")])).Wait();
+            var v = File.ReadAllBytes(Path.Combine(dir, "v.raw"));
+            var a = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(File.ReadAllBytes(Path.Combine(dir, "a.raw"))).ToArray();
+            var red = Enumerable.Range(0, v.Length / 3).First(i => v[i * 3] > 180 && v[i * 3 + 1] < 90) / 30.0;
+            var peak = a.Max();
+            var loud = Enumerable.Range(0, a.Length / 480).First(i => a.AsSpan(i * 480, 480).ToArray().Max() > peak * 0.3) / 100.0;
+            var info = $"Stufe {step} Soll {want:0.00} s, Länge {c.Length:0.00} s, Bilder {v.Length / 3}, rot bei {red:0.00}, Ton bei {loud:0.00}, rot {Enumerable.Range(0, v.Length / 3).Count(i => v[i * 3] > 180 && v[i * 3 + 1] < 90) / 30.0:0.00} s, Ton {Enumerable.Range(0, a.Length / 480).Count(i => a.AsSpan(i * 480, 480).ToArray().Max() > peak * 0.3) / 100.0:0.00} s";
+            info += "\n  " + string.Join(" ", Enumerable.Range(0, a.Length / 4800).Select(i => (a.AsSpan(i * 4800, 4800).ToArray().Max() * 1000).ToString("0.0")));
+            File.AppendAllText(Path.Combine(Path.GetTempPath(), "gimboshot-video.txt"), info + "\n");
+            Assert.InRange(c.Length, want - 0.2, want + 1.4); // die Pause dazwischen wäre 1,7 s
+            Assert.InRange(v.Length / 3 / 30.0, want - 0.2, want + 1.4);
+            Assert.InRange(loud - red, -0.25, 0.25);
+            Assert.InRange(Enumerable.Range(0, a.Length / 480).Count(i => a.AsSpan(i * 480, 480).ToArray().Max() > peak * 0.3), 52, 75); // auch das Ende kurz vor dem Anhalten
+            // Im Ton selbst keine Aussetzer
+            for (var i = (int)(loud * 100) + 5; i < (int)(loud * 100) + 50; i++) Assert.True(a.AsSpan(i * 480, 480).ToArray().Max() > peak * 0.2, $"Aussetzer bei {i / 100.0} s");
+            Assert.InRange(rec.Time.TotalSeconds, c.Length - 0.3, c.Length + 0.3);
+            Assert.True(v[^1] > 240); // am Ende blau
+        }
+        finally
+        {
+            w.Close();
+            beep.Stop();
+            Directory.Delete(dir, true);
+        }
+    });
+
+    private sealed class Tone : ISampleProvider
+    {
+        private long _n;
+        public volatile bool On;
+        public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(48000, 2);
+
+        public int Read(Span<float> buffer)
+        {
+            for (var i = 0; i < buffer.Length; i++) buffer[i] = On ? (float)(0.002 * Math.Sin(2 * Math.PI * 9000 * (_n++ / 2) / 48000)) : 0;
+            return buffer.Length;
+        }
+    }
+}
