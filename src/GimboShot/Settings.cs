@@ -35,6 +35,7 @@ public sealed class Settings
     public string KeyScreen { get; set; } = "Ctrl+PrintScreen";
     public string KeyText { get; set; } = "";
     public string KeyCode { get; set; } = "";
+    public string KeyScroll { get; set; } = "";
     public string KeyElement { get; set; } = "";
 
     // Aufnahme

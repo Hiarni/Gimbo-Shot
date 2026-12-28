@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -150,44 +149,25 @@ public class ElementTests
     [Fact]
     public void KnopfAufEinerWebseite() => Wpf.Do(() =>
     {
-        var edge = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft\Edge\Application\msedge.exe");
-        if (Environment.GetEnvironmentVariable("GIMBO_SHOT_LIVE") != "1" || !File.Exists(edge)) return;
-        var dir = Directory.CreateTempSubdirectory("gimboshot");
-        var page = Path.Combine(dir.FullName, "a.html");
-        File.WriteAllText(page, "<title>GimboShotProbe</title><body style='margin:0;background:#fff'><div><div><button style='position:absolute;left:60px;top:80px;width:200px;height:60px;border:0;border-radius:16px;background:#d00000;color:#fff'>Kaufen</button></div></div>");
-        using var p = Process.Start(new ProcessStartInfo(edge, $"--user-data-dir=\"{dir.FullName}\\p\" --no-first-run --app=\"file:///{page.Replace('\\', '/')}\" --window-position=60,60 --window-size=500,400") { UseShellExecute = false })!;
-        try
+        if (!Browser.Wanted) return;
+        using var browser = new Browser("GimboShotProbe", "<body style='margin:0;background:#fff'><div><div><button style='position:absolute;left:60px;top:80px;width:200px;height:60px;border:0;border-radius:16px;background:#d00000;color:#fff'>Kaufen</button></div></div>", 500, 400, Color.FromRgb(0xD0, 0, 0));
+        var info = browser.Window;
+        var img = Grab.Pixels(info.Rect, false);
+        // Den roten Knopf im Bild suchen: dort muss die Erkennung ihn auch finden
+        var px = Editor.Filters.Pixels(img);
+        var red = Enumerable.Range(0, px.Length / 4).Where(i => px[i * 4] < 20 && px[i * 4 + 1] < 20 && px[i * 4 + 2] is > 195 and < 220).ToList();
+        Assert.True(red.Count > 5000);
+        int l = red.Min(i => i % img.PixelWidth), r = red.Max(i => i % img.PixelWidth), t = red.Min(i => i / img.PixelWidth), b = red.Max(i => i / img.PixelWidth);
+        Chain? chain = null;
+        using (var find = new Elements(c => chain = c))
         {
-            WindowInfo? info = null;
-            LiveTests.Pump(() => (info = Grab.Windows().FirstOrDefault(x => x.Title.Contains("GimboShotProbe"))) != null, 15000);
-            Assert.NotNull(info);
-            LiveTests.Pump(() => false, 1500);
-            info = Grab.Describe(info.Handle)!;
-            var img = Grab.Pixels(info.Rect, false);
-            // Den roten Knopf im Bild suchen: dort muss die Erkennung ihn auch finden
-            var px = Editor.Filters.Pixels(img);
-            var red = Enumerable.Range(0, px.Length / 4).Where(i => px[i * 4] < 20 && px[i * 4 + 1] < 20 && px[i * 4 + 2] is > 195 and < 220).ToList();
-            Assert.True(red.Count > 5000);
-            int l = red.Min(i => i % img.PixelWidth), r = red.Max(i => i % img.PixelWidth), t = red.Min(i => i / img.PixelWidth), b = red.Max(i => i / img.PixelWidth);
-            Chain? chain = null;
-            using (var find = new Elements(c => chain = c))
-            {
-                find.Ask(info.Handle, info.Rect.X + (l + r) / 2, info.Rect.Y + (t + b) / 2);
-                LiveTests.Pump(() => chain is { } c && c.Rects.Length > 0 && c.Rects[c.Start].Height <= b - t + 6, 8000);
-            }
-            var found = chain!.Rects[chain.Start];
-            var o = Outline.Of(img, new(found.X - info.Rect.X, found.Y - info.Rect.Y, found.Width, found.Height));
-            Assert.InRange(o.Rect.X, l - 1, l + 1);
-            Assert.InRange(o.Rect.Width, r - l - 1, r - l + 3);
-            Assert.All(o.Radii, q => Assert.InRange(q, 13, 50));
+            find.Ask(info.Handle, info.Rect.X + (l + r) / 2, info.Rect.Y + (t + b) / 2);
+            LiveTests.Pump(() => chain is { } c && c.Rects.Length > 0 && c.Rects[c.Start].Height <= b - t + 6, 8000);
         }
-        finally
-        {
-            p.Kill(entireProcessTree: true);
-            p.WaitForExit(5000);
-            for (var i = 0; i < 20; i++)
-                try { dir.Delete(true); break; }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(200); }
-        }
+        var found = chain!.Rects[chain.Start];
+        var o = Outline.Of(img, new(found.X - info.Rect.X, found.Y - info.Rect.Y, found.Width, found.Height));
+        Assert.InRange(o.Rect.X, l - 1, l + 1);
+        Assert.InRange(o.Rect.Width, r - l - 1, r - l + 3);
+        Assert.All(o.Radii, q => Assert.InRange(q, 13, 50));
     });
 }

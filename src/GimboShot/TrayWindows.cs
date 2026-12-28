@@ -39,6 +39,7 @@ public sealed class TrayMenu : TrayPane
         Add(Small(Icons.Window), L.T("Fenster aussuchen", "Pick a window"), null, () => Shooter.Take(Mode.PickWindow));
         Add(Small(Icons.Element), L.T("Elemente aussuchen", "Pick elements"), Key(s.KeyElement), () => Shooter.Take(Mode.Element));
         Add(Small(Icons.Screen), L.T("Ganzer Bildschirm", "Full screen"), Key(s.KeyScreen), () => Shooter.Take(Mode.Screen));
+        Add(Small(Icons.Scroll), L.T("Scrollend aufnehmen", "Scrolling capture"), Key(s.KeyScroll), () => Shooter.Take(Mode.Scroll));
         Glyph("\uE8D2", L.T("Text vom Bildschirm holen", "Grab text from screen"), () => Shooter.Take(Mode.Text));
         Glyph("\uED14", L.T("QR-Code lesen", "Read QR code"), () => Shooter.Take(Mode.Code));
         Rule();

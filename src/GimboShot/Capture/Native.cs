@@ -72,6 +72,13 @@ internal static class Native
     [DllImport("user32.dll", SetLastError = true)] public static extern bool RegisterHotKey(IntPtr hwnd, int id, uint mods, uint vk);
     [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr hwnd, int id);
 
+    [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);
+
+    [DllImport("user32.dll", EntryPoint = "mouse_event")] private static extern void MouseEvent(uint flags, int x, int y, int data, IntPtr extra);
+
+    /// <summary>Mausrad drehen, dort wo der Zeiger steht; negativ heißt nach unten.</summary>
+    public static void Wheel(int delta) => MouseEvent(0x0800, 0, 0, delta, 0);
+
     public static POINT Mouse
     {
         get

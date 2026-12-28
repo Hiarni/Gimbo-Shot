@@ -40,9 +40,17 @@ Drück beim Auswählen **E** und klick an, was du brauchst: Knopf, Eingabefeld, 
 <p align="center"><img src="docs/elemente.png" width="900" alt="Links vier Knöpfe ausgewählt, rechts dieselben Knöpfe freigestellt auf durchsichtigem Grund"></p>
 
 - **Mehrere auf einmal:** mit **Strg** anklicken, **Enter** ist fertig. Sie bleiben an ihrem Platz zueinander.
+- **Alle gleichartigen:** **A** nimmt zum Beispiel alle Knöpfe derselben Art im Fenster dazu.
+- **Abstände messen:** Ist ein Element gewählt, siehst du beim Zeigen auf ein anderes den Abstand in Pixeln.
 - **Größer oder kleiner:** **Bild auf** nimmt die Gruppe darum herum, **Bild ab** das Teil darin.
 - Geht in Programmen und auf Webseiten, die Windows ihre Bedienelemente nennen; sonst gilt das Fenster oder ein Teil davon.
 - Freigestellt werden Rechtecke, runde Ecken, Pillen und Kreise. Speichere als PNG, JPG kennt keine Durchsichtigkeit.
+
+## Vertrauliches schwärzen
+
+**Strg + R** im Editor sucht E-Mail-Adressen, Telefonnummern, IBANs, Kartennummern und Netzwerkadressen. Alles Gefundene ist angehakt: Nimm den Haken weg, wo etwas sichtbar bleiben soll, und wähle Schwärzen oder Verpixeln. Die Suche läuft nur auf deinem PC.
+
+> Die Erkennung kann etwas übersehen, Namen und Passwörter sucht sie nicht. Schau das Bild vor dem Teilen selbst durch.
 
 ## Tasten
 
@@ -53,7 +61,7 @@ Drück beim Auswählen **E** und klick an, was du brauchst: Knopf, Eingabefeld, 
 | **Alt + Druck** | Aktives Fenster |
 | **Strg + Druck** | Ganzer Bildschirm |
 
-Beim Auswählen: Pfeiltasten rücken pixelweise, **Umschalt** hält ein Quadrat, **Bild auf/ab** wählt Teile eines Fensters, **M** schaltet die Lupe, **Esc** bricht ab.
+Beim Auswählen: Pfeiltasten rücken pixelweise, **Umschalt** hält ein Quadrat, **Bild auf/ab** wählt Teile eines Fensters, **M** schaltet die Lupe, **C** kopiert die Farbe unter der Maus, **Esc** bricht ab.
 
 <p align="center"><img src="docs/aufnahme.png" width="900" alt="Bereich auswählen mit Maßen und Lupe"></p>
 
@@ -62,11 +70,14 @@ Beim Auswählen: Pfeiltasten rücken pixelweise, **Umschalt** hält ein Quadrat,
 | Bereich | Was es tut |
 |---|---|
 | **Aufnahme** | Mehrere Bildschirme, auch mit verschiedener Skalierung; Verzögerung, Mauszeiger, einzelne Elemente freistellen, runde Fensterecken durchsichtig |
+| **Scrollend** | Lange Seiten und Chats in einem Bild: Fenster oder Teil anklicken, Gimbo Shot scrollt bis zum Ende, **Esc** hört früher auf |
+| **Anheften** | Eine Aufnahme bleibt über allen Fenstern liegen; Mausrad ändert die Größe, mit **Strg** die Deckkraft, Doppelklick schließt |
 | **Ziele** | Editor, Datei, Zwischenablage, Drucker, E-Mail und eigene Programme wie Paint.NET; jedes Mal fragen oder fest einstellen, auch mehrere zugleich |
 | **Editor** | Rechteck, Ellipse, Linie, Pfeil, Freihand, Text, Sprechblase, Zähler, Textmarker, Lupe, Verpixeln, Weichzeichnen |
-| **Bild ändern** | Zuschneiden (auch einfarbigen Rand von selbst), drehen, Größe, Schatten, abgerissener Rand, Rahmen, Graustufen, umkehren |
+| **Bild ändern** | Hintergrund mit Farbverlauf, Zuschneiden (auch einfarbigen Rand von selbst), drehen, Größe, Schatten, abgerissener Rand, Rahmen, Graustufen, umkehren |
 | **Weiterarbeiten** | Als Projekt speichern, dann bleiben alle Elemente beweglich |
 | **Texterkennung** | Text aus einem Bereich in die Zwischenablage, mit der Erkennung von Windows |
+| **QR-Codes** | Inhalt in die Zwischenablage, auch von Strichcodes; Links öffnen sich nur auf Klick |
 | **Speichern** | PNG, JPG, BMP, GIF, TIF; Dateiname aus Datum, Fenstertitel und Zähler, auch in Unterordner |
 | **Infobereich** | Linksklick: Aufnahme und letzte Bilder, Rechtsklick: Menü, Mittelklick: sofort ein Bereich |
 
@@ -78,7 +89,7 @@ Dunkel, Hell, Warm oder wie Windows:
 
 ## Datenschutz
 
-Alles bleibt auf deinem PC. Ins Internet geht nur die Suche nach Updates bei GitHub. Verpixeltes ist im gespeicherten Bild wirklich weg, in einer Projektdatei (`.gimboshot`) steckt dagegen das Original.
+Alles bleibt auf deinem PC. Ins Internet geht nur die Suche nach Updates bei GitHub. Verpixeltes ist im gespeicherten Bild wirklich weg, in einer Projektdatei (`.gimboshot`) steckt dagegen das Original. Das gilt auch für Geschwärztes.
 
 Einstellungen liegen unter `%APPDATA%\Gimbo Shot`.
 
@@ -93,4 +104,4 @@ Braucht das .NET-10-SDK, sonst nichts.
 
 ## Lizenz
 
-[GPL-3.0](LICENSE). Der Funktionsumfang orientiert sich an [Greenshot](https://getgreenshot.org); Code daraus ist nicht enthalten.
+[GPL-3.0](LICENSE). Der Funktionsumfang orientiert sich an [Greenshot](https://getgreenshot.org); Code daraus ist nicht enthalten. QR-Codes liest [ZXing.Net](https://github.com/micjahn/ZXing.Net) (Apache 2.0).

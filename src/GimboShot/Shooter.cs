@@ -4,7 +4,7 @@ using GimboShot.Output;
 
 namespace GimboShot;
 
-public enum Mode { Region, Last, Window, PickWindow, Screen, Text, Element, Code }
+public enum Mode { Region, Last, Window, PickWindow, Screen, Text, Element, Code, Scroll }
 
 /// <summary>Ablauf einer Aufnahme: Bild holen, Ausschnitt bestimmen, an die Ziele geben.</summary>
 public static class Shooter
@@ -34,6 +34,21 @@ public static class Shooter
         }
     }
 
+    private static async Task<Shot?> Scrolled(Int32Rect area)
+    {
+        // Das Fenster unter der Mitte bekommt das Mausrad, auch wenn nur ein Teil davon gewählt ist
+        int cx = area.X + area.Width / 2, cy = area.Y + area.Height / 2;
+        var window = Grab.Windows().FirstOrDefault(w => cx >= w.Rect.X && cy >= w.Rect.Y && cx < w.Rect.X + w.Rect.Width && cy < w.Rect.Y + w.Rect.Height);
+        var (image, end) = await Scroller.Run(area, window?.Handle ?? 0);
+        if (image.PixelHeight == area.Height && end != Ending.Stopped)
+            Toast.Show(image, L.T("Hier ließ sich nichts scrollen", "Nothing to scroll here"), L.T("Aufgenommen ist nur, was zu sehen war", "Only the visible part was captured"), null);
+        else if (end == Ending.Lost)
+            Toast.Show(image, L.T("Nicht bis zum Ende gekommen", "Didn't reach the end"), L.T("Der Inhalt hat sich beim Scrollen zu stark verändert", "The content changed too much while scrolling"), null);
+        else if (end == Ending.Limit)
+            Toast.Show(image, L.T("Sehr lang, darum hier beendet", "Very long, so it ends here"), $"{image.PixelWidth} × {image.PixelHeight}", null);
+        return new Shot(image, window?.Title ?? "");
+    }
+
     private static async Task<Shot?> Capture(Mode mode)
     {
         var s = App.Settings;
@@ -45,7 +60,7 @@ public static class Shooter
         var front = Native.GetForegroundWindow(); // vor dem Auswahlbildschirm, danach wäre es der
         var all = Grab.Everything;
         var mouse = Native.Mouse;
-        var cursor = s.Cursor && mode is not (Mode.Text or Mode.Element or Mode.Code);
+        var cursor = s.Cursor && mode is not (Mode.Text or Mode.Element or Mode.Code or Mode.Scroll);
         // Beim Freistellen stört der Mauszeiger: die Stelle darunter auch ohne ihn aufheben
         var around = Grab.Intersect(new(mouse.X - 160, mouse.Y - 160, 320, 320), all);
         var clean = cursor && around.Width > 0 ? Grab.Pixels(around, false) : null;
@@ -65,10 +80,11 @@ public static class Shooter
             rect = s.AllScreens ? new(0, 0, all.Width, all.Height) : Local(Grab.MonitorAt(mouse.X, mouse.Y));
         else
         {
-            var hint = mode == Mode.Text ? L.T("Text erkennen", "Recognise text") : mode == Mode.Code ? L.T("QR-Code lesen", "Read QR code") : null;
-            if (await Overlay.Ask(image, all, Grab.Windows(), mode == Mode.PickWindow ? Pick.Window : mode == Mode.Element ? Pick.Element : Pick.Region, hint) is not { } picked) return null;
+            var hint = mode == Mode.Text ? L.T("Text erkennen", "Recognise text") : mode == Mode.Code ? L.T("QR-Code lesen", "Read QR code") : mode == Mode.Scroll ? L.T("Was soll gescrollt werden?", "What should be scrolled?") : null;
+            if (await Overlay.Ask(image, all, Grab.Windows(), mode is Mode.PickWindow or Mode.Scroll ? Pick.Window : mode == Mode.Element ? Pick.Element : Pick.Region, hint) is not { } picked) return null;
             rect = picked.Rect;
             window = picked.Window;
+            if (mode == Mode.Scroll) return await Scrolled(new(rect.X + all.X, rect.Y + all.Y, rect.Width, rect.Height));
             if (picked.Parts is { } parts)
             {
                 if (clean != null) image = Grab.Paste(image, clean, around.X - all.X, around.Y - all.Y);

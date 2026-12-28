@@ -40,9 +40,17 @@ Press **E** while selecting and click what you need: a button, input field, icon
 <p align="center"><img src="docs/elemente.en.png" width="900" alt="Left: four buttons selected, right: the same buttons cut out on a transparent background"></p>
 
 - **Several at once:** click with **Ctrl**, **Enter** finishes. They keep their position to each other.
+- **All alike:** **A** adds, for example, every button of the same kind in the window.
+- **Measure gaps:** with one element selected, point at another to see the distance in pixels.
 - **Larger or smaller:** **Page up** takes the group around it, **Page down** the part inside.
 - Works in programs and on websites that tell Windows about their controls; otherwise you get the window or a part of it.
 - It cuts out rectangles, rounded corners, pills and circles. Save as PNG, JPG has no transparency.
+
+## Redact private data
+
+**Ctrl + R** in the editor looks for email addresses, phone numbers, IBANs, card numbers and network addresses. Everything it finds is ticked: untick what should stay visible, then choose black bars or pixels. The search runs only on your PC.
+
+> Recognition can miss things and doesn't look for names or passwords. Check the image yourself before sharing.
 
 ## Keys
 
@@ -53,7 +61,7 @@ Press **E** while selecting and click what you need: a button, input field, icon
 | **Alt + Print** | The active window |
 | **Ctrl + Print** | The full screen |
 
-While selecting: the arrow keys move pixel by pixel, **Shift** keeps a square, **Page up/down** picks parts of a window, **M** toggles the magnifier, **Esc** cancels.
+While selecting: the arrow keys move pixel by pixel, **Shift** keeps a square, **Page up/down** picks parts of a window, **M** toggles the magnifier, **C** copies the colour under the mouse, **Esc** cancels.
 
 <p align="center"><img src="docs/aufnahme.en.png" width="900" alt="Selecting a region with dimensions and magnifier"></p>
 
@@ -62,11 +70,14 @@ While selecting: the arrow keys move pixel by pixel, **Shift** keeps a square, *
 | Area | What it does |
 |---|---|
 | **Capture** | Several displays, even with different scaling; delay, mouse pointer, single elements cut out, transparent rounded window corners |
+| **Scrolling** | Long pages and chats in one image: click a window or a part of it, Gimbo Shot scrolls to the end, **Esc** stops earlier |
+| **Pinning** | A capture stays above all windows; the wheel changes its size, with **Ctrl** its opacity, double-click closes it |
 | **Targets** | Editor, file, clipboard, printer, email and your own programs such as Paint.NET; ask every time or set fixed targets, several at once if you like |
 | **Editor** | Rectangle, ellipse, line, arrow, freehand, text, speech bubble, counter, highlighter, magnifier, pixelate, blur |
-| **Change the image** | Crop (also trims a plain border by itself), rotate, resize, drop shadow, torn edge, border, greyscale, invert |
+| **Change the image** | Background with a colour gradient, Crop (also trims a plain border by itself), rotate, resize, drop shadow, torn edge, border, greyscale, invert |
 | **Keep working** | Save as a project and every element stays movable |
 | **Text recognition** | Text from a region to the clipboard, using the recognition built into Windows |
+| **QR codes** | Content to the clipboard, barcodes too; links only open when you click |
 | **Saving** | PNG, JPG, BMP, GIF, TIF; file name from date, window title and counter, subfolders included |
 | **Tray** | Left click: capture and recent pictures, right click: menu, middle click: a region right away |
 
@@ -78,7 +89,7 @@ Dark, light, warm or like Windows:
 
 ## Privacy
 
-Everything stays on your PC. Only the update check goes online, to GitHub. Pixelated parts are really gone in the saved image, whereas a project file (`.gimboshot`) contains the original.
+Everything stays on your PC. Only the update check goes online, to GitHub. Pixelated parts are really gone in the saved image, whereas a project file (`.gimboshot`) contains the original. That goes for blacked-out parts too.
 
 Settings are stored in `%APPDATA%\Gimbo Shot`.
 
@@ -93,4 +104,4 @@ Needs the .NET 10 SDK, nothing else.
 
 ## License
 
-[GPL-3.0](LICENSE). The feature set is modelled on [Greenshot](https://getgreenshot.org); none of its code is included.
+[GPL-3.0](LICENSE). The feature set is modelled on [Greenshot](https://getgreenshot.org); none of its code is included. QR codes are read by [ZXing.Net](https://github.com/micjahn/ZXing.Net) (Apache 2.0).
