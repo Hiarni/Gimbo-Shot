@@ -18,6 +18,11 @@ public sealed class GuideStep(byte[] png, Point? at, string text)
     public Point? At { get; private set; } = at;
     public string Text { get; set; } = text;
 
+    internal GuideStep Copy() => new(Png, At, Text);
+
+    /// <summary>Höhe in Pixeln, ohne das Bild zu entpacken (steht im Kopf jeder PNG-Datei).</summary>
+    internal int High => Png.Length > 24 ? System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(Png.AsSpan(20)) : 0;
+
     /// <summary>Bild mit Ring um die Klickstelle.</summary>
     public BitmapSource Image(bool mark)
     {
@@ -131,20 +136,34 @@ public sealed class GuideBar : TrayPane
 
     private void Start() => _watch = new ClickWatch(App.Settings.GuideScreen, Add, () => Dispatcher.BeginInvoke(Twice));
 
+    private GuideStep? _clicked; // der letzte Klick, wenn er ein Schritt wurde
+
     private void Add(Click c) => Dispatcher.BeginInvoke(() =>
     {
+        _clicked = null;
         if (_over || _steps.Count >= Most) return;
         var step = new GuideStep([], c.At, GuideStep.Describe(c));
-        _steps.Add(step);
-        // Packen kostet Zeit: der Reihe nach nebenher
-        _writing = _writing.ContinueWith(_ => step.Pack(c.Image), TaskScheduler.Default);
+        _steps.Add(_clicked = step);
+        // Packen kostet Zeit: der Reihe nach nebenher. Misslingt eines, fehlt nur dieser Schritt
+        _writing = _writing.ContinueWith(_ =>
+        {
+            try
+            {
+                step.Pack(c.Image);
+            }
+            catch (Exception e)
+            {
+                App.Log(e);
+            }
+        }, TaskScheduler.Default);
         ShowState();
     });
 
     private void Twice()
     {
-        if (_steps.LastOrDefault() is not { } s) return;
+        if (_clicked is not { } s) return;
         s.Text += L.T(" (Doppelklick)", " (double-click)");
+        _clicked = null;
     }
 
     private void ShowState()
@@ -176,18 +195,38 @@ public sealed class GuideBar : TrayPane
         }
         _over = true;
         _watch?.Dispose();
-        _done.IsEnabled = false;
+        _watch = null;
+        _pause.IsEnabled = _done.IsEnabled = false;
         try
         {
             await _writing;
-            new GuideWindow([.. _steps]).Show();
+            List<GuideStep> good = [.. _steps.Where(s => s.Png.Length > 0)];
+            if (good.Count == 0) throw new InvalidOperationException(L.T("Kein Bild ließ sich speichern.", "Not a single image could be stored."));
+            new GuideWindow(good).Show();
+            if (_steps.Count - good.Count is > 0 and var lost) Toast.Show(null, L.T("Nicht alle Schritte sind da", "Some steps are missing"), L.T($"Bei {lost} fehlte der Speicher für das Bild", $"There was no memory for the image of {lost}"), null, error: true);
         }
         catch (Exception e)
         {
             App.Log(e);
             Toast.Show(null, L.T("Anleitung nicht fertig geworden", "The guide couldn't be finished"), e.Message, null, error: true);
+            _over = false; // die Schritte bleiben: „Fertig“ noch einmal drücken oder verwerfen
+            ShowState();
+            _state.Text = L.T("Bitte noch einmal versuchen", "Please try again");
+            return;
         }
         CloseOnce();
+    }
+
+    /// <summary>Esc oder Alt+F4 heißt Verwerfen, und das fragt erst.</summary>
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        if (!_over && !App.Ending && _steps.Count > 0)
+        {
+            e.Cancel = true;
+            Dispatcher.BeginInvoke(() => Discard());
+            return;
+        }
+        base.OnClosing(e);
     }
 
     internal bool Unsaved => _steps.Count > 0;
@@ -213,6 +252,9 @@ public sealed class GuideBar : TrayPane
 
     /// <summary>Für Bilder und Tests.</summary>
     internal void AddForTest(Click c) => Add(c);
+    internal void TwiceForTest() => Twice();
+    internal IReadOnlyList<GuideStep> Steps => _steps;
+    internal void CloseFreely() => _over = true;
 }
 
 /// <summary>Fertige Anleitung: Texte ändern, Schritte ordnen, als PDF speichern.</summary>
@@ -222,9 +264,10 @@ public sealed class GuideWindow : Window
     private readonly StackPanel _list = new() { MaxWidth = 1000 };
     private readonly TextBox _title = new() { FontSize = 18, FontWeight = FontWeights.SemiBold, Padding = new(10, 7, 10, 7) };
     private readonly Button _save;
-    private bool _dirty = true, _busy;
+    private bool _dirty = true, _busy, _sure, _closed;
+    private readonly SemaphoreSlim _two = new(2);
 
-    internal bool Unsaved => _dirty && _steps.Count > 0;
+    internal bool Unsaved => _busy || _dirty && _steps.Count > 0;
 
     public GuideWindow(List<GuideStep> steps)
     {
@@ -240,7 +283,7 @@ public sealed class GuideWindow : Window
         _title.Text = L.T("Anleitung", "Guide");
         System.Windows.Automation.AutomationProperties.SetName(_title, L.T("Überschrift", "Heading"));
         _title.TextChanged += (_, _) => _dirty = true;
-        _save = Ui.Button("\uE74E", L.T("Als PDF speichern …", "Save as PDF …"), () => SavePdf(), "Primary");
+        _save = Ui.Button("\uE74E", L.T("Als PDF speichern …", "Save as PDF …"), () => _ = SavePdf(), "Primary");
         var pics = Ui.Button("\uEB9F", L.T("Nur die Bilder …", "Images only …"), SaveImages);
         pics.Margin = new(0, 0, 8, 0);
         var top = new DockPanel { Margin = new(20, 12, 20, 12) };
@@ -258,15 +301,28 @@ public sealed class GuideWindow : Window
         {
             if (e.Key != Key.S || Keyboard.Modifiers != ModifierKeys.Control) return;
             e.Handled = true;
-            SavePdf();
+            _ = SavePdf();
         };
-        Closing += (_, e) =>
+        Closing += async (_, e) =>
         {
-            if (App.Ending || !IsLoaded || !_dirty || _steps.Count == 0) return;
+            if (_sure || App.Ending || !IsLoaded) return;
+            if (_busy || !EditorsDone(all: true)) // erst fertig speichern; WPF schlösse die Editoren sonst, ohne auf „Abbrechen“ zu hören
+            {
+                e.Cancel = true;
+                return;
+            }
+            if (!_dirty || _steps.Count == 0) return;
             Activate();
             var a = Ui.Ask(this, L.T("Anleitung speichern?", "Save the guide?"), L.T("Sonst gehen die Schritte verloren.", "Otherwise the steps are lost."), L.T("Als PDF speichern", "Save as PDF"), L.T("Nicht speichern", "Don't save"), L.T("Abbrechen", "Cancel"));
-            e.Cancel = a is -1 or 2 || a == 0 && !SavePdf();
+            if (a == 1) return;
+            e.Cancel = true;
+            if (a != 0) return;
+            await System.Windows.Threading.Dispatcher.Yield(); // Close() geht erst, wenn dieses Schließen abgebrochen ist
+            if (!await SavePdf() || _dirty) return;
+            _sure = true;
+            Close();
         };
+        Closed += (_, _) => _closed = true;
         Loaded += (_, _) =>
         {
             Activate();
@@ -283,7 +339,7 @@ public sealed class GuideWindow : Window
         var badge = new Border { Width = 28, Height = 28, CornerRadius = new(14), Child = num, VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 2, 12, 0) }.Res(Border.BackgroundProperty, "Accent1");
         var pic = new Image { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, MaxHeight = 210, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Cursor = Cursors.Hand };
         RenderOptions.SetBitmapScalingMode(pic, BitmapScalingMode.HighQuality);
-        void Show() => pic.Source = Small(s.Image(App.Settings.GuideMark));
+        void Show() => Drawn = Task.WhenAll(Drawn, Draw(pic, s));
         Show();
         var text = new TextBox { Text = s.Text, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 34, VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 0, 0, 10) };
         System.Windows.Automation.AutomationProperties.SetName(text, L.T("Text zum Schritt", "Text for this step"));
@@ -293,12 +349,24 @@ public sealed class GuideWindow : Window
             _dirty = true;
         };
         var row = new Border { Style = Ui.Style("Card"), Padding = new(14), Margin = new(0, 0, 0, 10), Tag = num };
-        void Edit() => new EditorWindow(new Shot(s.Image(App.Settings.GuideMark), L.T("Schritt", "Step") + " " + (_steps.IndexOf(s) + 1)), back: b =>
+        EditorWindow? editor = null;
+        void Edit()
         {
-            s.Replace(b);
-            Show();
-            _dirty = true;
-        }) { Owner = this }.Show();
+            if (editor != null) // zwei zugleich: das spätere Übernehmen löschte das frühere
+            {
+                if (editor.WindowState == WindowState.Minimized) editor.WindowState = WindowState.Normal;
+                editor.Activate();
+                return;
+            }
+            editor = new(new Shot(s.Image(App.Settings.GuideMark), L.T("Schritt", "Step") + " " + (_steps.IndexOf(s) + 1)), back: b =>
+            {
+                s.Replace(b);
+                Show();
+                _dirty = true;
+            }) { Owner = this };
+            editor.Closed += (_, _) => editor = null;
+            editor.Show();
+        }
         pic.MouseLeftButtonUp += (_, _) => Edit();
         Ui.Tip(pic, L.T("Bearbeiten, z. B. schwärzen oder zuschneiden", "Edit, for example redact or crop"));
         Button Small1(string g, string n, Action run)
@@ -327,9 +395,45 @@ public sealed class GuideWindow : Window
         return row;
     }
 
+    /// <summary>Vorschau nebenher holen, höchstens zwei zugleich: lange Anleitungen hielten sonst das ganze Programm an.</summary>
+    private async Task Draw(Image pic, GuideStep s)
+    {
+        var png = s.Png;
+        var mark = App.Settings.GuideMark;
+        if (pic.Source == null) pic.MinHeight = Math.Min(pic.MaxHeight, s.High);
+        await _two.WaitAsync();
+        try
+        {
+            if (_closed) return;
+            var b = await Ui.Aside(() => Small(s.Image(mark)));
+            if (s.Png == png) pic.Source = b; // sonst inzwischen bearbeitet
+        }
+        catch (Exception e)
+        {
+            App.Log(e); // Text und Nummer bleiben
+        }
+        finally
+        {
+            pic.MinHeight = 0;
+            _two.Release();
+        }
+    }
+
+    /// <summary>Offene Editoren abschließen, bevor gespeichert oder geschlossen wird.</summary>
+    /// <returns>false: abgebrochen.</returns>
+    private bool EditorsDone(bool all)
+    {
+        foreach (var w in OwnedWindows.OfType<EditorWindow>().Where(w => all || w.Unsaved).ToArray())
+        {
+            w.Close();
+            if (w.IsVisible) return false;
+        }
+        return true;
+    }
+
     private static BitmapSource Small(BitmapSource b)
     {
-        var k = Math.Min(1, 1000.0 / b.PixelWidth);
+        var k = Math.Min(1, Math.Min(1000.0 / b.PixelWidth, 420.0 / b.PixelHeight));
         if (k == 1) return b;
         var s = new WriteableBitmap(new TransformedBitmap(b, new ScaleTransform(k, k))); // die große Fassung nicht im Speicher halten
         s.Freeze();
@@ -352,35 +456,52 @@ public sealed class GuideWindow : Window
     private void Number()
     {
         for (var i = 0; i < _list.Children.Count; i++) ((TextBlock)((Border)_list.Children[i]).Tag).Text = (i + 1).ToString();
-        _save.IsEnabled = _steps.Count > 0;
+        _save.IsEnabled = _steps.Count > 0 && !_busy;
     }
 
     private string FileName => ImageFiles.Name("${title}", _title.Text.Trim(), DateTime.Now, 0);
 
-    private bool SavePdf()
+    private async Task<bool> SavePdf()
     {
-        if (_busy || _steps.Count == 0) return false;
+        if (_busy || _steps.Count == 0 || !EditorsDone(all: false)) return false;
         var dlg = new SaveFileDialog { Filter = "PDF|*.pdf", FileName = FileName + ".pdf", AddExtension = true, DefaultExt = ".pdf", InitialDirectory = Directory.Exists(App.Settings.Folder) ? App.Settings.Folder : "" };
         if (dlg.ShowDialog(this) != true) return false;
-        return Try(() =>
+        return await SaveTo(dlg.FileName);
+    }
+
+    internal async Task<bool> SaveTo(string file)
+    {
+        var (title, mark) = (_title.Text, App.Settings.GuideMark);
+        List<GuideStep> steps = [.. _steps.Select(s => s.Copy())]; // währenddessen lässt sich weiter ändern
+        _dirty = false;
+        if (!await Try(() => Write(file, title, steps, mark)))
         {
-            Write(dlg.FileName);
-            _dirty = false;
-            Toast.Show(null, L.T("Anleitung gespeichert", "Guide saved"), Path.GetFileName(dlg.FileName), dlg.FileName);
-        });
+            _dirty = true;
+            return false;
+        }
+        Toast.Show(null, L.T("Anleitung gespeichert", "Guide saved"), Path.GetFileName(file), file);
+        return true;
     }
 
     /// <summary>Für Bilder und Tests.</summary>
     internal string Heading { init => _title.Text = value; }
     internal void Saved() => _dirty = false;
+    internal Task Drawn { get; private set; } = Task.CompletedTask;
+    internal Border CardAt(int i) => (Border)_list.Children[i];
+    internal void Write(string path) => Write(path, _title.Text, _steps, App.Settings.GuideMark);
 
-    internal void Write(string path)
+    private static void Write(string path, string title, List<GuideStep> steps, bool mark)
     {
-        var mark = App.Settings.GuideMark;
-        var data = Pdf.Guide(_title.Text, new Lazily(_steps, mark));
         var tmp = path + ".tmp";
-        File.WriteAllBytes(tmp, data);
-        File.Move(tmp, path, true);
+        try
+        {
+            using (var f = File.Create(tmp)) Pdf.Guide(f, title, new Lazily(steps, mark));
+            File.Move(tmp, path, true);
+        }
+        finally
+        {
+            File.Delete(tmp); // nur noch da, wenn etwas misslang
+        }
     }
 
     /// <summary>Immer nur ein Bild zugleich entpackt.</summary>
@@ -392,44 +513,50 @@ public sealed class GuideWindow : Window
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
-    private void SaveImages()
+    private async void SaveImages()
     {
-        if (_busy || _steps.Count == 0) return;
+        if (_busy || _steps.Count == 0 || !EditorsDone(all: false)) return;
         var dlg = new OpenFolderDialog { InitialDirectory = Directory.Exists(App.Settings.Folder) ? App.Settings.Folder : "" };
         if (dlg.ShowDialog(this) != true) return;
-        Try(() =>
-        {
-            var first = "";
-            for (var i = 0; i < _steps.Count; i++)
+        var (name, mark, first) = (FileName, App.Settings.GuideMark, "");
+        List<GuideStep> steps = [.. _steps.Select(s => s.Copy())];
+        if (await Try(() =>
             {
-                var f = ImageFiles.Free(Path.Combine(dlg.FolderName, $"{FileName} {i + 1:D2}.png"));
-                ImageFiles.Write(_steps[i].Image(App.Settings.GuideMark), f, 100);
-                if (i == 0) first = f;
-            }
-            Toast.Show(null, L.T($"{_steps.Count} Bilder gespeichert", $"{_steps.Count} images saved"), dlg.FolderName, first);
-        });
+                for (var i = 0; i < steps.Count; i++)
+                {
+                    var f = ImageFiles.Free(Path.Combine(dlg.FolderName, $"{name} {i + 1:D2}.png"));
+                    ImageFiles.Write(steps[i].Image(mark), f, 100);
+                    if (i == 0) first = f;
+                }
+            })) Toast.Show(null, L.T($"{steps.Count} Bilder gespeichert", $"{steps.Count} images saved"), dlg.FolderName, first);
     }
 
-    private bool Try(Action a)
+    private async Task<bool> Try(Action a)
     {
         _busy = true;
-        Mouse.OverrideCursor = Cursors.Wait;
+        Number();
+        Cursor = Cursors.AppStarting;
         try
         {
-            a();
+            await Ui.Aside(() =>
+            {
+                a();
+                return true;
+            });
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or OutOfMemoryException)
         {
             App.Log(e);
-            Mouse.OverrideCursor = null;
+            Cursor = null;
             Ui.Ask(this, L.T("Nicht gespeichert", "Not saved"), e.Message, "OK");
             return false;
         }
         finally
         {
-            Mouse.OverrideCursor = null;
+            Cursor = null;
             _busy = false;
+            Number();
         }
     }
 }

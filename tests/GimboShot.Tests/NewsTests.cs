@@ -183,4 +183,263 @@ public class NewsTests
             dir.Delete(true);
         }
     });
+
+    private static GuideWindow Guide(params BitmapSource[] images)
+    {
+        var steps = images.Select(i =>
+        {
+            var s = new GuideStep([], null, "Schritt");
+            s.Pack(i);
+            return s;
+        }).ToList();
+        var g = new GuideWindow(steps) { ShowActivated = false, Left = -20000, Top = -20000, WindowStartupLocation = WindowStartupLocation.Manual };
+        g.Show();
+        LiveTests.Pump(() => g.IsLoaded && g.Drawn.IsCompleted, 15000);
+        return g;
+    }
+
+    private static EditorWindow Edit(GuideWindow g)
+    {
+        var edit = Buttons(g.CardAt(0)).First(b => (string?)System.Windows.Automation.AutomationProperties.GetName(b) == L.T("Bild bearbeiten", "Edit image"));
+        edit.RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        LiveTests.Pump(() => g.OwnedWindows.OfType<EditorWindow>().Any(w => w.IsLoaded));
+        return Assert.Single(g.OwnedWindows.OfType<EditorWindow>());
+    }
+
+    private static IEnumerable<System.Windows.Controls.Button> Buttons(DependencyObject o)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++)
+        {
+            var c = VisualTreeHelper.GetChild(o, i);
+            if (c is System.Windows.Controls.Button b) yield return b;
+            foreach (var x in Buttons(c)) yield return x;
+        }
+    }
+
+    private static void Redact(EditorWindow w)
+    {
+        w.Surface.Doc.Mark();
+        w.Surface.Doc.Shapes.Add(new Shape { Kind = Kind.Rect, X = 5, Y = 5, W = 40, H = 30, Fill = "#FF000000" });
+        Assert.True(w.Unsaved);
+    }
+
+    [Fact]
+    public void KopierenUebernimmtNichtInDieAnleitung() => Wpf.Do(() =>
+    {
+        var old = App.Settings;
+        // Ein Programm, das ohne Aufgabe sofort wieder endet; die Zwischenablage gehört dem Nutzer
+        App.Settings = new() { CloseAfterExport = true, AskOnClose = false, Apps = [new() { Name = "Nichts", Exe = Path.Combine(Environment.SystemDirectory, "rundll32.exe"), Args = "" }] };
+        var g = Guide(Wpf.Plain(60, 40, Colors.Red));
+        try
+        {
+            var w = Edit(g);
+            Redact(w);
+            var run = w.ExportForTest("app:Nichts");
+            LiveTests.Pump(() => run.IsCompleted);
+            Assert.True(run.Result);
+            Assert.True(w.Unsaved && w.IsVisible);
+        }
+        finally
+        {
+            Ui.Answer = _ => 1;
+            g.Close();
+            Ui.Answer = null;
+            App.Settings = old;
+        }
+    });
+
+    [Fact]
+    public void AnleitungSchliesstErstNachDemEditor() => Wpf.Do(() =>
+    {
+        var g = Guide(Wpf.Plain(60, 40, Colors.Red));
+        try
+        {
+            var w = Edit(g);
+            Assert.Same(w, Edit(g)); // kein zweiter Editor für denselben Schritt
+            Redact(w);
+            g.Saved(); // schon einmal als PDF gespeichert
+            var asked = new List<string>();
+            Ui.Answer = q =>
+            {
+                asked.Add(q);
+                return 2; // Abbrechen
+            };
+            g.Close();
+            Assert.True(g.IsVisible && w.IsVisible);
+            Assert.Equal([L.T("Änderungen übernehmen?", "Apply the changes?")], asked);
+            Ui.Answer = q =>
+            {
+                asked.Add(q);
+                return q == asked[0] ? 0 : 2; // Übernehmen, dann die Anleitung doch offen lassen
+            };
+            g.Close();
+            Assert.True(g.IsVisible);
+            Assert.False(w.IsVisible);
+            Assert.Equal(L.T("Anleitung speichern?", "Save the guide?"), asked[^1]); // weiß, dass sie wieder ungespeichert ist
+            var dir = Directory.CreateTempSubdirectory("gimboshot").FullName;
+            var run = g.SaveTo(Path.Combine(dir, "a.pdf"));
+            LiveTests.Pump(() => run.IsCompleted, 15000);
+            Assert.True(run.Result);
+            Assert.False(g.Unsaved);
+            Assert.Equal(["a.pdf"], Directory.GetFiles(dir).Select(Path.GetFileName));
+            Directory.Delete(dir, true);
+        }
+        finally
+        {
+            Ui.Answer = _ => 1;
+            g.Close();
+            Ui.Answer = null;
+        }
+    });
+
+    [Fact]
+    public void GesperrtesPdfLaesstNichtsLiegen() => Wpf.Do(() =>
+    {
+        var g = Guide(Wpf.Plain(60, 40, Colors.Red));
+        var dir = Directory.CreateTempSubdirectory("gimboshot").FullName;
+        try
+        {
+            Ui.Answer = _ => 0;
+            var file = Path.Combine(dir, "a.pdf");
+            using (File.Create(file))
+            {
+                var run = g.SaveTo(file);
+                LiveTests.Pump(() => run.IsCompleted, 15000);
+                Assert.False(run.Result);
+            }
+            Assert.True(g.Unsaved);
+            Assert.Equal(["a.pdf"], Directory.GetFiles(dir).Select(Path.GetFileName));
+        }
+        finally
+        {
+            Ui.Answer = _ => 1;
+            g.Close();
+            Ui.Answer = null;
+            Directory.Delete(dir, true);
+        }
+    });
+
+    [Fact]
+    public void LeisteDerAnleitungFragtUndZaehltRichtig() => Wpf.Do(() =>
+    {
+        var bar = new GuideBar { ShowActivated = false };
+        Click C() => new(Wpf.Plain(20, 20, Colors.Red), new(5, 5), false, "", "");
+        for (var i = 0; i < 201; i++) bar.AddForTest(C());
+        bar.Show();
+        LiveTests.Pump(() => bar.Steps.Count == 200 && bar.IsLoaded, 15000);
+        LiveTests.Pump(() => false, 100);
+        var last = bar.Steps[^1].Text;
+        bar.TwiceForTest(); // der 201. Klick wurde keiner
+        Assert.Equal(last, bar.Steps[^1].Text);
+        var asked = 0;
+        Ui.Answer = _ =>
+        {
+            asked++;
+            return asked == 1 ? 1 : 0; // erst weitermachen, dann verwerfen
+        };
+        try
+        {
+            bar.CloseOnce();
+            LiveTests.Pump(() => asked == 1);
+            Assert.True(bar.IsVisible);
+            Assert.Equal(200, bar.Steps.Count);
+            bar.CloseOnce();
+            LiveTests.Pump(() => !bar.IsVisible);
+            Assert.False(bar.IsVisible);
+        }
+        finally
+        {
+            Ui.Answer = null;
+            bar.CloseFreely();
+            bar.CloseOnce();
+        }
+    });
+
+    [Fact]
+    public void KaputterSchrittKostetNichtDieAnleitung() => Wpf.Do(() =>
+    {
+        var bad = new GuideStep([], null, "kaputt");
+        var good = new GuideStep([], null, "gut");
+        good.Pack(Wpf.Plain(60, 1000, Colors.Red));
+        Assert.Equal((0, 1000), (bad.High, good.High));
+        var g = new GuideWindow([bad, good]) { ShowActivated = false, Left = -20000, WindowStartupLocation = WindowStartupLocation.Manual };
+        g.Show();
+        LiveTests.Pump(() => g.Drawn.IsCompleted, 15000);
+        Assert.True(g.Drawn.IsCompletedSuccessfully);
+        g.Saved();
+        g.Close();
+        Assert.False(g.IsVisible);
+    });
+
+    [Fact]
+    public void PdfTextIstDasWasDasteht() => Wpf.Do(() =>
+    {
+        var data = Pdf.Guide("", [("\U0010FFFD nein?\u00A0ja", Wpf.Plain(9, 9, Colors.Red))]);
+        // Alle gepackten Teile durchsehen: in der Zeichenliste steht das Fragezeichen, nicht das Zeichen, das es nicht gibt
+        var all = new System.Text.StringBuilder();
+        for (var i = 0; i < data.Length - 8; i++)
+            if (data.AsSpan(i, 7).SequenceEqual("stream\n"u8) && data[i - 1] == (byte)'\n')
+                try
+                {
+                    using var z = new System.IO.Compression.ZLibStream(new MemoryStream(data, i + 7, data.Length - i - 7), System.IO.Compression.CompressionMode.Decompress);
+                    using var r = new StreamReader(z, System.Text.Encoding.Latin1);
+                    all.Append(r.ReadToEnd());
+                }
+                catch (InvalidDataException) { }
+        var map = all.ToString();
+        Assert.Contains("<003F>", map);
+        Assert.Contains("<0020>", map);
+        Assert.DoesNotContain("<00A0>", map);
+        Assert.DoesNotContain("<DBFFDFFD>", map);
+    });
+
+    [Theory]
+    [InlineData(unchecked((int)0x94000000), "#32768", true)]
+    [InlineData(unchecked((int)0x96000000), "Shell_TrayWnd", false)]
+    [InlineData(unchecked((int)0x96000000), "Progman", false)]
+    [InlineData(0x14CF0000, "CabinetWClass", false)]
+    [InlineData(unchecked((int)0x94C80000), "#32770", false)] // Dialog mit Titelleiste
+    public void NurMenuesNehmenDasFensterDahinterMit(int style, string type, bool menu) => Assert.Equal(menu, ClickWatch.IsMenu(style, type));
+
+    [Fact]
+    public void UmbenanntesProgrammBleibtInDenVorlagen()
+    {
+        var s = new Settings { Targets = ["file", "app:Paint"], Presets = [new() { Targets = ["app:Paint", "clip"] }] };
+        SettingsWindow.Retarget(s, "app:Paint", "app:MS Paint");
+        Assert.Equal(["file", "app:MS Paint"], s.Targets);
+        Assert.Equal(["app:MS Paint", "clip"], s.Presets[0].Targets);
+        SettingsWindow.Retarget(s, "app:MS Paint", null);
+        Assert.Equal(["clip"], s.Presets[0].Targets);
+    }
+
+    [Fact]
+    public void VergleichMerktSichKeineAltenEinstellungen() => Wpf.Do(() =>
+    {
+        var old = App.Settings;
+        App.Settings = new() { CompareTolerance = 77 };
+        try
+        {
+            var shot = new Shot(Wpf.Plain(60, 40, Colors.Red), "x");
+            var w = new CompareWindow(shot, shot, 0) { ShowActivated = false, Left = -20000, WindowStartupLocation = WindowStartupLocation.Manual };
+            w.Show();
+            var fresh = App.Settings = new();
+            var slider = Sliders(w).First();
+            slider.Value = 40;
+            Assert.Equal(40, fresh.CompareTolerance);
+            w.Close();
+        }
+        finally
+        {
+            App.Settings = old;
+        }
+        static IEnumerable<System.Windows.Controls.Slider> Sliders(DependencyObject o)
+        {
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++)
+            {
+                var c = VisualTreeHelper.GetChild(o, i);
+                if (c is System.Windows.Controls.Slider s) yield return s;
+                foreach (var x in Sliders(c)) yield return x;
+            }
+        }
+    });
 }

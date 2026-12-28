@@ -85,6 +85,7 @@ public sealed class ClickWatch : IDisposable
             }
             catch (Exception e)
             {
+                _last = default; // ohne Bild kein erster Klick eines Doppelklicks
                 App.Log(e); // nie eine Ausnahme bis zu Windows durchlassen
             }
         return CallNextHookEx(_hook, code, w, l);
@@ -114,6 +115,18 @@ public sealed class ClickWatch : IDisposable
         PostThreadMessage(_thread, 0x400, 0, 0);
     }
 
+    private static string TypeOf(IntPtr window)
+    {
+        var s = new System.Text.StringBuilder(64);
+        Native.GetClassName(window, s, s.Capacity);
+        return s.ToString();
+    }
+
+    /// <summary>Taskleiste und Desktop laufen im selben Prozess wie die Ordnerfenster, gehören aber nicht dazu.</summary>
+    private static bool Shell(string type) => type is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "Progman" or "WorkerW";
+
+    internal static bool IsMenu(int style, string type) => (style & int.MinValue) != 0 && (style & 0xC00000) != 0xC00000 && !Shell(type); // WS_POPUP ohne WS_CAPTION
+
     /// <summary>Bei einem aufgeklappten Menü gehört das Fenster dahinter mit aufs Bild.</summary>
     private static Int32Rect Area(IntPtr window, Native.POINT p)
     {
@@ -122,7 +135,7 @@ public sealed class ClickWatch : IDisposable
         var front = Native.GetForegroundWindow();
         GetWindowThreadProcessId(front, out var a);
         GetWindowThreadProcessId(window, out var b);
-        if (front != window && a == b && Grab.Describe(front) is { } f)
+        if (front != window && a == b && IsMenu(Native.GetWindowLong(window, -16), TypeOf(window)) && !Shell(TypeOf(front)) && Grab.Describe(front) is { } f)
         {
             int x = Math.Min(own.X, f.Rect.X), y = Math.Min(own.Y, f.Rect.Y);
             own = new(x, y, Math.Max(own.X + own.Width, f.Rect.X + f.Rect.Width) - x, Math.Max(own.Y + own.Height, f.Rect.Y + f.Rect.Height) - y);

@@ -143,9 +143,9 @@ public static class Targets
         {
             Title = L.T("Aufnahme speichern", "Save capture"),
             Filter = filter,
-            FilterIndex = Array.IndexOf(ImageFiles.Formats, s.Format) + 1,
+            FilterIndex = Array.IndexOf(ImageFiles.Formats, shot.Format ?? s.Format) + 1,
             FileName = System.IO.Path.GetFileName(ImageFiles.Name(s.Pattern, shot.Title, shot.Time, s.Counter)),
-            InitialDirectory = Directory.Exists(s.Folder) ? s.Folder : "",
+            InitialDirectory = Directory.Exists(shot.Folder) ? shot.Folder : Directory.Exists(s.Folder) ? s.Folder : "",
             AddExtension = true,
         };
         if (dlg.ShowDialog(owner) != true) return false;

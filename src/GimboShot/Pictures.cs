@@ -200,11 +200,13 @@ internal static class Pictures
         var guide = new GuideWindow(steps) { Width = 860, Height = 700, Heading = L.T("Fähre zum See buchen", "Book the ferry to the lake") };
         guide.Write(to("anleitung").Replace(".png", ".pdf"));
         guide.Saved();
+        while (!guide.Drawn.IsCompleted) Settle();
         Shoot(guide, to("anleitung"));
         var bar = new GuideBar();
         bar.AddForTest(new(ferry, new(9, 9), false, "", ""));
         bar.AddForTest(new(ferry, new(9, 9), false, "", ""));
         Settle();
+        bar.CloseFreely();
         Shoot(bar, to("anleitung-leiste"));
 
         var after = Paint(860, 560, dc =>

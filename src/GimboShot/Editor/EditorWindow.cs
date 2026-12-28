@@ -212,7 +212,8 @@ public sealed class EditorWindow : Window
 
     private void ShowTitle() => Title = (_shot.Title.Length > 0 ? _shot.Title + " · " : "") + "Gimbo Shot";
 
-    internal bool Unsaved => Dirty && App.Settings.AskOnClose;
+    /// <summary>Bei einer Anleitung immer fragen: eine Schwärzung darf nicht still verloren gehen.</summary>
+    internal bool Unsaved => Dirty && (App.Settings.AskOnClose || _back != null);
     private bool Dirty => !_exported || Doc.Revision != _savedRevision;
 
     private void ShowState()
@@ -235,12 +236,14 @@ public sealed class EditorWindow : Window
         if (t == Tool.Words) _ = ReadWords();
     }
 
-    private int _wordsOf = -1;
+    private int _wordsOf = -1, _wordsNow = -1;
 
     /// <summary>Gelesen wird das Bild, wie es zu sehen ist: Abgedecktes lässt sich nicht herauskopieren.</summary>
     private async Task ReadWords()
     {
-        var revision = _wordsOf = Doc.Revision;
+        var revision = Doc.Revision;
+        if (_wordsNow == revision || _wordsOf == revision && _surface.Lines != null) return; // läuft schon oder steht schon da
+        _wordsOf = _wordsNow = revision;
         _surface.Lines = null;
         try
         {
@@ -253,6 +256,10 @@ public sealed class EditorWindow : Window
             if (!IsLoaded || _surface.Tool != Tool.Words) return;
             Use(Tool.Select);
             Ui.Ask(this, L.T("Das hat nicht geklappt", "That didn't work"), e.Message, "OK");
+        }
+        finally
+        {
+            if (_wordsNow == revision) _wordsNow = -1;
         }
     }
 
@@ -776,6 +783,11 @@ public sealed class EditorWindow : Window
         }
         _shot.Kept ??= shot.Kept; // als Projekt gespeichert: die Kopie im Verlauf bleibt
         if (target is "text" or "code" or "print" or "pin") return true; // damit ist nichts gespeichert
+        if (_back != null) // nur eine Kopie: in der Anleitung steht noch das alte Bild
+        {
+            ShowState();
+            return true;
+        }
         var project = target == "saveas" && shot.Path?.EndsWith(Project.Extension, StringComparison.OrdinalIgnoreCase) == true;
         if (project) _projectPath = shot.Path;
         else if (target is "file" or "saveas") (_shot.Path, _fileRevision) = (shot.Path, revision);
@@ -1035,7 +1047,7 @@ public sealed class EditorWindow : Window
     {
         if (!IsLoaded) return; // nie gezeigt
         EndText();
-        if (Dirty && App.Settings.AskOnClose)
+        if (Unsaved)
         {
             Activate();
             var a = _back != null ? Ui.Ask(this, L.T("Änderungen übernehmen?", "Apply the changes?"), L.T("Das Bild in der Anleitung bleibt sonst, wie es war.", "Otherwise the image in the guide stays as it was."),

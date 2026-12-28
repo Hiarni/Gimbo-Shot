@@ -37,7 +37,6 @@ public sealed class CompareWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Design.Dress(this);
 
-        var s = App.Settings;
         var bar = new WrapPanel { Margin = new(14, 8, 14, 10) };
         void Add(FrameworkElement e, double right = 8)
         {
@@ -53,9 +52,9 @@ public sealed class CompareWindow : Window
         label.VerticalAlignment = VerticalAlignment.Center;
         Ui.Tip(label, L.T("Kleinere Farbunterschiede zählen nicht als Änderung", "Smaller colour differences don't count as a change"));
         Add(label);
-        Add(Ui.Range(0, 120, s.CompareTolerance, v => $"{v:0}", v =>
+        Add(Ui.Range(0, 120, App.Settings.CompareTolerance, v => $"{v:0}", v =>
         {
-            s.CompareTolerance = (int)v;
+            App.Settings.CompareTolerance = (int)v; // nicht merken: „Zurücksetzen“ tauscht die Einstellungen aus
             _wait.Stop();
             _wait.Start();
         }, 100), 16);
@@ -87,9 +86,9 @@ public sealed class CompareWindow : Window
         Closed += (_, _) =>
         {
             _wait.Stop();
-            s.Save();
+            App.Settings.Save();
         };
-        _changes = Differ.Find(_before.Image, _after.Image, s.CompareTolerance);
+        _changes = Differ.Find(_before.Image, _after.Image, App.Settings.CompareTolerance);
         Draw();
     }
 

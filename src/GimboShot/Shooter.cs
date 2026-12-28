@@ -101,7 +101,7 @@ public static class Shooter
     private static async Task<Shot?> Capture(Mode mode, Preset? preset)
     {
         var s = App.Settings;
-        if (mode == Mode.Window && s.PickWindow) mode = Mode.PickWindow;
+        if (preset == null && mode == Mode.Window && s.PickWindow) mode = Mode.PickWindow;
         // Aus Karte oder Menü gestartet: warten, bis Windows sie ausgeblendet hat
         if (TrayPane.CloseAll()) await Task.Delay(220);
         if (mode != Mode.Video && (preset?.Delay ?? s.DelaySeconds) is > 0 and var delay) // das Video zählt selbst herunter

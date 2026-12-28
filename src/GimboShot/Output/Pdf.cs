@@ -25,10 +25,14 @@ public static class Pdf
 
     private sealed class Writer
     {
-        private readonly MemoryStream _out = new();
+        private readonly Stream _out;
         private readonly List<long> _at = [];
 
-        public Writer() => Raw("%PDF-1.7\n%\u00E2\u00E3\u00CF\u00D3\n");
+        public Writer(Stream to)
+        {
+            _out = to;
+            Raw("%PDF-1.7\n%\u00E2\u00E3\u00CF\u00D3\n");
+        }
 
         public int Reserve()
         {
@@ -57,13 +61,12 @@ public static class Pdf
             return id;
         }
 
-        public byte[] End(int root, int info)
+        public void End(int root, int info)
         {
             var start = _out.Position;
             Raw($"xref\n0 {_at.Count + 1}\n0000000000 65535 f \n");
             foreach (var p in _at) Raw($"{p:D10} 00000 n \n");
             Raw($"trailer\n<< /Size {_at.Count + 1} /Root {root} 0 R /Info {info} 0 R >>\nstartxref\n{start}\n%%EOF\n");
-            return _out.ToArray();
         }
     }
 
@@ -74,19 +77,29 @@ public static class Pdf
 
     public static byte[] Guide(string title, IReadOnlyList<(string Text, BitmapSource Image)> steps)
     {
-        var w = new Writer();
+        using var ms = new MemoryStream();
+        Guide(ms, title, steps);
+        return ms.ToArray();
+    }
+
+    /// <param name="to">Leer und am Anfang: die Datei merkt sich, wo jedes Stück steht.</param>
+    public static void Guide(Stream to, string title, IReadOnlyList<(string Text, BitmapSource Image)> steps)
+    {
+        var w = new Writer(to);
         List<Face> Faces(string prefix, FontWeight weight) => [.. new[] { "Segoe UI", "Arial", "Segoe UI Symbol", "Microsoft YaHei UI", "Yu Gothic UI", "Malgun Gothic" }
             .Select(n => Font(n, weight)).OfType<GlyphTypeface>().DistinctBy(g => g.FontUri).Select((g, i) => new Face(prefix + i, g))];
         List<Face> plain = Faces("F", FontWeights.Normal), bold = Faces("B", FontWeights.SemiBold);
         if (plain.Count == 0 || bold.Count == 0) throw new InvalidOperationException(L.T("Keine passende Schrift gefunden.", "No suitable font found."));
 
-        (Face Face, ushort Glyph) Glyph(List<Face> faces, int c)
+        // Dazu das Zeichen, das wirklich dasteht: so findet und kopiert man, was man sieht
+        (Face Face, ushort Glyph, int Char) Glyph(List<Face> faces, int c)
         {
+            if (c == 0xA0) c = ' ';
             foreach (var f in faces)
-                if (f.Type.CharacterToGlyphMap.TryGetValue(c, out var g)) return (f, g);
-            return (faces[0], faces[0].Type.CharacterToGlyphMap.TryGetValue('?', out var q) ? q : (ushort)0);
+                if (f.Type.CharacterToGlyphMap.TryGetValue(c, out var g)) return (f, g, c);
+            return (faces[0], faces[0].Type.CharacterToGlyphMap.TryGetValue('?', out var q) ? q : (ushort)0, '?');
         }
-        double Width(List<Face> faces, string s, double size) => s.EnumerateRunes().Sum(r => Glyph(faces, r.Value) is var (f, g) ? f.Type.AdvanceWidths[g] * size : 0);
+        double Width(List<Face> faces, string s, double size) => s.EnumerateRunes().Sum(r => Glyph(faces, r.Value) is var (f, g, _) ? f.Type.AdvanceWidths[g] * size : 0);
 
         List<string> Wrap(List<Face> faces, string text, double size, double max)
         {
@@ -140,10 +153,10 @@ public static class Pdf
             foreach (var r in s.EnumerateRunes())
             {
                 if (Rune.IsControl(r)) continue;
-                var (f, g) = Glyph(faces, r.Value);
+                var (f, g, c) = Glyph(faces, r.Value);
                 if (f != now) Flush();
                 now = f;
-                f.Used.TryAdd(g, r.Value);
+                f.Used.TryAdd(g, c);
                 hex.Append(g.ToString("X4"));
             }
             Flush();
@@ -210,7 +223,7 @@ public static class Pdf
         w.Put($"<< /Type /Pages /Count {kids.Count} /Kids [{string.Join(' ', kids.Select(k => $"{k} 0 R"))}] >>", id: tree);
         var root = w.Put($"<< /Type /Catalog /Pages {tree} 0 R /Lang ({L.T("de", "en")}) /ViewerPreferences << /DisplayDocTitle true >> >>");
         var info = w.Put($"<< /Title <FEFF{Convert.ToHexString(Encoding.BigEndianUnicode.GetBytes(title.Trim()))}> /Producer (Gimbo Shot) >>");
-        return w.End(root, info);
+        w.End(root, info);
     }
 
     private static void Circle(StringBuilder p, double x, double y, double r)
