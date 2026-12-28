@@ -729,13 +729,14 @@ public sealed class EditorWindow : Window
         SaveTo(path == dlg.FileName ? path : ImageFiles.Free(path));
     }
 
-    private bool SaveTo(string path)
+    internal bool SaveTo(string path)
     {
         try
         {
             Project.Save(Doc, path);
             _projectPath = path;
-            Done(Doc.Revision);
+            if (_back == null) Done(Doc.Revision);
+            else ShowState(); // die Projektdatei ist nur eine Kopie, die Anleitung hat noch das alte Bild
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

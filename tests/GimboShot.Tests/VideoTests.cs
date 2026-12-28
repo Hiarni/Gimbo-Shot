@@ -70,6 +70,67 @@ public class VideoTests
     });
 
     [Fact]
+    public Task OhneGrafikkarteRechnetDerProzessor() => With(async dir =>
+    {
+        var src = Path.Combine(dir, "a.mp4");
+        await Sample(src);
+        var c = await Film.Open(src);
+        await Ffmpeg.Hardware();
+        var field = typeof(Ffmpeg).GetField("_hardware", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var old = field.GetValue(null);
+        field.SetValue(null, "h264_nvenc");
+        try
+        {
+            // Diese Breite lässt Fits durch; ob die Karte da ist oder gerade nicht mag, das Video muss entstehen
+            var big = Path.Combine(dir, "b.mp4");
+            await Ffmpeg.Run(["-y", "-i", src, "-vf", "scale=640:400", big]);
+            var got = await (await Film.Open(big)).Save(Path.Combine(dir, "c.mp4"), new(false, 1, 2, "normal"));
+            Assert.InRange((await Film.Open(got)).Length, 0.95, 1.1);
+        }
+        finally
+        {
+            field.SetValue(null, old);
+        }
+    });
+
+    /// <summary>Nach dem gekürzten Speichern: der Hinweis bleibt, und ein anderer Ausschnitt gilt wieder als ungespeichert.</summary>
+    [Fact]
+    public Task WeiterschneidenGiltAlsUngespeichert() => With(async dir =>
+    {
+        var take = Directory.CreateDirectory(Path.Combine(dir, "aufnahme")).FullName;
+        await Sample(Path.Combine(take, "video.mp4"));
+        var film = await Film.Open(Path.Combine(take, "video.mp4"));
+        Wpf.Do(() =>
+        {
+            var old = App.Settings;
+            App.Settings = new() { Folder = dir, Notify = false, KeepHistory = false };
+            var w = new VideoWindow(film, "x", take) { ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000 };
+            try
+            {
+                w.Show();
+                LiveTests.Pump(() => w.IsLoaded);
+                w.Bar.Set(1, 3);
+                var run = w.Save();
+                LiveTests.Pump(() => run.IsCompleted, 30000);
+                Assert.True(run.Result);
+                Assert.False(w.Unsaved);
+                Assert.StartsWith("Gespeichert. Das ganze Video", w.Note);
+                w.Bar.Set(0, film.Length);
+                Assert.True(w.Unsaved);
+            }
+            finally
+            {
+                Ui.Answer = _ => 1;
+                w.Close();
+                Ui.Answer = null;
+                App.Settings = old;
+            }
+            var done = VideoWindow.Settled();
+            LiveTests.Pump(() => done.IsCompleted, 16000);
+        });
+    });
+
+    [Fact]
     public Task GifBrauchtWenigSpeicher() => With(async dir =>
     {
         var src = Path.Combine(dir, "a.mp4");

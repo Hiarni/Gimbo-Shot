@@ -158,17 +158,27 @@ public sealed class Library
     /// <summary>Vor dem Beenden: Kopien fertig schreiben und fertig verschieben.</summary>
     public async Task Settled()
     {
-        Task[] open;
-        lock (_running) open = [.. _running];
+        _stopping = true; // nichts Neues mehr anfangen
         try
         {
-            await Task.WhenAll(open).WaitAsync(TimeSpan.FromSeconds(15));
+            var end = Task.Delay(TimeSpan.FromSeconds(15));
+            while (!end.IsCompleted)
+            {
+                Task[] open;
+                lock (_running) open = [.. _running];
+                if (open.Length == 0) return;
+                await Task.WhenAny(Task.WhenAll(open), end);
+                await Task.Yield();
+            }
+            App.Log("Beenden: nicht alles wurde rechtzeitig fertig");
         }
-        catch (Exception e)
+        finally
         {
-            App.Log(e);
+            _stopping = false;
         }
     }
+
+    private bool _stopping;
 
     /// <summary>Auf anderen Laufwerken heißt Verschieben Kopieren, und ein Netzlaufwerk antwortet vielleicht gar nicht: nicht im Faden der Oberfläche.</summary>
     private Task<T> Aside<T>(IEnumerable<string> paths, Func<T> work) =>
@@ -404,11 +414,17 @@ public sealed class Library
         var failed = new List<Entry>();
         try
         {
-            foreach (var (e, ok, file) in await Aside(list.Select(e => e.Path), () => list.Select(e => (e, Dispose(e, mode, out var f), f)).ToList()))
+            foreach (var e in list)
             {
+                if (_stopping) break; // der Rest bleibt, wie er war
+                // Einzeln und gleich eingetragen: wird das Programm mittendrin beendet, kennt die Liste schon alles Verschobene
+                var work = Aside([e.Path], () => (Ok: Dispose(e, mode, out var f), File: f));
+                var far = !work.IsCompleted;
+                var (ok, file) = await work;
                 if (file != null) _data.Trash.Insert(0, new() { Entry = e, File = file, Deleted = DateTime.Now });
                 if (ok) _data.Entries.Remove(e);
                 else failed.Add(e);
+                if (far) Save();
             }
         }
         finally
@@ -500,7 +516,7 @@ public sealed class Library
 
     private async Task<bool> Back(Trashed t)
     {
-        if (!_leaving.Add(t.Entry)) return true; // schon unterwegs
+        if (_stopping || !_data.Trash.Contains(t) || !_leaving.Add(t.Entry)) return true; // schon unterwegs oder schon zurück
         try
         {
             var to = await Aside([t.Entry.Path], () =>
@@ -568,7 +584,9 @@ public sealed class Library
     }
 
     /// <summary>Fristen anwenden: Verlauf kürzen, auf Wunsch alte Bilder löschen, Papierkorb leeren.</summary>
-    public async Task Clean(Settings s, DateTime now)
+    public Task Clean(Settings s, DateTime now) => Track(Tidy(s, now));
+
+    private async Task Tidy(Settings s, DateTime now)
     {
         // Springt die Uhr weit nach vorn (leere Batterie, vertippt), wäre auf einmal alles abgelaufen: erst einen Tag abwarten. Nach langer Pause schadet das nicht
         var last = _data.LastClean;
@@ -586,6 +604,7 @@ public sealed class Library
         {
             var days = s.HistoryDays;
             var old = await Expired(days, now);
+            old.RemoveAll(e => !_data.Entries.Contains(e)); // während der Prüfung aus dem Verlauf genommen: die Datei soll bleiben
             // Inzwischen abgeschaltet oder eine andere Frist: dafür galt das Ja nicht
             if (s is { DeleteOldFiles: true, KeepHistory: true } && s.HistoryDays == days && old.Count > 0) await Delete(old, s.TrashMode);
             limit = now.AddDays(-s.HistoryDays);

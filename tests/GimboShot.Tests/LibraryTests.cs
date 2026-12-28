@@ -407,4 +407,15 @@ public class LibraryTests
         using (File.Open(b, FileMode.Open, FileAccess.Read, FileShare.Read)) Assert.ThrowsAny<IOException>(() => Library.Carry(b, a, far: true));
         Assert.Equal([b], Directory.GetFiles(dir));
     });
+
+    [Fact]
+    public void ZweimalWiederherstellenIstKeinFehler() => With((dir, lib) =>
+    {
+        lib.Delete([Put(dir, lib, "a.png", 1)], "own").Wait();
+        var t = lib.Trash[0];
+        Assert.True(lib.Restore(t).Result);
+        Assert.True(lib.Restore(t).Result);
+        Assert.Single(lib.Entries);
+        Assert.Single(Directory.GetFiles(Path.Combine(dir, "bilder")));
+    });
 }

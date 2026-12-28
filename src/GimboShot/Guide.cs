@@ -303,10 +303,16 @@ public sealed class GuideWindow : Window
             e.Handled = true;
             _ = SavePdf();
         };
-        Closing += async (_, e) =>
+        Closing += (_, e) =>
         {
             if (_sure || App.Ending || !IsLoaded) return;
-            if (_busy || !EditorsDone(all: true)) // erst fertig speichern; WPF schlösse die Editoren sonst, ohne auf „Abbrechen“ zu hören
+            if (_busy)
+            {
+                e.Cancel = true;
+                Going = CloseLater(); // erst fertig speichern
+                return;
+            }
+            if (!EditorsDone(all: true)) // WPF schlösse die Editoren sonst, ohne auf „Abbrechen“ zu hören
             {
                 e.Cancel = true;
                 return;
@@ -316,11 +322,7 @@ public sealed class GuideWindow : Window
             var a = Ui.Ask(this, L.T("Anleitung speichern?", "Save the guide?"), L.T("Sonst gehen die Schritte verloren.", "Otherwise the steps are lost."), L.T("Als PDF speichern", "Save as PDF"), L.T("Nicht speichern", "Don't save"), L.T("Abbrechen", "Cancel"));
             if (a == 1) return;
             e.Cancel = true;
-            if (a != 0) return;
-            await System.Windows.Threading.Dispatcher.Yield(); // Close() geht erst, wenn dieses Schließen abgebrochen ist
-            if (!await SavePdf() || _dirty) return;
-            _sure = true;
-            Close();
+            if (a == 0) Going = SaveAndClose();
         };
         Closed += (_, _) => _closed = true;
         Loaded += (_, _) =>
@@ -461,6 +463,28 @@ public sealed class GuideWindow : Window
 
     private string FileName => ImageFiles.Name("${title}", _title.Text.Trim(), DateTime.Now, 0);
 
+    /// <summary>Speichert noch und schließt dann: das Beenden wartet darauf.</summary>
+    internal Task Going { get; private set; } = Task.CompletedTask;
+
+    private async Task CloseLater()
+    {
+        if (_later) return;
+        _later = true;
+        while (_busy) await Task.Delay(50);
+        _later = false;
+        Close();
+    }
+
+    private bool _later;
+
+    private async Task SaveAndClose()
+    {
+        await System.Windows.Threading.Dispatcher.Yield(); // Close() geht erst, wenn dieses Schließen abgebrochen ist
+        if (!await SavePdf() || _dirty) return;
+        _sure = true;
+        Close();
+    }
+
     private async Task<bool> SavePdf()
     {
         if (_busy || _steps.Count == 0 || !EditorsDone(all: false)) return false;
@@ -545,7 +569,7 @@ public sealed class GuideWindow : Window
             });
             return true;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or OutOfMemoryException)
+        catch (Exception e) // auch was beim Zeichnen schiefgeht: sonst gälte die Anleitung still als gespeichert
         {
             App.Log(e);
             Cursor = null;

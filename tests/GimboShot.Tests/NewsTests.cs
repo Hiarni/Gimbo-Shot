@@ -238,6 +238,19 @@ public class NewsTests
             LiveTests.Pump(() => run.IsCompleted);
             Assert.True(run.Result);
             Assert.True(w.Unsaved && w.IsVisible);
+            // Auch als Projekt ist es nur eine Kopie
+            var project = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + Project.Extension);
+            Assert.True(w.SaveTo(project));
+            File.Delete(project);
+            Assert.True(w.Unsaved);
+            var asked = 0;
+            Ui.Answer = _ =>
+            {
+                asked++;
+                return 2;
+            };
+            w.Close(); // fragt trotz „Beim Schließen nicht fragen“
+            Assert.True(asked == 1 && w.IsVisible);
         }
         finally
         {
@@ -366,6 +379,15 @@ public class NewsTests
         g.Show();
         LiveTests.Pump(() => g.Drawn.IsCompleted, 15000);
         Assert.True(g.Drawn.IsCompletedSuccessfully);
+        // Lässt sich ein Bild nicht zeichnen, ist nichts gespeichert, und das wird gesagt
+        var asked = 0;
+        Ui.Answer = _ => ++asked;
+        var file = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".pdf");
+        var run = g.SaveTo(file);
+        LiveTests.Pump(() => run.IsCompleted, 15000);
+        Ui.Answer = null;
+        Assert.False(run.Result || File.Exists(file));
+        Assert.True(g.Unsaved && asked == 1);
         g.Saved();
         g.Close();
         Assert.False(g.IsVisible);

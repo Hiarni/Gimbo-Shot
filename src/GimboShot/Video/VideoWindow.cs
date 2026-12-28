@@ -133,7 +133,14 @@ public sealed class VideoWindow : Window
     /// <summary>Erst wenn kein FFmpeg mehr liest, lässt sich der Ordner löschen.</summary>
     private async Task Leave()
     {
-        await Task.WhenAll(_strip, _frames);
+        try
+        {
+            await Task.WhenAll(_strip, _frames);
+        }
+        catch (Exception e)
+        {
+            App.Log(e);
+        }
         Recorder.Drop(_dir!);
     }
 
@@ -367,7 +374,7 @@ public sealed class VideoWindow : Window
 
     private bool _sure, _part, _whole;
 
-    private async void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         if (_sure || App.Ending || !IsLoaded) return;
         if (_working != null)
@@ -381,7 +388,14 @@ public sealed class VideoWindow : Window
             L.T("Speichern", "Save"), L.T("Nicht speichern", "Don't save"), L.T("Abbrechen", "Cancel"));
         if (a == 1) return;
         e.Cancel = true;
-        if (a != 0) return;
+        if (a == 0) Going = SaveAndClose();
+    }
+
+    /// <summary>Speichert noch und schließt dann: das Beenden wartet darauf.</summary>
+    internal Task Going { get; private set; } = Task.CompletedTask;
+
+    private async Task SaveAndClose()
+    {
         await System.Windows.Threading.Dispatcher.Yield(); // Close() geht erst, wenn dieses Schließen abgebrochen ist
         if (!await Save()) return;
         _sure = true;
@@ -390,6 +404,8 @@ public sealed class VideoWindow : Window
 
     // Für Bilder und Tests
     internal TrimBar Bar => _bar;
+    internal bool Unsaved => _dirty;
+    internal string Note => _note.Text;
     internal void Picture(BitmapSource b)
     {
         _still.Source = b;

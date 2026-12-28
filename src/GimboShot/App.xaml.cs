@@ -413,7 +413,12 @@ public partial class App : Application
                 UpdateChanged?.Invoke();
                 Toast.Show(null, L.T("Update ist bereit", "Update is ready"), L.T("Es wird installiert, sobald Editoren und angeheftete Bilder geschlossen sind", "It installs as soon as editors and pinned images are closed"), null);
             }
-            while (InUse(settings: automatic)) await Task.Delay(TimeSpan.FromSeconds(automatic ? 5 : 1));
+            do
+            {
+                while (InUse(settings: automatic)) await Task.Delay(TimeSpan.FromSeconds(automatic ? 5 : 1));
+                await Settle(); // sonst wartet das neue Gimbo Shot auf dieses
+            }
+            while (InUse(settings: automatic)); // inzwischen kann wieder etwas offen sein
             UpdateWaits = false;
             if (automatic && !Settings.AutoUpdate)
             {
@@ -422,7 +427,6 @@ public partial class App : Application
                 UpdateChanged?.Invoke();
                 return;
             }
-            await Settle(); // sonst wartet das neue Gimbo Shot auf dieses
             AppUpdate.Swap(exe, fresh);
             try
             {
@@ -477,8 +481,8 @@ public partial class App : Application
     /// <summary>Was nebenher noch schreibt, verschiebt oder wegräumt, darf fertig werden.</summary>
     private static async Task Settle()
     {
-        await Library.Settled();
         await Video.VideoWindow.Settled();
+        await Library.Settled();
     }
 
     public async void Quit()
@@ -490,14 +494,12 @@ public partial class App : Application
             w.Close();
             if (w.IsVisible) return;
         }
-        foreach (var w in Windows.OfType<GuideWindow>().ToArray())
+        foreach (var w in Windows.OfType<Window>().Where(w => w is GuideWindow or Video.VideoWindow).ToArray())
         {
             w.Close();
-            if (w.IsVisible) return;
-        }
-        foreach (var w in Windows.OfType<Video.VideoWindow>().ToArray())
-        {
-            w.Close();
+            _quitting = true;
+            await (w is GuideWindow g ? g.Going : ((Video.VideoWindow)w).Going); // „Speichern“ läuft nebenher
+            _quitting = false;
             if (w.IsVisible) return;
         }
         if (Windows.OfType<Video.VideoBar>().FirstOrDefault() is { } film)
