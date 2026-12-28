@@ -59,8 +59,107 @@ internal static class Pictures
                 Render(pick, new(1600, 1000), To("elemente"), 2);
                 pick.Mark();
                 ImageFiles.Write(Outline.Cut(desk, pick.Marked), To("freigestellt"), 90);
+                Scrolling(To);
+                Redacting(To);
+                foreach (var look in new[] { "copper", "sea", "evening" })
+                    ImageFiles.Write(Backdrop.Apply(Grab.Crop(desk, look == "copper" ? new(1080, 220, 360, 300) : look == "sea" ? new(1080, 560, 330, 220) : new(210, 380, 400, 250)), look, 48, 10), To("hintergrund-" + look), 90);
             }
         }
+    }
+
+    private static Brush B(string c) => new SolidColorBrush((Color)ColorConverter.ConvertFromString(c));
+
+    private static void Write(DrawingContext dc, string t, double x, double y, double size, string color, bool bold = false, double width = 0, bool middle = false)
+    {
+        var f = new FormattedText(t, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(new("Segoe UI"), FontStyles.Normal, bold ? FontWeights.SemiBold : FontWeights.Normal, FontStretches.Normal), size, B(color), 1);
+        if (width > 0) f.MaxTextWidth = width;
+        dc.DrawText(f, new(x, middle ? y - f.Height / 2 : y));
+    }
+
+    private static BitmapSource Paint(int w, int h, Action<DrawingContext> draw)
+    {
+        var v = new DrawingVisual();
+        using (var dc = v.RenderOpen())
+        {
+            dc.DrawRectangle(Brushes.White, null, new(0, 0, w, h));
+            draw(dc);
+        }
+        var r = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+        r.Render(v);
+        return ImageFiles.Normal(r);
+    }
+
+    /// <summary>Erfundener Chat, länger als sein Fenster; zusammengesetzt wie bei einer echten Aufnahme.</summary>
+    private static void Scrolling(Func<string, string> to)
+    {
+        (bool Me, string Text)[] talk = [
+            (false, L.T("Wer bringt am Freitag was mit?", "Who is bringing what on Friday?")), (true, L.T("Ich nehme Brot und Käse.", "I'll take bread and cheese.")),
+            (false, L.T("Super! Dann mache ich einen Salat.", "Great! I'll make a salad then.")), (false, L.T("Hat jemand eine große Decke?", "Does anyone have a big blanket?")),
+            (true, L.T("Ja, liegt schon im Rucksack.", "Yes, it's already in my backpack.")), (false, L.T("Und Badesachen nicht vergessen, das Wasser hat 21 Grad.", "And don't forget swimming things, the water is at 21 degrees.")),
+            (true, L.T("Bin dabei. Wann fährt der Zug?", "I'm in. When does the train leave?")), (false, L.T("8:15 Uhr, Gleis 4.", "8:15, platform 4.")),
+            (true, L.T("Dann treffen wir uns um acht beim Bäcker.", "Let's meet at the bakery at eight then.")), (false, L.T("Abgemacht. Ich bringe die Karten zum Spielen mit.", "Deal. I'll bring the playing cards.")),
+            (true, L.T("Nur nicht wieder die ohne Herzdame.", "Just not the deck without the queen of hearts.")), (false, L.T("Die ist wieder da! Sie war im Kochbuch.", "She's back! She was in the cookbook.")), (true, L.T("Perfekt. Bis Freitag!", "Perfect. See you Friday!")),
+        ];
+        const int w = 420, view = 460, head = 58, step = 84, rows = head + 20 + 13 * step;
+        BitmapSource Frame(int y) => Paint(w, view, dc =>
+        {
+            dc.DrawRectangle(B("#F3F6FA"), null, new(0, 0, w, view));
+            for (var i = 0; i < talk.Length; i++)
+            {
+                var (me, text) = talk[i];
+                double top = head + 20 + i * step - y, x = me ? 120 : 20;
+                if (top > view || top < -step) continue;
+                dc.DrawRoundedRectangle(B(me ? "#2A9D8F" : "#FFFFFF"), new Pen(B(me ? "#2A9D8F" : "#DDE4EC"), 1), new(x, top, 280, 64), 14, 14);
+                Write(dc, text, x + 16, top + 32, 15, me ? "#FFFFFF" : "#23262D", width: 250, middle: true);
+            }
+            dc.DrawRectangle(B("#245B7A"), null, new(0, 0, w, head));
+            dc.DrawEllipse(B("#F4A259"), null, new(34, head / 2), 17, 17);
+            Write(dc, L.T("Ausflug zum See", "Trip to the lake"), 64, 18, 16, "#FFFFFF", true);
+        });
+        var s = new Stitcher(w, view);
+        byte[] Bytes(BitmapSource b)
+        {
+            var px = new byte[w * 4 * view];
+            new FormatConvertedBitmap(b, PixelFormats.Bgr32, null, 0).CopyPixels(px, w * 4, 0);
+            return px;
+        }
+        for (var y = 0; ; y = Math.Min(rows - view, y + 150))
+        {
+            if (s.Add(Bytes(Frame(y))) != Step.Moved) throw new InvalidOperationException("Beispielbild lässt sich nicht zusammensetzen");
+            if (y == rows - view) break;
+        }
+        ImageFiles.Write(Frame(0), to("scroll-fenster"), 90);
+        ImageFiles.Write(s.Result(), to("scroll-lang"), 90);
+    }
+
+    /// <summary>Erfundene Kontaktdaten, gefunden mit der echten Texterkennung.</summary>
+    private static void Redacting(Func<string, string> to)
+    {
+        var doc = new Doc(Paint(560, 400, dc =>
+        {
+            Write(dc, L.T("Bestellung 2047", "Order 2047"), 32, 24, 24, "#1A1B1E", true);
+            (string, string)[] lines = [
+                (L.T("Name", "Name"), "Kim Muster"), (L.T("E-Mail", "Email"), "kim.muster@example.org"), (L.T("Telefon", "Phone"), "+43 660 1234567"),
+                (L.T("Konto", "Account"), "AT61 1904 3002 3457 3201"), (L.T("Gerät", "Device"), "192.168.178.24"), (L.T("Lieferung", "Delivery"), L.T("Freitag, 8:15 Uhr", "Friday, 8:15")),
+            ];
+            for (var i = 0; i < lines.Length; i++)
+            {
+                Write(dc, lines[i].Item1, 34, 88 + i * 48, 15, "#7A7F89");
+                Write(dc, lines[i].Item2, 160, 85 + i * 48, 18, "#1A1B1E");
+                dc.DrawLine(new Pen(B("#E6E9EE"), 1), new(32, 122 + i * 48), new(528, 122 + i * 48));
+            }
+        }));
+        var read = Reader.Lines(doc.Image);
+        while (!read.IsCompleted) Settle();
+        var found = Secrets.In(read.Result);
+        var body = new Border { Padding = new(22, 18, 22, 18), Width = 420, Child = Ui.Down(Ui.Text(L.T("Vertrauliches abdecken?", "Cover private data?"), "Title"), EditorWindow.RedactList(found).Body) }.Res(Border.BackgroundProperty, "Ground1");
+        body.Measure(new(420, double.PositiveInfinity));
+        Render(body, body.DesiredSize, to("schwaerzen-liste"), Scale);
+        var back = new Border { Padding = new(22, 18, 22, 18), Child = Backdrop.Panel(doc.Image, App.Settings) }.Res(Border.BackgroundProperty, "Ground1");
+        back.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
+        Render(back, back.DesiredSize, to("hintergrund-dialog"), Scale);
+        doc.Shapes.AddRange(found.Select(f => Secrets.Cover(f.Box, true, doc)));
+        ImageFiles.Write(doc.Flatten(), to("schwaerzen-fertig"), 90);
     }
 
     /// <summary>Knöpfe im Fenster „Fähre“ auf dem erfundenen Schreibtisch.</summary>
@@ -132,7 +231,6 @@ internal static class Pictures
         var v = new DrawingVisual();
         using (var dc = v.RenderOpen())
         {
-            Brush B(string c) => new SolidColorBrush((Color)ColorConverter.ConvertFromString(c));
             void T(string t, double x, double y, double size, string color, bool bold = false) => dc.DrawText(new FormattedText(t, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
                 new Typeface(new("Segoe UI"), FontStyles.Normal, bold ? FontWeights.SemiBold : FontWeights.Normal, FontStretches.Normal), size, B(color), 1), new(x, y));
             dc.DrawRectangle(new LinearGradientBrush(Color.FromRgb(0x24, 0x5B, 0x7A), Color.FromRgb(0xE7, 0xA9, 0x77), 60), null, new(0, 0, 1600, 1000));

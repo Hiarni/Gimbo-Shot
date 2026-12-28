@@ -46,11 +46,31 @@ Press **E** while selecting and click what you need: a button, input field, icon
 - Works in programs and on websites that tell Windows about their controls; otherwise you get the window or a part of it.
 - It cuts out rectangles, rounded corners, pills and circles. Save as PNG, JPG has no transparency.
 
+## All in one image
+
+Is the chat longer than its window? Right-click the tray icon, choose **Scrolling capture**, click the window and leave the mouse alone: Gimbo Shot scrolls to the end and joins everything into a single image.
+
+<p align="center"><img src="docs/scrollen.en.png" width="620" alt="A chat window on the left, the same chat complete in one long image on the right"></p>
+
+- **Stop early:** **Esc** ends the scrolling and keeps the image so far.
+- **Just a part:** pick a single list or column in the window with **Page down** or by dragging.
+- **With a key:** set one under *Settings › Keys*.
+- Fixed headers and footers appear only once.
+- If Gimbo Shot can't find where to join, for example with playing videos, it stops and tells you.
+
 ## Redact private data
 
 **Ctrl + R** in the editor looks for email addresses, phone numbers, IBANs, card numbers and network addresses. Everything it finds is ticked: untick what should stay visible, then choose black bars or pixels. The search runs only on your PC.
 
+<p align="center"><img src="docs/schwaerzen.en.png" width="900" alt="The list of details found on the left, the same order with contact details blacked out on the right"></p>
+
 > Recognition can miss things and doesn't look for names or passwords. Check the image yourself before sharing.
+
+## Ready to show
+
+**Ctrl + B** in the editor puts the image on a gradient, with rounded corners and a shadow. You set the margin and rounding yourself.
+
+<p align="center"><img src="docs/hintergrund.en.png" width="900" alt="Three captures on gradients in copper, blue and evening red"></p>
 
 ## Keys
 
@@ -100,7 +120,7 @@ dotnet test tests/GimboShot.Tests -c Release
 dotnet publish src/GimboShot -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
 ```
 
-Needs the .NET 10 SDK, nothing else.
+Needs the .NET 10 SDK, nothing else. With `GIMBO_SHOT_LIVE=1` the tests on the real screen run too, they briefly move the mouse.
 
 ## License
 

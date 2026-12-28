@@ -46,11 +46,31 @@ Drück beim Auswählen **E** und klick an, was du brauchst: Knopf, Eingabefeld, 
 - Geht in Programmen und auf Webseiten, die Windows ihre Bedienelemente nennen; sonst gilt das Fenster oder ein Teil davon.
 - Freigestellt werden Rechtecke, runde Ecken, Pillen und Kreise. Speichere als PNG, JPG kennt keine Durchsichtigkeit.
 
+## Alles in einem Bild
+
+Der Chat ist länger als sein Fenster? Rechtsklick auf das Symbol im Infobereich, **Scrollend aufnehmen**, Fenster anklicken und die Maus ruhen lassen: Gimbo Shot scrollt bis zum Ende und setzt alles zu einem einzigen Bild zusammen.
+
+<p align="center"><img src="docs/scrollen.png" width="620" alt="Links ein Chatfenster, rechts derselbe Chat vollständig in einem langen Bild"></p>
+
+- **Früher aufhören:** **Esc** beendet das Scrollen, das Bild bis dahin bleibt.
+- **Nur ein Teil:** Eine Liste oder Spalte im Fenster lässt sich einzeln wählen, mit **Bild ab** oder durch Aufziehen.
+- **Mit Taste:** unter *Einstellungen › Tasten* festlegen.
+- Feste Kopf- und Fußzeilen erscheinen nur einmal.
+- Findet Gimbo Shot keinen Anschluss mehr, etwa bei laufenden Videos, hört es auf und sagt es dir.
+
 ## Vertrauliches schwärzen
 
 **Strg + R** im Editor sucht E-Mail-Adressen, Telefonnummern, IBANs, Kartennummern und Netzwerkadressen. Alles Gefundene ist angehakt: Nimm den Haken weg, wo etwas sichtbar bleiben soll, und wähle Schwärzen oder Verpixeln. Die Suche läuft nur auf deinem PC.
 
+<p align="center"><img src="docs/schwaerzen.png" width="900" alt="Links die Liste der gefundenen Angaben, rechts dieselbe Bestellung mit geschwärzten Kontaktdaten"></p>
+
 > Die Erkennung kann etwas übersehen, Namen und Passwörter sucht sie nicht. Schau das Bild vor dem Teilen selbst durch.
+
+## Zum Herzeigen
+
+**Strg + B** im Editor legt das Bild auf einen Farbverlauf, mit runden Ecken und Schatten. Abstand und Rundung stellst du selbst ein.
+
+<p align="center"><img src="docs/hintergrund.png" width="900" alt="Drei Aufnahmen auf Farbverläufen in Kupfer, Blau und Abendrot"></p>
 
 ## Tasten
 
@@ -100,7 +120,7 @@ dotnet test tests/GimboShot.Tests -c Release
 dotnet publish src/GimboShot -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
 ```
 
-Braucht das .NET-10-SDK, sonst nichts.
+Braucht das .NET-10-SDK, sonst nichts. Mit `GIMBO_SHOT_LIVE=1` laufen auch die Tests am echten Bildschirm, sie bewegen kurz die Maus.
 
 ## Lizenz
 
