@@ -4,7 +4,7 @@ using GimboShot.Output;
 
 namespace GimboShot;
 
-public enum Mode { Region, Last, Window, PickWindow, Screen, Text, Element }
+public enum Mode { Region, Last, Window, PickWindow, Screen, Text, Element, Code }
 
 /// <summary>Ablauf einer Aufnahme: Bild holen, Ausschnitt bestimmen, an die Ziele geben.</summary>
 public static class Shooter
@@ -20,6 +20,7 @@ public static class Shooter
             if (await Capture(mode) is not { } shot) return;
             if (App.Settings.Sound) App.Click();
             if (mode == Mode.Text) await Targets.Run("text", shot);
+            else if (mode == Mode.Code) await Targets.Run("code", shot);
             else await Targets.RunChosen(shot);
         }
         catch (Exception e)
@@ -44,7 +45,7 @@ public static class Shooter
         var front = Native.GetForegroundWindow(); // vor dem Auswahlbildschirm, danach wäre es der
         var all = Grab.Everything;
         var mouse = Native.Mouse;
-        var cursor = s.Cursor && mode is not (Mode.Text or Mode.Element);
+        var cursor = s.Cursor && mode is not (Mode.Text or Mode.Element or Mode.Code);
         // Beim Freistellen stört der Mauszeiger: die Stelle darunter auch ohne ihn aufheben
         var around = Grab.Intersect(new(mouse.X - 160, mouse.Y - 160, 320, 320), all);
         var clean = cursor && around.Width > 0 ? Grab.Pixels(around, false) : null;
@@ -64,7 +65,7 @@ public static class Shooter
             rect = s.AllScreens ? new(0, 0, all.Width, all.Height) : Local(Grab.MonitorAt(mouse.X, mouse.Y));
         else
         {
-            var hint = mode == Mode.Text ? L.T("Text erkennen", "Recognise text") : null;
+            var hint = mode == Mode.Text ? L.T("Text erkennen", "Recognise text") : mode == Mode.Code ? L.T("QR-Code lesen", "Read QR code") : null;
             if (await Overlay.Ask(image, all, Grab.Windows(), mode == Mode.PickWindow ? Pick.Window : mode == Mode.Element ? Pick.Element : Pick.Region, hint) is not { } picked) return null;
             rect = picked.Rect;
             window = picked.Window;

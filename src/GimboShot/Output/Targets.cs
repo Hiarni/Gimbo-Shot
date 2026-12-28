@@ -36,6 +36,7 @@ public static class Targets
             new("clip", "\uE8C8", L.T("In die Zwischenablage", "Copy to clipboard")),
             new("pin", "\uE718", L.T("Anheften", "Pin to screen")),
             new("text", "\uE8D2", L.T("Text erkennen", "Recognise text")),
+            new("code", "\uED14", L.T("QR-Code lesen", "Read QR code")),
             new("print", "\uE749", L.T("Drucken …", "Print …")),
             new("mail", "\uE715", L.T("Per E-Mail …", "By email …")),
         ];
@@ -82,6 +83,8 @@ public static class Targets
                     return true;
                 case "text":
                     return await Text(shot);
+                case "code":
+                    return await Code(shot);
                 case "print":
                     return Print(shot);
                 case "mail":
@@ -221,6 +224,22 @@ public static class Targets
         }
         await SetClipboard(new DataObject(DataFormats.UnicodeText, text));
         Toast.Show(shot.Image, L.T("Text in der Zwischenablage", "Text copied"), text.ReplaceLineEndings(" "), null);
+        return true;
+    }
+
+    private static async Task<bool> Code(Shot shot)
+    {
+        var image = shot.Image;
+        var found = await Task.Run(() => Codes.Read(image));
+        if (found.Length == 0)
+        {
+            Toast.Show(shot.Image, L.T("Kein Code gefunden", "No code found"), L.T("Die Zwischenablage bleibt, wie sie war", "The clipboard is unchanged"), null);
+            return false;
+        }
+        await SetClipboard(new DataObject(DataFormats.UnicodeText, string.Join(Environment.NewLine, found)));
+        var link = found.Length == 1 ? Codes.Link(found[0]) : null;
+        Toast.Show(shot.Image, found.Length == 1 ? L.T("Code in der Zwischenablage", "Code copied") : L.T($"{found.Length} Codes in der Zwischenablage", $"{found.Length} codes copied"),
+            string.Join("  ·  ", found).ReplaceLineEndings(" "), null, link: link);
         return true;
     }
 

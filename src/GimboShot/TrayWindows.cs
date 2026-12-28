@@ -40,6 +40,7 @@ public sealed class TrayMenu : TrayPane
         Add(Small(Icons.Element), L.T("Elemente aussuchen", "Pick elements"), Key(s.KeyElement), () => Shooter.Take(Mode.Element));
         Add(Small(Icons.Screen), L.T("Ganzer Bildschirm", "Full screen"), Key(s.KeyScreen), () => Shooter.Take(Mode.Screen));
         Glyph("\uE8D2", L.T("Text vom Bildschirm holen", "Grab text from screen"), () => Shooter.Take(Mode.Text));
+        Glyph("\uED14", L.T("QR-Code lesen", "Read QR code"), () => Shooter.Take(Mode.Code));
         Rule();
         Glyph("\uE8E5", L.T("Bild öffnen …", "Open image …"), App.OpenImage);
         Glyph("\uE77F", L.T("Bild aus der Zwischenablage", "Image from clipboard"), App.OpenClipboard);
@@ -250,7 +251,7 @@ public sealed class TargetMenu : TrayPane
         if (IsClosing) return;
         Hide();
         // „Speichern unter“ abgebrochen oder kein Text gefunden: Auswahl wieder zeigen statt die Aufnahme zu verlieren
-        if (await Targets.Run(t.Id, _shot) || t.Id is not ("saveas" or "text" or "print" or "mail")) CloseOnce();
+        if (await Targets.Run(t.Id, _shot) || t.Id is not ("saveas" or "text" or "code" or "print" or "mail")) CloseOnce();
         else
         {
             Show();
@@ -265,7 +266,7 @@ public sealed class Toast : TrayPane
     private static readonly List<Toast> Stack = [];
     private readonly DispatcherTimer _timer;
 
-    private Toast(BitmapSource? image, string title, string text, string? path, bool error, Action? click) : base(364)
+    private Toast(BitmapSource? image, string title, string text, string? path, bool error, Action? click, Uri? link) : base(364)
     {
         CloseOnDeactivate = false;
         ShowActivated = false;
@@ -289,6 +290,14 @@ public sealed class Toast : TrayPane
             links.Margin = new(-5, 3, 0, -3);
             body.Children.Add(links);
         }
+        if (link != null)
+        {
+            // Die Adresse, zu der es wirklich geht: im Text darüber könnte sie abgeschnitten oder verkleidet sein
+            var open = Ui.Button("\uE8A7", L.T($"{link.IdnHost} öffnen", $"Open {link.IdnHost}"), () => Go(() => Process.Start(new ProcessStartInfo(link.AbsoluteUri) { UseShellExecute = true })?.Dispose()), "Link");
+            open.Margin = new(-5, 3, 0, -3);
+            open.HorizontalAlignment = HorizontalAlignment.Left;
+            body.Children.Add(open);
+        }
         d.Children.Add(body);
         var p = Ui.Down(Ui.BrandLine(), d);
         if (click != null)
@@ -304,7 +313,7 @@ public sealed class Toast : TrayPane
             Native.SetWindowLong(h, -20, Native.GetWindowLong(h, -20) | 0x08000000 | 0x80 /* NOACTIVATE, TOOLWINDOW */);
             Native.SetWindowDisplayAffinity(h, 0x11 /* EXCLUDEFROMCAPTURE */);
         };
-        _timer = new() { Interval = TimeSpan.FromSeconds(error || click != null ? 10 : 5) };
+        _timer = new() { Interval = TimeSpan.FromSeconds(error || click != null || link != null ? 10 : 5) };
         _timer.Tick += (_, _) =>
         {
             if (!IsMouseOver) CloseOnce();
@@ -336,10 +345,10 @@ public sealed class Toast : TrayPane
         }
     }
 
-    public static void Show(BitmapSource? image, string title, string text, string? path, bool error = false, Action? click = null)
+    public static void Show(BitmapSource? image, string title, string text, string? path, bool error = false, Action? click = null, Uri? link = null)
     {
         if (!App.Settings.Notify && !error) return;
-        var t = new Toast(image, title, text, path, error, click);
+        var t = new Toast(image, title, text, path, error, click, link);
         Stack.Add(t);
         t.Show();
         while (Stack.Count > 3) Stack[0].CloseOnce();

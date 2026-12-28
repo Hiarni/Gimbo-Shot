@@ -44,5 +44,8 @@
     <EmbeddedResource Include="..\..\CHANGELOG.md" LogicalName="Changelog.de.md" />
     <EmbeddedResource Include="..\..\CHANGELOG.en.md" LogicalName="Changelog.en.md" WithCulture="false" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="ZXing.Net" Version="0.16.11" />
+  </ItemGroup>
 
 </Project>

@@ -37,6 +37,12 @@ internal static class SelfCheck
         {
             File.Delete(file);
         }
+        // Gehört der QR-Leser wirklich zur Einzel-EXE?
+        var code = new ZXing.QrCode.QRCodeWriter().encode("Gimbo Shot", ZXing.BarcodeFormat.QR_CODE, 120, 120);
+        var dots = new byte[120 * 120 * 4];
+        for (var i = 0; i < 120 * 120; i++) dots.AsSpan(i * 4, 4).Fill(code[i % 120, i / 120] ? (byte)0 : (byte)255);
+        for (var i = 3; i < dots.Length; i += 4) dots[i] = 255;
+        Need(Codes.Read(BitmapSource.Create(120, 120, 96, 96, PixelFormats.Bgra32, null, dots, 480)) is ["Gimbo Shot"], "QR-Code");
         Need(ChangelogNotes.Load().Count > 0, "Changelog fehlt");
         Need(Application.GetResourceStream(new Uri("pack://application:,,,/GimboShot;component/Assets/klick.wav")) != null, "Ton fehlt");
         // Fenster einmal aufbauen: fehlende Stile oder DLLs fallen sonst erst beim Nutzer auf

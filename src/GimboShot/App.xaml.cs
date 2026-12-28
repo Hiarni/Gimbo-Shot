@@ -163,6 +163,7 @@ public partial class App : Application
             (s.KeyWindow, () => Shooter.Take(Mode.Window)),
             (s.KeyScreen, () => Shooter.Take(Mode.Screen)),
             (s.KeyText, () => Shooter.Take(Mode.Text)),
+            (s.KeyCode, () => Shooter.Take(Mode.Code)),
             (s.KeyElement, () => Shooter.Take(Mode.Element)),
         ]);
         var rival = Keys.Taken.Count > 0 && Keys.Taken.Any(k => k.Contains("PrintScreen")) ? Hotkeys.Rival() : null;

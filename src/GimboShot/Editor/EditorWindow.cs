@@ -618,6 +618,7 @@ public sealed class EditorWindow : Window
             ("\uE8E5", L.T("Bild öffnen …", "Open image …"), L.T("Strg+O", "Ctrl+O"), App.OpenImage),
             ("\uE792", L.T("Als Projekt speichern …", "Save as project …"), null, SaveProject),
             ("\uE718", L.T("Anheften", "Pin to screen"), null, () => _ = Export("pin")),
+            ("\uED14", L.T("QR-Code lesen", "Read QR code"), null, () => _ = Export("code")),
         };
         if (App.Settings.Apps.Count > 0) items.Add((null, "-", null, null));
         foreach (var a in App.Settings.Apps.Where(a => a.Name.Length > 0)) items.Add(("\uE8A7", L.T($"In {a.Name} öffnen", $"Open in {a.Name}"), null, () => _ = Export("app:" + a.Name)));
@@ -661,7 +662,7 @@ public sealed class EditorWindow : Window
         // Unverändert und schon gespeichert: Programme und E-Mail nehmen die Datei, die es gibt
         if (!Dirty && target is not ("file" or "saveas")) shot.Path = _shot.Path;
         if (!await Targets.Run(target, shot, this)) return false;
-        if (target is "text" or "print" or "pin") return true; // damit ist nichts gespeichert
+        if (target is "text" or "code" or "print" or "pin") return true; // damit ist nichts gespeichert
         if (target is "file" or "saveas") _shot.Path = shot.Path;
         Done();
         if (App.Settings.CloseAfterExport && !_closing && target is ("file" or "saveas" or "clip")) Close();

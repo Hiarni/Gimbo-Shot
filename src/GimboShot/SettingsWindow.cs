@@ -334,7 +334,8 @@ public sealed class SettingsWindow : Window
             Key("\uE737", L.T("Fenster", "Window"), null, S.KeyWindow, v => S.KeyWindow = v),
             Key("\uE8B0", L.T("Elemente", "Elements"), L.T("Einzelne Knöpfe, Felder oder Bilder, mit Strg mehrere", "Single buttons, fields or images, several with Ctrl"), S.KeyElement, v => S.KeyElement = v),
             Key("\uE7F4", L.T("Ganzer Bildschirm", "Full screen"), null, S.KeyScreen, v => S.KeyScreen = v),
-            Key("\uE8D2", L.T("Text vom Bildschirm holen", "Grab text from screen"), L.T("Bereich wählen, der Text landet in der Zwischenablage", "Pick a region, the text goes to the clipboard"), S.KeyText, v => S.KeyText = v));
+            Key("\uE8D2", L.T("Text vom Bildschirm holen", "Grab text from screen"), L.T("Bereich wählen, der Text landet in der Zwischenablage", "Pick a region, the text goes to the clipboard"), S.KeyText, v => S.KeyText = v),
+            Key("\uED14", L.T("QR-Code lesen", "Read QR code"), L.T("Bereich wählen, der Inhalt landet in der Zwischenablage", "Pick a region, the content goes to the clipboard"), S.KeyCode, v => S.KeyCode = v));
         FrameworkElement Fix(string keys, string what)
         {
             var k = Ui.Text(keys, "Title");
