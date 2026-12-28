@@ -17,6 +17,7 @@ public sealed class Stitcher(int width, int height)
     private byte[]? _last;
     private float[] _lastRows = [];
     private int _foot = -1;
+    private bool _fine;
 
     /// <summary>Um wie viele Pixel es zuletzt weiterging.</summary>
     public int Moved { get; private set; }
@@ -33,8 +34,11 @@ public sealed class Stitcher(int width, int height)
         }
         // Zeilen und Spalten, die sich seit dem letzten Bild nicht verändert haben
         int head = 0, foot = 0, limit = height * 2 / 5;
-        bool Fixed(int y) => Different(rows, y, _lastRows, y) <= 2; // eine Bildlaufleiste läuft oft über Kopf- und Fußzeile
-        if (Enumerable.Range(0, height).All(Fixed)) return Refresh(px, rows); // höchstens die Leiste blendet sich aus
+        // Protokolle, deren Zeilen sich nur in einer Nummer unterscheiden, sehen verschoben fast aus wie vorher: dann genau hinsehen
+        _fine = Enumerable.Range(0, height).Count(y => Different(rows, y, _lastRows, y, Blocks - 3) is 1 or 2) > height / 6;
+        // Sonst dürfen zwei Stellen abweichen: eine Bildlaufleiste läuft oft über Kopf- und Fußzeile
+        bool Fixed(int y) => _fine ? Different(rows, y, _lastRows, y, Blocks - 3) == 0 : Different(rows, y, _lastRows, y) <= 2;
+        if (Enumerable.Range(0, height).All(y => Different(rows, y, _lastRows, y, Blocks - 3) == 0)) return Refresh(px, rows); // höchstens die Leiste blendet sich aus
         while (head < limit && Fixed(head)) head++;
         while (foot < limit && Fixed(height - 1 - foot)) foot++;
         if (_foot >= 0) foot = _foot; // muss für alle Nähte gleich bleiben
@@ -44,16 +48,29 @@ public sealed class Stitcher(int width, int height)
             var changed = 0;
             for (var y = head; y < height - foot; y++)
                 if (Math.Abs(rows[y * Blocks + b] - _lastRows[y * Blocks + b]) > Tolerance) changed++;
-            active[b] = changed > 0;
+            active[b] = _fine || changed > 0;
         }
         // Am rechten Rand läuft die Bildlaufleiste gegen den Inhalt: beim Vergleichen weglassen
         if (active.AsSpan(0, Blocks - 2).Contains(true)) active.AsSpan(Blocks - 2).Clear();
         var (d, fit) = Shift(rows, _lastRows, head, foot, active);
         // Auch die Gegenrichtung prüfen: sonst fände sich nach dem Zurückdrehen eine zufällig ähnliche Zeile weiter unten
         var (up, fitUp) = Shift(_lastRows, rows, head, foot, active);
+        var margin = _fine ? 0.002 : 0.02;
+        if (!_fine && active.Count(a => a) < Blocks / 3)
+        {
+            // Bei fast gleichen Zeilen ändern sich nur wenige Spalten, und die allein sagen zu wenig: gilt eine Verschiebung für die ganze Fläche, zählt sie.
+            // Auch Kopf- und Fußzeile sind dann keine, sondern gleich aussehende Zeilen
+            var low = Math.Max(0, _foot);
+            var all = new bool[Blocks];
+            all.AsSpan(0, Blocks - 2).Fill(true);
+            var (dAll, fitAll) = Shift(rows, _lastRows, 0, low, all);
+            var (upAll, fitUpAll) = Shift(_lastRows, rows, 0, low, all);
+            if (fitAll >= fitUpAll ? dAll > 0 && fitAll >= 0.98 : upAll > 0 && fitUpAll >= 0.98)
+                (d, fit, up, fitUp, margin, foot) = (dAll, fitAll, upAll, fitUpAll, 0.002, low);
+        }
         if (Math.Max(fit, fitUp) < 0.7) return Step.Lost;
         if (d == 0 && fit >= fitUp) return Refresh(px, rows); // nur etwas Bewegtes im Bild
-        if (fitUp > fit + 0.02 && up > 0) return Step.Back;
+        if (fitUp > fit + margin && up > 0) return Step.Back;
         if (d == 0) return Refresh(px, rows);
         if (_foot < 0)
         {
@@ -86,6 +103,7 @@ public sealed class Stitcher(int width, int height)
     {
         int end = height - foot, least = Math.Max(12, (end - head) / 12);
         bool[] ink = Ink(now), inkBefore = Ink(before);
+        float[] ground = Ground(now, active), groundBefore = Ground(before, active);
         // Nur Zeilen mit Inhalt sagen etwas aus, leere passen überall
         var telling = new bool[height];
         var count = 0;
@@ -102,6 +120,8 @@ public sealed class Stitcher(int width, int height)
             for (var y = Math.Max(1, head); y < end; y++) telling[y] = Different(now, y, now, y - 1) > Blocks / 2;
         double Match(int y, int yb)
         {
+            // Ein breiter Balken gilt selbst als Grund und fiele beim Vergleich der Inhalte heraus
+            if (Math.Abs(ground[y] - groundBefore[yb]) > Tolerance) return 0;
             int bad = 0, all = 0;
             for (var b = 0; b < Blocks; b++)
             {
@@ -110,7 +130,7 @@ public sealed class Stitcher(int width, int height)
                 // Leere Fläche zählt nicht mit, sonst wären alle kurzen Zeilen einander ähnlich
                 if (!stripes && !ink[i] && !inkBefore[j]) continue;
                 all++;
-                if (Math.Abs(now[i] - before[j]) > Tolerance) bad++;
+                if (Math.Abs(now[i] - before[j]) > (_fine ? 1 : Tolerance)) bad++;
             }
             return bad <= Math.Max(1, all / 4) ? 1 - (double)bad / Math.Max(1, all) : 0; // eine Bildlaufleiste oder ein kleines Bildchen darf abweichen
         }
@@ -151,12 +171,30 @@ public sealed class Stitcher(int width, int height)
         return f;
     }
 
-    private static int Different(float[] a, int ya, float[] b, int yb)
+    private static int Different(float[] a, int ya, float[] b, int yb, int blocks = Blocks)
     {
         var n = 0;
-        for (var i = 0; i < Blocks; i++)
+        for (var i = 0; i < blocks; i++)
             if (Math.Abs(a[ya * Blocks + i] - b[yb * Blocks + i]) > 1) n++;
         return n;
+    }
+
+    /// <summary>Mittlerer Wert je Zeile, nur in den bewegten Spalten.</summary>
+    private float[] Ground(float[] rows, bool[] active)
+    {
+        var ground = new float[height];
+        var n = active.Count(a => a);
+        if (n == 0) return ground;
+        Parallel.For(0, height, y =>
+        {
+            Span<float> sorted = stackalloc float[Blocks];
+            var i = 0;
+            for (var b = 0; b < Blocks; b++)
+                if (active[b]) sorted[i++] = rows[y * Blocks + b];
+            sorted[..n].Sort();
+            ground[y] = sorted[n / 2];
+        });
+        return ground;
     }
 
     /// <summary>Wo etwas anderes steht als der Grund der Zeile.</summary>

@@ -107,8 +107,9 @@ public class ScrollTests
     });
 
     // Tabelle, in der sich die Zeilen kaum unterscheiden: der beste Treffer zählt, nicht der erwartete Weg
-    [Fact]
-    public void FastGleicheZeilenSitzenGenau() => Wpf.Do(() =>
+    [Theory]
+    [InlineData(24), InlineData(48), InlineData(72), InlineData(120), InlineData(144)]
+    public void FastGleicheZeilenSitzenGenau(int expected) => Wpf.Do(() =>
     {
         const int total = 1200;
         var page = Filters.Pixels(Wpf.Plain(W, total, Colors.White));
@@ -116,12 +117,48 @@ public class ScrollTests
         for (var i = 0; i * 24 + 20 < total; i++)
         {
             Box(20, i * 24 + 6, 300, 12);
-            if (i % 9 == 4) Box(330, i * 24 + 6, 30, 12); // nur jede neunte Zeile sieht anders aus
+            if (i is 3 or 7 or 8 or 14 or 19 or 27 or 28 or 36 or 45) Box(334, i * 24 + 6, 6, 12); // nur wenige Zeilen sehen ein wenig anders aus
         }
         var s = new Stitcher(W, H) { Expected = 120 };
         s.Add(Frame(page, 0));
-        Assert.Equal(Step.Moved, s.Add(Frame(page, 96)));
+        Assert.Equal(Step.Moved, s.Add(Frame(page, 120)));
+        Assert.Equal(120, s.Moved);
+        s.Expected = expected;
+        Assert.Equal(Step.Moved, s.Add(Frame(page, 216)));
         Assert.Equal(96, s.Moved);
+        Assert.Equal(Step.Back, s.Add(Frame(page, 168)));
+        Assert.Equal(Step.Same, s.Add(Frame(page, 216)));
+        Assert.Equal(H + 216, s.Height);
+    });
+
+    // Protokoll: jede Zeile gleich bis auf eine laufende Nummer
+    [Theory]
+    [InlineData(500, 72), InlineData(500, 120), InlineData(900, 96), InlineData(1900, 72), InlineData(1900, 240)]
+    public void NurDieNummerUnterscheidetDieZeilen(int width, int step) => Wpf.Do(() =>
+    {
+        const int total = 1620, view = 660;
+        var v = new DrawingVisual();
+        using (var dc = v.RenderOpen())
+        {
+            dc.DrawRectangle(Brushes.White, null, new(0, 0, width, total));
+            for (var i = 0; i * 24 < total; i++)
+                dc.DrawText(new($"12:00:00 INFO Anfrage {1000 + i} verarbeitet", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new("Consolas"), 14, Brushes.Black, 1), new(10, i * 24 + 4));
+        }
+        var b = new RenderTargetBitmap(width, total, 96, 96, PixelFormats.Pbgra32);
+        b.Render(v);
+        var page = Filters.Pixels(b);
+        byte[] At(int y) => page.AsSpan(y * width * 4, view * width * 4).ToArray();
+        var s = new Stitcher(width, view) { Expected = step };
+        s.Add(At(0));
+        for (var y = step; y + view <= total; y += step)
+        {
+            Assert.Equal(Step.Moved, s.Add(At(y)));
+            Assert.Equal(step, s.Moved);
+            Assert.Equal(Step.Same, s.Add(At(y)));
+            if (y + step + view <= total) continue;
+            var got = Filters.Pixels(s.Result());
+            for (var i = 0; i < got.Length; i++) Assert.True(i % 4 == 3 || got[i] == page[i], $"Zeile {i / 4 / width}, Spalte {i / 4 % width}: {got[i]} statt {page[i]}");
+        }
     });
 
     // Springt weiter, als der Ausschnitt hoch ist: das darf nicht als „Ende erreicht“ gelten
