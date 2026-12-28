@@ -121,6 +121,24 @@ public class ScrollTests
         Assert.Equal(Step.Same, s.Add(At(blank, 0, 160)));
     });
 
+    // Mehr als die Hälfte steht fest, und der Rest ist weiter gesprungen, als er hoch ist
+    [Theory]
+    [InlineData(0.55), InlineData(0.7)]
+    public void ZuWeiterSprungGiltNichtAlsStillstand(double share) => Wpf.Do(() =>
+    {
+        var page = Page(1500);
+        var head = Frame(page, 0).AsSpan(0, (int)(H * share) * W * 4).ToArray();
+        byte[] At(int y)
+        {
+            var f = Frame(page, y);
+            head.CopyTo(f, 0);
+            return f;
+        }
+        var s = new Stitcher(W, H);
+        s.Add(At(0));
+        Assert.Equal(Step.Lost, s.Add(At(H + 37)));
+    });
+
     [Fact]
     public void FremdesBildWirdNichtAngenaeht() => Wpf.Do(() =>
     {

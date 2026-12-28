@@ -74,7 +74,8 @@ public sealed class Stitcher(int width, int height)
         if (Math.Max(fit, fitUp) < 0.7)
         {
             if (still) return Refresh(px, rows);
-            // Steht der größte Teil, läuft dort nur ein kleines Video
+            // Steht der größte Teil, läuft dort nur ein kleines Video. Ändern sich Zeilen in ganzer Breite, war es ein zu weiter Sprung
+            if (Enumerable.Range(0, height).Any(y => Different(rows, y, _lastRows, y) > Blocks / 3)) return Step.Lost;
             var whole = new bool[Blocks];
             whole.AsSpan(0, Blocks - 2).Fill(true);
             var (stay, share) = Shift(rows, _lastRows, 0, Math.Max(0, _foot), whole);

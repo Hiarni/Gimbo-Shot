@@ -149,12 +149,12 @@ public class KeepTests
     });
 
     [Theory]
-    [InlineData("rahmen", Kind.Text), InlineData("rahmen", Kind.Bubble), InlineData("zeichen", Kind.Text), InlineData("oval", Kind.Counter), InlineData("klein", Kind.Bubble)]
+    [InlineData("schmal", Kind.Text), InlineData("rahmen", Kind.Text), InlineData("rahmen", Kind.Bubble), InlineData("zeichen", Kind.Text), InlineData("oval", Kind.Counter), InlineData("klein", Kind.Bubble)]
     public void AuchUngewoehnlicheAbdeckungHaelt(string how, Kind k) => Wpf.Do(() =>
     {
-        var s = Box(k, 100, 100, 200, how == "oval" ? 60 : 50, how is "rahmen" or "zeichen" ? "#00FFFFFF" : "#FF000000");
+        var s = Box(k, 100, 100, 200, how == "oval" ? 60 : 50, how is "rahmen" or "schmal" or "zeichen" ? "#00FFFFFF" : "#FF000000");
         (s.Text, s.TailX, s.TailY, s.Size) = (how == "zeichen" ? "██████" : " ", 40, 90, 40);
-        if (how == "rahmen") s.Thick = 30;
+        if (how is "rahmen" or "schmal") s.Thick = how == "rahmen" ? 30 : 3;
         // Rot genau dort, wo das Element deckt
         var probe = new Doc(Wpf.Plain(400, 300, Colors.White));
         probe.Shapes.Add(s.Clone());

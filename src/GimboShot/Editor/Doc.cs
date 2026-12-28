@@ -101,7 +101,7 @@ public sealed class Doc(BitmapSource image)
     private static bool Filled(Shape s) => s.Kind is Kind.Rect or Kind.Ellipse or Kind.Text or Kind.Bubble or Kind.Counter && Painter.Color(s.Fill).A > 0;
 
     // Aufrecht bleibendes, das selbst etwas im Bild verdeckt: gefüllt, mit breitem Rand oder aus Blockzeichen
-    private static bool Hides(Shape s) => s.HasText && (Filled(s) || s.Thick >= 6 && Painter.Color(s.Stroke).A > 0 || s.Text?.Any(c => c is >= '\u2580' and <= '\u25FF') == true)
+    private static bool Hides(Shape s) => s.HasText && (Filled(s) || s.Thick >= 3 && Painter.Color(s.Stroke).A > 0 || s.Text?.Any(c => c is >= '\u2580' and <= '\u25FF') == true)
         || s.Kind == Kind.Counter && Filled(s) && Math.Abs(Math.Abs(s.W) - Math.Abs(s.H)) > 1;
 
     /// <summary>Alles bis zum letzten Element, das nicht genau mitgehen kann, fest ins Bild rechnen; was darüber liegt, bleibt beweglich.</summary>
