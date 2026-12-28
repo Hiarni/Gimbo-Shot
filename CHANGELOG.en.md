@@ -16,6 +16,7 @@
 
 - Capture a region, a window, the full screen or the last region with one key
 - Select to the pixel: magnifier, dimensions, arrow keys and single parts of a window
+- Click single buttons, fields or images, several with Ctrl: cut out with transparent corners
 - Editor with arrows, shapes, text, speech bubbles, counters, highlighter, pixelation and cropping
 - Then wherever you like: file, clipboard, printer, email or a program of your own
 - Grab text from the screen to the clipboard, without the internet

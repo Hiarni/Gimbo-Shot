@@ -134,7 +134,7 @@ public sealed class SettingsWindow : Window
     {
         yield return Ui.Group(L.T("Auf dem Bild", "In the picture"),
             Ui.Row("\uE8B0", L.T("Mauszeiger mit aufnehmen", "Include the mouse pointer"), null, Sw(S.Cursor, v => S.Cursor = v)),
-            Ui.Row("\uE737", L.T("Runde Fensterecken", "Rounded window corners"), L.T("Ecken eines Fensters durchsichtig statt mit Hintergrund (PNG)", "Window corners transparent instead of showing the background (PNG)"), Sw(S.RoundCorners, v => S.RoundCorners = v)));
+            Ui.Row("\uE737", L.T("Runde Ecken freistellen", "Cut out rounded corners"), L.T("Ecken von Fenstern und Elementen durchsichtig statt mit Hintergrund (PNG)", "Corners of windows and elements transparent instead of showing the background (PNG)"), Sw(S.RoundCorners, v => S.RoundCorners = v)));
         yield return Ui.Group(L.T("Ablauf", "How it works"),
             Ui.Row("\uE916", L.T("Verzögerung", "Delay"), L.T("Zeit, um z. B. ein Menü zu öffnen", "Time to open a menu, for example"),
                 Ui.Segments(new[] { 0, 1, 3, 5, 10 }.Append(S.DelaySeconds).Distinct().Order().Select(n => (n, n == 0 ? L.T("Aus", "Off") : n + " s")), S.DelaySeconds, Save<int>(v => S.DelaySeconds = v))),
@@ -332,6 +332,7 @@ public sealed class SettingsWindow : Window
             Key("\uEF20", L.T("Bereich", "Region"), L.T("Leertaste wechselt dort zu Fenstern", "Space switches to windows there"), S.KeyRegion, v => S.KeyRegion = v),
             Key("\uE81C", L.T("Letzter Bereich", "Last region"), L.T("Noch einmal dieselbe Stelle", "The same spot again"), S.KeyLast, v => S.KeyLast = v),
             Key("\uE737", L.T("Fenster", "Window"), null, S.KeyWindow, v => S.KeyWindow = v),
+            Key("\uE8B0", L.T("Elemente", "Elements"), L.T("Einzelne Knöpfe, Felder oder Bilder, mit Strg mehrere", "Single buttons, fields or images, several with Ctrl"), S.KeyElement, v => S.KeyElement = v),
             Key("\uE7F4", L.T("Ganzer Bildschirm", "Full screen"), null, S.KeyScreen, v => S.KeyScreen = v),
             Key("\uE8D2", L.T("Text vom Bildschirm holen", "Grab text from screen"), L.T("Bereich wählen, der Text landet in der Zwischenablage", "Pick a region, the text goes to the clipboard"), S.KeyText, v => S.KeyText = v));
         FrameworkElement Fix(string keys, string what)
@@ -344,8 +345,9 @@ public sealed class SettingsWindow : Window
             return r;
         }
         yield return Ui.Group(L.T("Beim Auswählen", "While selecting"),
-            Fix(L.T("Leertaste", "Space"), L.T("Bereich oder Fenster", "Region or window")),
-            Fix(L.T("Bild auf / ab", "Page up / down"), L.T("Teile eines Fensters, z. B. nur den Inhalt", "Parts of a window, e.g. only its content")),
+            Fix(L.T("Leertaste", "Space"), L.T("Bereich, Fenster oder Elemente", "Region, window or elements")),
+            Fix("E", L.T("Elemente, mit Strg+Klick mehrere, Enter ist fertig", "Elements, several with Ctrl+click, Enter finishes")),
+            Fix(L.T("Bild auf / ab", "Page up / down"), L.T("Teile eines Fensters, größeres oder kleineres Element", "Parts of a window, larger or smaller element")),
             Fix(L.T("Umschalt", "Shift"), L.T("Quadrat", "Square")),
             Fix(L.T("Pfeiltasten", "Arrow keys"), L.T("Pixelgenau rücken", "Move pixel by pixel")),
             Fix("F", L.T("Ganzer Bildschirm", "Full screen")),

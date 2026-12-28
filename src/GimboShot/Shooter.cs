@@ -4,7 +4,7 @@ using GimboShot.Output;
 
 namespace GimboShot;
 
-public enum Mode { Region, Last, Window, PickWindow, Screen, Text }
+public enum Mode { Region, Last, Window, PickWindow, Screen, Text, Element }
 
 /// <summary>Ablauf einer Aufnahme: Bild holen, Ausschnitt bestimmen, an die Ziele geben.</summary>
 public static class Shooter
@@ -44,7 +44,11 @@ public static class Shooter
         var front = Native.GetForegroundWindow(); // vor dem Auswahlbildschirm, danach wäre es der
         var all = Grab.Everything;
         var mouse = Native.Mouse;
-        var image = Grab.Pixels(all, s.Cursor && mode != Mode.Text);
+        var cursor = s.Cursor && mode is not (Mode.Text or Mode.Element);
+        // Beim Freistellen stört der Mauszeiger: die Stelle darunter auch ohne ihn aufheben
+        var around = Grab.Intersect(new(mouse.X - 160, mouse.Y - 160, 320, 320), all);
+        var clean = cursor && around.Width > 0 ? Grab.Pixels(around, false) : null;
+        var image = Grab.Pixels(all, cursor);
         Int32Rect Local(Int32Rect r) => new(r.X - all.X, r.Y - all.Y, r.Width, r.Height);
 
         Int32Rect rect;
@@ -61,9 +65,15 @@ public static class Shooter
         else
         {
             var hint = mode == Mode.Text ? L.T("Text erkennen", "Recognise text") : null;
-            if (await Overlay.Ask(image, all, Grab.Windows(), mode == Mode.PickWindow, hint) is not { } picked) return null;
+            if (await Overlay.Ask(image, all, Grab.Windows(), mode == Mode.PickWindow ? Pick.Window : mode == Mode.Element ? Pick.Element : Pick.Region, hint) is not { } picked) return null;
             rect = picked.Rect;
             window = picked.Window;
+            if (picked.Parts is { } parts)
+            {
+                if (clean != null) image = Grab.Paste(image, clean, around.X - all.X, around.Y - all.Y);
+                if (!s.RoundCorners) parts = [.. parts.Select(p => p with { Radii = new double[4] })];
+                return new Shot(Outline.Cut(image, parts), window?.Title ?? "");
+            }
             if (window == null && mode is Mode.Region or Mode.Last)
             {
                 s.LastRegion = [rect.X + all.X, rect.Y + all.Y, rect.Width, rect.Height];

@@ -9,7 +9,9 @@ using System.Windows.Media.Imaging;
 namespace GimboShot.Capture;
 
 /// <summary>Was ausgewählt wurde, in Pixeln des aufgenommenen Bildes.</summary>
-public sealed record Picked(Int32Rect Rect, WindowInfo? Window);
+public sealed record Picked(Int32Rect Rect, WindowInfo? Window, Outline[]? Parts = null);
+
+public enum Pick { Region, Window, Element }
 
 /// <summary>Eingefrorenes Bild über allen Bildschirmen: Bereich aufziehen oder Fenster anklicken.</summary>
 public sealed class Overlay : Window
@@ -18,8 +20,9 @@ public sealed class Overlay : Window
     private readonly Int32Rect _all;
     private Picked? _result;
     private bool _closing;
+    private Elements? _elements;
 
-    private Overlay(BitmapSource image, Int32Rect all, List<WindowInfo> windows, bool window, string? hint)
+    private Overlay(BitmapSource image, Int32Rect all, List<WindowInfo> windows, Pick mode, string? hint)
     {
         _all = all;
         WindowStyle = WindowStyle.None;
@@ -30,7 +33,7 @@ public sealed class Overlay : Window
         Background = Brushes.Black;
         Title = "Gimbo Shot";
         Cursor = Cursors.Cross;
-        _view = new OverlayView(image, all, windows) { WindowMode = window, Hint = hint, Magnifier = App.Settings.Magnifier, Width = all.Width, Height = all.Height, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        _view = new OverlayView(image, all, windows) { Mode = mode, Hint = hint, Magnifier = App.Settings.Magnifier, Width = all.Width, Height = all.Height, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
         Content = _view;
         SourceInitialized += (_, _) =>
         {
@@ -53,7 +56,13 @@ public sealed class Overlay : Window
         MouseLeftButtonDown += (_, _) =>
         {
             Track();
-            if (_view.WindowMode) Finish();
+            if (_view.Mode == Pick.Element)
+            {
+                // Mit Strg sammeln; ein Klick ohne Strg nimmt das Element dazu und ist fertig
+                if ((Keyboard.Modifiers & ModifierKeys.Control) != 0) _view.Mark();
+                else Finish(click: true);
+            }
+            else if (_view.Mode == Pick.Window) Finish();
             else
             {
                 _view.Begin();
@@ -64,7 +73,7 @@ public sealed class Overlay : Window
         {
             Track();
             ReleaseMouseCapture();
-            if (_view.WindowMode || !_view.Dragging) return;
+            if (_view.Mode != Pick.Region || !_view.Dragging) return;
             if (_view.Selection is { Width: > 2, Height: > 2 }) Finish();
             else _view.Cancel(); // nur ein Klick: weiter aussuchen
         };
@@ -75,9 +84,11 @@ public sealed class Overlay : Window
                 ReleaseMouseCapture();
                 _view.Cancel();
             }
+            else if (_view.Marked.Count > 0) _view.Unmark();
             else Stop();
         };
         KeyDown += OnKey;
+        Closed += (_, _) => _elements?.Dispose();
         Deactivated += (_, _) =>
         {
             if (IsLoaded) Stop(); // Alt+Tab, Anmeldebildschirm: nicht unsichtbar im Weg liegen bleiben
@@ -96,6 +107,15 @@ public sealed class Overlay : Window
     {
         var p = Native.Mouse;
         _view.MoveTo(p.X - _all.X, p.Y - _all.Y, Keyboard.IsKeyDown(Key.Space), (Keyboard.Modifiers & ModifierKeys.Shift) != 0);
+        if (_view.Mode != Pick.Element) return;
+        _elements ??= new(c => Dispatcher.BeginInvoke(() => _view.Show(c)));
+        _elements.Ask(_view.Target?.Handle ?? 0, p.X, p.Y);
+    }
+
+    private void Switch(Pick mode)
+    {
+        _view.Mode = mode;
+        Track();
     }
 
     private void OnKey(object sender, KeyEventArgs e)
@@ -110,8 +130,9 @@ public sealed class Overlay : Window
             case Key.Up: Nudge(0, -step); break;
             case Key.Down: Nudge(0, step); break;
             case Key.Space when !e.IsRepeat && !_view.Dragging:
-                _view.WindowMode = !_view.WindowMode;
+                Switch(_view.Mode == Pick.Region ? Pick.Window : _view.Mode == Pick.Window ? Pick.Element : Pick.Region);
                 break;
+            case Key.E when !_view.Dragging: Switch(Pick.Element); break;
             case Key.PageDown: _view.Level++; break;
             case Key.PageUp: _view.Level--; break;
             case Key.M or Key.Z:
@@ -124,7 +145,7 @@ public sealed class Overlay : Window
                 Stop(new(new(m.X - _all.X, m.Y - _all.Y, m.Width, m.Height), null));
                 break;
             case Key.Enter:
-                if (_view.WindowMode || _view.Dragging) Finish();
+                if (_view.Mode != Pick.Region || _view.Dragging) Finish();
                 else _view.Begin();
                 break;
             default: e.Handled = false; break;
@@ -138,10 +159,19 @@ public sealed class Overlay : Window
         Track();
     }
 
-    private void Finish()
+    private void Finish(bool click = false)
     {
+        if (_view.Mode == Pick.Element)
+        {
+            if (click || _view.Marked.Count == 0) _view.Mark(only: true);
+            if (_view.Marked.Count == 0) return;
+            var parts = _view.Marked.ToArray();
+            int l = parts.Min(p => p.Rect.X), t = parts.Min(p => p.Rect.Y);
+            Stop(new(new(l, t, parts.Max(p => p.Rect.X + p.Rect.Width) - l, parts.Max(p => p.Rect.Y + p.Rect.Height) - t), _view.Target, parts));
+            return;
+        }
         var r = _view.Selection;
-        if (r is { Width: > 0, Height: > 0 }) Stop(new(r, _view.WindowMode && _view.Level == 0 ? _view.Target : null));
+        if (r is { Width: > 0, Height: > 0 }) Stop(new(r, _view.Mode == Pick.Window && _view.Level == 0 ? _view.Target : null));
     }
 
     private void Stop(Picked? result = null)
@@ -152,10 +182,10 @@ public sealed class Overlay : Window
         Close();
     }
 
-    public static Task<Picked?> Ask(BitmapSource image, Int32Rect all, List<WindowInfo> windows, bool window, string? hint = null)
+    public static Task<Picked?> Ask(BitmapSource image, Int32Rect all, List<WindowInfo> windows, Pick mode = Pick.Region, string? hint = null)
     {
         var done = new TaskCompletionSource<Picked?>();
-        var o = new Overlay(image, all, windows, window, hint);
+        var o = new Overlay(image, all, windows, mode, hint);
         o.Closed += (_, _) => done.TrySetResult(o._result);
         o.Show();
         return done.Task;
@@ -170,7 +200,10 @@ public sealed class OverlayView : Grid
     private readonly List<WindowInfo> _windows;
     private readonly Layer _layer;
     private int _x, _y, _sx, _sy, _level;
-    private bool _windowMode, _magnifier;
+    private bool _magnifier;
+    private Pick _mode;
+    private Chain? _chain;
+    private readonly Dictionary<Int32Rect, Outline> _outlines = [];
 
     public OverlayView(BitmapSource image, Int32Rect all, List<WindowInfo> windows)
     {
@@ -189,10 +222,60 @@ public sealed class OverlayView : Grid
 
     public bool Magnifier { get => _magnifier; set { _magnifier = value; _layer.InvalidateVisual(); } }
 
-    public bool WindowMode { get => _windowMode; set { _windowMode = value; _level = 0; _layer.InvalidateVisual(); } }
+    public Pick Mode { get => _mode; set { _mode = value; _level = 0; _chain = null; Marked.Clear(); _layer.InvalidateVisual(); } }
+
+    // ---- Elemente
+
+    /// <summary>Mit Strg gesammelte Elemente.</summary>
+    public List<Outline> Marked { get; } = [];
+
+    /// <summary>Was Windows unter der Maus gefunden hat. Kommt etwas später als die Maus, darum gilt es nur, solange sie noch darauf steht.</summary>
+    public void Show(Chain c)
+    {
+        if (_mode != Pick.Element) return;
+        if (_chain is { } old && old.Rects.SequenceEqual(c.Rects)) return;
+        _level = 0;
+        _chain = c;
+        _layer.InvalidateVisual();
+    }
+
+    /// <summary>Element unter der Maus; ohne Auskunft des Programms das Fenster oder ein Teil davon.</summary>
+    public Outline? Element
+    {
+        get
+        {
+            if (_mode != Pick.Element) return null;
+            int x = _x + _all.X, y = _y + _all.Y;
+            Int32Rect r;
+            if (_chain is { Rects.Length: > 0 } c && Inside(c.Rects[Math.Clamp(c.Start + _level, 0, c.Rects.Length - 1)], x, y)) r = c.Rects[Math.Clamp(c.Start + _level, 0, c.Rects.Length - 1)];
+            else if (Target is not null) r = Parts() is { Length: > 0 } p ? p[^1] : Target.Rect;
+            else return null;
+            if (!_outlines.TryGetValue(r, out var o)) _outlines[r] = o = Outline.Of(_image, new(r.X - _all.X, r.Y - _all.Y, r.Width, r.Height));
+            return o.Rect.Width > 0 ? o : null;
+        }
+    }
+
+    /// <summary>Element dazunehmen oder wieder weglassen; „only“ lässt nie etwas weg.</summary>
+    public void Mark(bool only = false)
+    {
+        if (Element is not { } e) return;
+        if (!Marked.Contains(e)) Marked.Add(e);
+        else if (!only) Marked.Remove(e);
+        _layer.InvalidateVisual();
+    }
+
+    public void Unmark()
+    {
+        Marked.Clear();
+        _layer.InvalidateVisual();
+    }
 
     /// <summary>0 = ganzes Fenster, höher = Teile davon unter der Maus, vom größten zum kleinsten.</summary>
-    public int Level { get => _level; set { _level = Math.Clamp(value, 0, Parts().Length); _layer.InvalidateVisual(); } }
+    public int Level { get => _level; set
+    {
+        // Elemente: vom vorgeschlagenen aus nach außen (kleiner als 0) und innen
+        _level = _mode != Pick.Element ? Math.Clamp(value, 0, Parts().Length) : _chain is { Rects.Length: > 0 } c ? Math.Clamp(value, -c.Start, c.Rects.Length - 1 - c.Start) : 0;
+        _layer.InvalidateVisual(); } }
 
     private Int32Rect[] Parts() => Target is null ? [] :
         [.. Target.Parts.Where(r => Inside(r, _x + _all.X, _y + _all.Y)).OrderByDescending(r => (long)r.Width * r.Height)];
@@ -204,7 +287,8 @@ public sealed class OverlayView : Grid
         get
         {
             var full = new Int32Rect(0, 0, _all.Width, _all.Height);
-            if (!_windowMode)
+            if (_mode == Pick.Element) return Element?.Rect ?? default;
+            if (_mode == Pick.Region)
                 return Dragging ? Grab.Intersect(new(Math.Min(_sx, _x), Math.Min(_sy, _y), Math.Abs(_x - _sx) + 1, Math.Abs(_y - _sy) + 1), full) : default;
             var parts = Parts();
             var r = Target is null ? default : _level == 0 || parts.Length == 0 ? Target.Rect : parts[Math.Min(_level, parts.Length) - 1];
@@ -263,7 +347,8 @@ public sealed class OverlayView : Grid
         {
             double w = v._all.Width, h = v._all.Height, s = Grab.ScaleAt(v._x + v._all.X, v._y + v._all.Y);
             var sel = v.Selection;
-            if (sel.Width == 0) dc.DrawRectangle(Dim, null, new(0, 0, w, h));
+            if (v._mode == Pick.Element) Parts(dc, w, h, s);
+            else if (sel.Width == 0) dc.DrawRectangle(Dim, null, new(0, 0, w, h));
             else
             {
                 double l = sel.X, t = sel.Y, r = l + sel.Width, b = t + sel.Height;
@@ -275,7 +360,7 @@ public sealed class OverlayView : Grid
                 dc.DrawRectangle(null, new Pen(Accent, line), new(l - line / 2, t - line / 2, sel.Width + line, sel.Height + line));
                 Label(dc, $"{sel.Width} × {sel.Height}", l, t, b, s);
             }
-            if (!v._windowMode)
+            if (v._mode == Pick.Region)
             {
                 dc.DrawRectangle(CrossDark, null, new(0, v._y + 1, w, 1));
                 dc.DrawRectangle(CrossDark, null, new(v._x + 1, 0, 1, h));
@@ -284,6 +369,22 @@ public sealed class OverlayView : Grid
                 if (v._magnifier) Lens(dc, s);
             }
             if (!v.Dragging) Help(dc, s);
+        }
+
+        private static readonly Brush Chosen = Frozen(Color.FromArgb(0x30, 0xF0, 0xA0, 0x70));
+
+        /// <summary>Alles abdunkeln außer den gesammelten Elementen und dem unter der Maus, mit ihrer echten Rundung.</summary>
+        private void Parts(DrawingContext dc, double w, double h, double s)
+        {
+            var hover = v.Element;
+            Geometry rest = new RectangleGeometry(new(0, 0, w, h));
+            foreach (var p in hover == null ? v.Marked : v.Marked.Append(hover)) rest = new CombinedGeometry(GeometryCombineMode.Exclude, rest, p.Shape());
+            dc.DrawGeometry(Dim, null, rest);
+            var pen = new Pen(Accent, Math.Max(1, Math.Round(1.5 * s)));
+            foreach (var p in v.Marked) dc.DrawGeometry(Chosen, pen, p.Shape());
+            if (hover == null) return;
+            if (!v.Marked.Contains(hover)) dc.DrawGeometry(null, new Pen(Accent, pen.Thickness) { DashStyle = v.Marked.Count > 0 ? DashStyles.Dash : DashStyles.Solid }, hover.Shape());
+            Label(dc, $"{hover.Rect.Width} × {hover.Rect.Height}", hover.Rect.X, hover.Rect.Y, hover.Rect.Y + hover.Rect.Height, s);
         }
 
         private FormattedText Text(string t, double size, Brush b, FontWeight? weight = null) =>
@@ -335,9 +436,13 @@ public sealed class OverlayView : Grid
         private void Help(DrawingContext dc, double s)
         {
             var m = Grab.MonitorAt(v._x + v._all.X, v._y + v._all.Y);
-            var t = v._windowMode
-                ? L.T("Fenster anklicken  ·  Bild ab/auf: Teile davon  ·  Leertaste: Bereich  ·  F: Bildschirm  ·  Esc", "Click a window  ·  Page down/up: parts of it  ·  Space: region  ·  F: screen  ·  Esc")
-                : L.T("Bereich aufziehen  ·  Leertaste: Fenster  ·  F: Bildschirm  ·  M: Lupe  ·  Esc", "Drag a region  ·  Space: window  ·  F: screen  ·  M: magnifier  ·  Esc");
+            var t = v._mode == Pick.Element
+                ? v.Marked.Count > 0
+                    ? L.T($"{v.Marked.Count} gewählt  ·  Strg+Klick: mehr oder weniger  ·  Enter: fertig  ·  Rechtsklick: neu", $"{v.Marked.Count} selected  ·  Ctrl+click: add or remove  ·  Enter: done  ·  Right-click: clear")
+                    : L.T("Element anklicken  ·  Strg+Klick: mehrere  ·  Bild auf/ab: größer, kleiner  ·  Leertaste: Bereich  ·  Esc", "Click an element  ·  Ctrl+click: several  ·  Page up/down: larger, smaller  ·  Space: region  ·  Esc")
+                : v._mode == Pick.Window
+                ? L.T("Fenster anklicken  ·  Bild ab/auf: Teile davon  ·  Leertaste: Elemente  ·  F: Bildschirm  ·  Esc", "Click a window  ·  Page down/up: parts of it  ·  Space: elements  ·  F: screen  ·  Esc")
+                : L.T("Bereich aufziehen  ·  Leertaste: Fenster  ·  E: Elemente  ·  F: Bildschirm  ·  M: Lupe  ·  Esc", "Drag a region  ·  Space: window  ·  E: elements  ·  F: screen  ·  M: magnifier  ·  Esc");
             var f = Text(v.Hint is null ? t : v.Hint + "  ·  " + t, 12.5 * s, Brushes.White);
             f.MaxTextWidth = Math.Max(200, m.Width - 80 * s);
             double bw = f.Width + 28 * s, bh = f.Height + 14 * s, x = m.X - v._all.X + (m.Width - bw) / 2, y = m.Y - v._all.Y + 24 * s;

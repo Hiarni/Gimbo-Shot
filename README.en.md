@@ -33,11 +33,22 @@ Region, window or full screen with one key · with editor and text recognition �
 
 > Only one program can own the Print key. If Greenshot, ShareX or the Snipping Tool is still running, Gimbo Shot tells you; everything can be changed under *Settings › Keys*.
 
+## Just the button, please
+
+Press **E** while selecting and click what you need: a button, input field, icon or image. Gimbo Shot recognises the element, follows its rounded corners and makes everything around it transparent.
+
+<p align="center"><img src="docs/elemente.en.png" width="900" alt="Left: four buttons selected, right: the same buttons cut out on a transparent background"></p>
+
+- **Several at once:** click with **Ctrl**, **Enter** finishes. They keep their position to each other.
+- **Larger or smaller:** **Page up** takes the group around it, **Page down** the part inside.
+- Works in programs and on websites that tell Windows about their controls; otherwise you get the window or a part of it.
+- It cuts out rectangles, rounded corners, pills and circles. Save as PNG, JPG has no transparency.
+
 ## Keys
 
 | Key | Captures |
 |---|---|
-| **Print** | A region, Space switches to windows |
+| **Print** | A region, Space switches to windows and elements |
 | **Shift + Print** | The last region again |
 | **Alt + Print** | The active window |
 | **Ctrl + Print** | The full screen |
@@ -50,7 +61,7 @@ While selecting: the arrow keys move pixel by pixel, **Shift** keeps a square, *
 
 | Area | What it does |
 |---|---|
-| **Capture** | Several displays, even with different scaling; delay, mouse pointer, transparent rounded window corners |
+| **Capture** | Several displays, even with different scaling; delay, mouse pointer, single elements cut out, transparent rounded window corners |
 | **Targets** | Editor, file, clipboard, printer, email and your own programs such as Paint.NET; ask every time or set fixed targets, several at once if you like |
 | **Editor** | Rectangle, ellipse, line, arrow, freehand, text, speech bubble, counter, highlighter, magnifier, pixelate, blur |
 | **Change the image** | Crop (also trims a plain border by itself), rotate, resize, drop shadow, torn edge, border, greyscale, invert |

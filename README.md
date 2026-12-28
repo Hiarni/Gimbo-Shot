@@ -33,11 +33,22 @@ Bereich, Fenster oder ganzer Bildschirm mit einer Taste · mit Editor und Texter
 
 > Die Druck-Taste kann nur ein Programm haben. Läuft noch Greenshot, ShareX oder das Snipping Tool, sagt Gimbo Shot Bescheid; unter *Einstellungen › Tasten* lässt sich alles ändern.
 
+## Nur den Knopf, bitte
+
+Drück beim Auswählen **E** und klick an, was du brauchst: Knopf, Eingabefeld, Symbol oder Bild. Gimbo Shot erkennt das Element, übernimmt die Rundung seiner Ecken und macht alles darum herum durchsichtig.
+
+<p align="center"><img src="docs/elemente.png" width="900" alt="Links vier Knöpfe ausgewählt, rechts dieselben Knöpfe freigestellt auf durchsichtigem Grund"></p>
+
+- **Mehrere auf einmal:** mit **Strg** anklicken, **Enter** ist fertig. Sie bleiben an ihrem Platz zueinander.
+- **Größer oder kleiner:** **Bild auf** nimmt die Gruppe darum herum, **Bild ab** das Teil darin.
+- Geht in Programmen und auf Webseiten, die Windows ihre Bedienelemente nennen; sonst gilt das Fenster oder ein Teil davon.
+- Freigestellt werden Rechtecke, runde Ecken, Pillen und Kreise. Speichere als PNG, JPG kennt keine Durchsichtigkeit.
+
 ## Tasten
 
 | Taste | Nimmt auf |
 |---|---|
-| **Druck** | Bereich, Leertaste wechselt zu Fenstern |
+| **Druck** | Bereich, Leertaste wechselt zu Fenstern und Elementen |
 | **Umschalt + Druck** | Noch einmal den letzten Bereich |
 | **Alt + Druck** | Aktives Fenster |
 | **Strg + Druck** | Ganzer Bildschirm |
@@ -50,7 +61,7 @@ Beim Auswählen: Pfeiltasten rücken pixelweise, **Umschalt** hält ein Quadrat,
 
 | Bereich | Was es tut |
 |---|---|
-| **Aufnahme** | Mehrere Bildschirme, auch mit verschiedener Skalierung; Verzögerung, Mauszeiger, runde Fensterecken durchsichtig |
+| **Aufnahme** | Mehrere Bildschirme, auch mit verschiedener Skalierung; Verzögerung, Mauszeiger, einzelne Elemente freistellen, runde Fensterecken durchsichtig |
 | **Ziele** | Editor, Datei, Zwischenablage, Drucker, E-Mail und eigene Programme wie Paint.NET; jedes Mal fragen oder fest einstellen, auch mehrere zugleich |
 | **Editor** | Rechteck, Ellipse, Linie, Pfeil, Freihand, Text, Sprechblase, Zähler, Textmarker, Lupe, Verpixeln, Weichzeichnen |
 | **Bild ändern** | Zuschneiden (auch einfarbigen Rand von selbst), drehen, Größe, Schatten, abgerissener Rand, Rahmen, Graustufen, umkehren |

@@ -188,7 +188,7 @@ public class EditorTests
         v.MoveTo(100, 60, false, false); // rückwärts gezogen
         Assert.Equal(new Int32Rect(100, 60, 51, 21), v.Selection);
         v.Cancel();
-        v.WindowMode = true;
+        v.Mode = Pick.Window;
         v.MoveTo(60, 30, false, false);
         Assert.Equal(new Int32Rect(50, 20, 60, 40), v.Selection);
     });

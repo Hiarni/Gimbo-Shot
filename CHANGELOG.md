@@ -16,6 +16,7 @@
 
 - Bereich, Fenster, ganzen Bildschirm oder den letzten Bereich mit einer Taste aufnehmen
 - Pixelgenau auswählen: Lupe, Maße, Pfeiltasten und einzelne Teile eines Fensters
+- Einzelne Knöpfe, Felder oder Bilder anklicken, mit Strg mehrere: freigestellt mit durchsichtigen Ecken
 - Editor mit Pfeilen, Formen, Text, Sprechblasen, Zählern, Textmarker, Verpixeln und Zuschneiden
 - Danach wohin du willst: Datei, Zwischenablage, Drucker, E-Mail oder ein eigenes Programm
 - Text vom Bildschirm in die Zwischenablage holen, ohne Internet

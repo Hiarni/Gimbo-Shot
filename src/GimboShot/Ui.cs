@@ -265,5 +265,6 @@ public static class Icons
     public const string Crop = "M6,2 V14 H18 M2,6 H14 V18";
     public const string Window = "M3,4 H17 V16 H3 Z M3,7.5 H17";
     public const string Screen = "M2,4 H18 V14 H2 Z M10,14 V17 M7,17 H13";
+    public const string Element = "M3,6 A2,2 0 0 1 5,4 H15 A2,2 0 0 1 17,6 V9 M9,13 H5 A2,2 0 0 1 3,11 V6 M11,10 L11,17.5 L13,15.6 L14.4,18.3 L15.7,17.6 L14.4,15 L17,14.8 Z";
     public const string Again = "M3,7 V3 H7 M13,3 H17 V7 M17,13 V17 H13 M7,17 H3 V13 M10,7 V10.5 L12.5,12";
 }

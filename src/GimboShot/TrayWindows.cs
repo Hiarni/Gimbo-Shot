@@ -37,6 +37,7 @@ public sealed class TrayMenu : TrayPane
         Add(Small(Icons.Shot), L.T("Bereich aufnehmen", "Capture region"), Key(s.KeyRegion), () => Shooter.Take(Mode.Region));
         Add(Small(Icons.Again), L.T("Letzter Bereich", "Last region"), Key(s.KeyLast), () => Shooter.Take(Mode.Last));
         Add(Small(Icons.Window), L.T("Fenster aussuchen", "Pick a window"), null, () => Shooter.Take(Mode.PickWindow));
+        Add(Small(Icons.Element), L.T("Elemente aussuchen", "Pick elements"), Key(s.KeyElement), () => Shooter.Take(Mode.Element));
         Add(Small(Icons.Screen), L.T("Ganzer Bildschirm", "Full screen"), Key(s.KeyScreen), () => Shooter.Take(Mode.Screen));
         Glyph("\uE8D2", L.T("Text vom Bildschirm holen", "Grab text from screen"), () => Shooter.Take(Mode.Text));
         Rule();
@@ -72,12 +73,12 @@ public sealed class Flyout : TrayPane
         state.VerticalAlignment = VerticalAlignment.Center;
         head.Children.Add(state);
 
-        var tiles = new System.Windows.Controls.Primitives.UniformGrid { Columns = 4, Margin = new(12, 0, 12, 10) };
+        var tiles = new System.Windows.Controls.Primitives.UniformGrid { Columns = 5, Margin = new(12, 0, 12, 10) };
         void Tile(string icon, string name, Mode mode)
         {
             var c = Ui.Down(new Viewbox { Width = 24, Height = 24, Child = Ui.Line(icon, 20, (Brush)FindResource("Link1")) },
-                new TextBlock { Text = name, FontSize = 12, Margin = new(0, 7, 0, 0), HorizontalAlignment = HorizontalAlignment.Center });
-            var b = new Button { Style = Ui.Style("Btn"), Content = c, Padding = new(4, 12, 4, 10), Margin = new(3, 0, 3, 0), HorizontalAlignment = HorizontalAlignment.Stretch };
+                new TextBlock { Text = name, FontSize = 11.5, Margin = new(0, 7, 0, 0), HorizontalAlignment = HorizontalAlignment.Center });
+            var b = new Button { Style = Ui.Style("Btn"), Content = c, Padding = new(2, 12, 2, 10), Margin = new(3, 0, 3, 0), HorizontalAlignment = HorizontalAlignment.Stretch };
             System.Windows.Automation.AutomationProperties.SetName(b, name);
             b.Click += (_, _) =>
             {
@@ -89,6 +90,7 @@ public sealed class Flyout : TrayPane
         Tile(Icons.Shot, L.T("Bereich", "Region"), Mode.Region);
         Tile(Icons.Again, L.T("Letzter", "Last"), Mode.Last);
         Tile(Icons.Window, L.T("Fenster", "Window"), Mode.PickWindow);
+        Tile(Icons.Element, "Element", Mode.Element);
         Tile(Icons.Screen, L.T("Bildschirm", "Screen"), Mode.Screen);
 
         var p = Ui.Down(Ui.BrandLine(), head, tiles);

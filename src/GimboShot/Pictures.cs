@@ -47,10 +47,24 @@ internal static class Pictures
                 view.Begin();
                 view.MoveTo(566, 541, false, false);
                 Render(view, new(1600, 1000), To("aufnahme"), 1);
-                Render(new Image { Source = desk }, new(1600, 1000), To("schreibtisch"), 1);
+                // Element-Auswahl: drei gesammelt, eines unter der Maus
+                var pick = new OverlayView(desk, new(0, 0, 1600, 1000), []) { Width = 1600, Height = 1000, Mode = Pick.Element };
+                foreach (var r in Parts)
+                {
+                    pick.MoveTo(r.X + r.Width / 2, r.Y + r.Height / 2, false, false);
+                    pick.Show(new(0, 0, [r], 0));
+                    if (r.Equals(Parts[^1])) break;
+                    pick.Mark();
+                }
+                Render(pick, new(1600, 1000), To("elemente"), 2);
+                pick.Mark();
+                ImageFiles.Write(Outline.Cut(desk, pick.Marked), To("freigestellt"), 90);
             }
         }
     }
+
+    /// <summary>Knöpfe im Fenster „Fähre“ auf dem erfundenen Schreibtisch.</summary>
+    private static readonly Int32Rect[] Parts = [new(1108, 638, 188, 46), new(1312, 633, 56, 56), new(1108, 708, 128, 38), new(1254, 708, 128, 38)];
 
     private static EditorWindow Editor(BitmapSource desk)
     {
@@ -161,6 +175,22 @@ internal static class Pictures
             dc.DrawGeometry(B("#8CC4E0"), null, Geometry.Parse("M1150,330 C1220,280 1330,300 1370,360 S1330,470 1240,460 S1090,400 1150,330 Z"));
             dc.DrawGeometry(null, new Pen(B("#FFFFFF"), 6), Geometry.Parse("M1081,480 C1180,500 1290,490 1439,420"));
             dc.DrawEllipse(B("#E5383B"), new Pen(B("#FFFFFF"), 3), new(1180, 466), 9, 9);
+            Win(1080, 560, 330, 220, L.T("Fähre", "Ferry"));
+            void Center(string t, Int32Rect r, double size, string color)
+            {
+                var f = new FormattedText(t, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(new("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal), size, B(color), 1);
+                dc.DrawText(f, new(r.X + (r.Width - f.Width) / 2, r.Y + (r.Height - f.Height) / 2));
+            }
+            void Knob(int i, double q, string color, string text, string ink)
+            {
+                var r = Parts[i];
+                dc.DrawRoundedRectangle(B(color), null, new(r.X, r.Y, r.Width, r.Height), q, q);
+                Center(text, r, i == 1 ? 26 : 16, ink);
+            }
+            Knob(0, 23, "#1F6FEB", L.T("Jetzt buchen", "Book now"), "#FFFFFF");
+            Knob(1, 28, "#E5383B", "♥", "#FFFFFF");
+            Knob(2, 9, "#2A9D8F", L.T("Hinfahrt", "Outbound"), "#FFFFFF");
+            Knob(3, 9, "#F4A259", L.T("Rückfahrt", "Return"), "#2B1A08");
             dc.DrawRectangle(B("#E61C2430"), null, new(0, 952, 1600, 48));
             for (var i = 0; i < 6; i++) dc.DrawRoundedRectangle(B(new[] { "#5AA9E6", "#F4A259", "#7FC29B", "#C6A5E8", "#F28482", "#E0E4EA" }[i]), null, new(668 + i * 46, 963, 26, 26), 6, 6);
             T("10:42", 1540, 966, 14, "#FFFFFF");

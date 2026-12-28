@@ -81,6 +81,18 @@ public static class Grab
         return b;
     }
 
+    public static BitmapSource Paste(BitmapSource img, BitmapSource part, int x, int y)
+    {
+        var b = new WriteableBitmap(img);
+        var src = part.Format == b.Format ? part : new FormatConvertedBitmap(part, b.Format, null, 0);
+        var stride = (part.PixelWidth * b.Format.BitsPerPixel + 7) / 8;
+        var px = new byte[stride * part.PixelHeight];
+        src.CopyPixels(px, stride, 0);
+        b.WritePixels(new(x, y, part.PixelWidth, part.PixelHeight), px, stride, 0);
+        b.Freeze();
+        return b;
+    }
+
     /// <summary>Rechteck ohne den unsichtbaren Rand, den Windows um Fenster legt.</summary>
     private static Int32Rect Frame(IntPtr h) =>
         Native.DwmGetWindowAttribute(h, 9 /* EXTENDED_FRAME_BOUNDS */, out Native.RECT r, 16) == 0 || Native.GetWindowRect(h, out r) ? ToRect(r) : default;

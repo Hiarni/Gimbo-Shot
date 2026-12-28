@@ -12,7 +12,7 @@ namespace GimboShot.Tests;
 /// <summary>Mit echten Fenstern auf dem Bildschirm. Nimmt nur das eigene Testfenster auf.</summary>
 public class LiveTests
 {
-    private static void Pump(Func<bool> done, int ms = 5000)
+    internal static void Pump(Func<bool> done, int ms = 5000)
     {
         var end = DateTime.UtcNow.AddMilliseconds(ms);
         while (!done() && DateTime.UtcNow < end)
@@ -113,7 +113,7 @@ public class LiveTests
     {
         if (Environment.GetEnvironmentVariable("GIMBO_SHOT_LIVE") != "1") return;
         var all = Grab.Everything;
-        var ask = Overlay.Ask(Wpf.Plain(all.Width, all.Height, Colors.SlateGray), all, [], false);
+        var ask = Overlay.Ask(Wpf.Plain(all.Width, all.Height, Colors.SlateGray), all, []);
         Pump(() => false, 300);
         var o = Application.Current.Windows.OfType<Overlay>().Single();
         GetWindowRect(new WindowInteropHelper(o).Handle, out var r);

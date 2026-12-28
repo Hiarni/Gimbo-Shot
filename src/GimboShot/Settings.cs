@@ -34,6 +34,7 @@ public sealed class Settings
     public string KeyWindow { get; set; } = "Alt+PrintScreen";
     public string KeyScreen { get; set; } = "Ctrl+PrintScreen";
     public string KeyText { get; set; } = "";
+    public string KeyElement { get; set; } = "";
 
     // Aufnahme
     public bool Cursor { get; set; } = true;
