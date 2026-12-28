@@ -107,7 +107,7 @@ public sealed class VideoWindow : Window
         Closed += (_, _) =>
         {
             _player.Dispose(); // gibt die Datei frei
-            if (_dir != null) Recorder.Drop(_dir);
+            if (_dir != null && !App.Ending) Recorder.Drop(_dir);
         };
         Loaded += (_, _) =>
         {
@@ -282,6 +282,8 @@ public sealed class VideoWindow : Window
         {
             await _clip.Save(path, Wanted(gif), p => Dispatcher.BeginInvoke(() => _progress.Value = p), _working.Token);
             _dirty = false;
+            _part = _dir != null && (gif || _bar.Trimmed);
+            _whole |= _dir != null && !_part;
             await Deliver.Saved(_clip, path, _title, _time, copy);
             return true;
         }
@@ -311,13 +313,15 @@ public sealed class VideoWindow : Window
         _progress.Visibility = on ? Visibility.Visible : Visibility.Hidden;
         if (on) _note.Text = L.T("Wird gespeichert, Esc bricht ab", "Saving, Esc cancels");
         else Options();
+        // Ohne Nachfrage beim Schließen, aber gesagt: das Original gibt es nur, solange das Fenster offen ist
+        if (!on && _part && !_whole && !_dirty) _note.Text = L.T("Gespeichert. Das ganze Video ist weg, wenn du schließt", "Saved. The full video is gone once you close");
     }
 
-    private bool _sure;
+    private bool _sure, _part, _whole;
 
     private async void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        if (_sure || !IsLoaded) return;
+        if (_sure || App.Ending || !IsLoaded) return;
         if (_working != null)
         {
             e.Cancel = true; // erst fertig speichern oder mit Esc abbrechen

@@ -147,6 +147,7 @@ public sealed class CompareWindow : Window
         }
         var n = _changes.Count;
         _info.Text = (n == 0 ? L.T("Keine Unterschiede", "No differences") : n == 1 ? L.T("1 Stelle geändert", "1 place changed") : L.T($"{n} Stellen geändert", $"{n} places changed"))
+            + (_before.Image.PixelWidth != _after.Image.PixelWidth || _before.Image.PixelHeight != _after.Image.PixelHeight ? L.T("  ·  verschieden groß, verglichen ist nur der gemeinsame Teil", "  ·  different sizes, only the shared part is compared") : "")
             + (_view == View.Slider ? L.T("  ·  im Bild ziehen: links vorher, rechts nachher", "  ·  drag in the image: before on the left, after on the right") : "");
     }
 

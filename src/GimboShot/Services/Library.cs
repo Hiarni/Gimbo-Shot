@@ -20,6 +20,12 @@ public sealed class Entry
     /// <summary>Kopie im Ordner des Programms, weil die Aufnahme nirgends gespeichert wurde.</summary>
     public bool Own { get; set; }
 
+    /// <summary>Größe der Datei beim Aufnehmen. Liegt dort später eine andere, löscht das Aufräumen sie nicht.</summary>
+    public long? Size { get; set; }
+    /// <summary>Aus dem Papierkorb zurückgeholt: ab da zählt die Frist neu.</summary>
+    public DateTime? Restored { get; set; }
+
+    [JsonIgnore] public DateTime Since => Restored is { } r && r > Time ? r : Time;
     [JsonIgnore] public string Name => Own && Title.Length > 0 ? Title : System.IO.Path.GetFileName(Path);
 }
 
@@ -40,6 +46,9 @@ public sealed class Library
     {
         public List<Entry> Entries { get; set; } = [];
         public List<Trashed> Trash { get; set; } = [];
+        public DateTime LastClean { get; set; }
+        /// <summary>Seit wann die Uhr weit nach vorn gesprungen scheint.</summary>
+        public DateTime? Jumped { get; set; }
     }
 
     private static readonly JsonSerializerOptions Json = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
@@ -70,6 +79,7 @@ public sealed class Library
 
     private void Load()
     {
+        var lost = false; // keine brauchbare Liste
         for (var i = 0; ; i++)
             try
             {
@@ -78,6 +88,7 @@ public sealed class Library
             }
             catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
             {
+                lost = true;
                 break;
             }
             catch (Exception e) when (i < 10 && e is (IOException or UnauthorizedAccessException))
@@ -95,12 +106,19 @@ public sealed class Library
                 App.Log(e);
                 try { File.Copy(FileName, FileName + ".kaputt", true); }
                 catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
+                lost = true;
                 break;
             }
         _data.Entries = [.. (_data.Entries ?? []).Where(e => e is { Path.Length: > 0 }).OrderByDescending(e => e.Time)];
         _data.Trash = [.. (_data.Trash ?? []).Where(t => t is { Entry: not null, File.Length: > 0 } && Path.GetFileName(t.File) == t.File)];
         try
         {
+            // Ohne Liste sind die eigenen Kopien der einzige Stand dieser Aufnahmen: wieder aufnehmen, sonst räumte Clean sie als verwaist weg
+            if (lost && Directory.Exists(OwnDir) && Directory.GetFiles(OwnDir, "*.png") is { Length: > 0 } copies)
+            {
+                _data.Entries.AddRange(copies.Select(f => new Entry { Path = f, Own = true, Title = L.T("Wiedergefundene Aufnahme", "Recovered capture"), Time = File.GetLastWriteTime(f), Restored = DateTime.Now }).OrderByDescending(e => e.Time));
+                Save();
+            }
             // Dateien im Papierkorb, von denen die Liste nichts weiß (Absturz, kaputte Liste), bleiben erreichbar
             if (!Directory.Exists(TrashDir)) return;
             var known = _data.Trash.Select(t => t.File).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -135,11 +153,36 @@ public sealed class Library
     public Entry Add(string path, string title, DateTime time, int width, int height, bool own = false)
     {
         _data.Entries.RemoveAll(e => Same(e.Path, path));
-        var n = new Entry { Path = path, Title = title, Time = time, Width = width, Height = height, Own = own, Text = Video.Film.Is(path) ? "" : null };
+        var n = new Entry { Path = path, Title = title, Time = time, Width = width, Height = height, Own = own, Text = Video.Film.Is(path) ? "" : null, Size = own ? null : SizeOf(path) };
         var at = _data.Entries.FindIndex(e => e.Time <= time);
         _data.Entries.Insert(at < 0 ? _data.Entries.Count : at, n);
         Save();
         return n;
+    }
+
+    private static long? SizeOf(string path)
+    {
+        try
+        {
+            return new FileInfo(path) is { Exists: true } f ? f.Length : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Netzlaufwerke und Sticks haben keinen Papierkorb von Windows: dort löschte Windows ohne Rückfrage endgültig.</summary>
+    internal static bool HasWindowsBin(string path)
+    {
+        try
+        {
+            return Path.GetPathRoot(Path.GetFullPath(path)) is { Length: > 0 } root && !root.StartsWith(@"\\") && new DriveInfo(root).DriveType == DriveType.Fixed;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
     }
 
     private static bool Same(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
@@ -271,7 +314,7 @@ public sealed class Library
         try
         {
             if (!File.Exists(e.Path)) return true;
-            if (mode == "own" && _dir != null)
+            if ((mode == "own" || mode == "windows" && !HasWindowsBin(e.Path)) && _dir != null)
             {
                 Directory.CreateDirectory(TrashDir);
                 var name = Guid.NewGuid().ToString("N") + Path.GetExtension(e.Path);
@@ -309,6 +352,7 @@ public sealed class Library
             Directory.CreateDirectory(Path.GetDirectoryName(to)!);
             File.Move(FileOf(t), to);
             t.Entry.Path = to;
+            t.Entry.Restored = DateTime.Now;
             _data.Trash.Remove(t);
             _data.Entries.Add(t.Entry);
             _data.Entries.Sort((a, b) => b.Time.CompareTo(a.Time));
@@ -349,18 +393,29 @@ public sealed class Library
 
     /// <summary>Bilder, die das Aufräumen jetzt löschen würde: alt, und auch die Datei selbst seither nicht mehr geändert.</summary>
     public List<Entry> Expired(int days, DateTime now) =>
-        days <= 0 ? [] : [.. _data.Entries.Where(e => !e.Own && e.Time < now.AddDays(-days) && File.Exists(e.Path) && File.GetLastWriteTime(e.Path) < now.AddDays(-days))];
+        days <= 0 ? [] : [.. _data.Entries.Where(e => !e.Own && e.Since < now.AddDays(-days) && File.Exists(e.Path) && File.GetLastWriteTime(e.Path) < now.AddDays(-days) && (e.Size == null || e.Size == SizeOf(e.Path)))];
 
     /// <summary>Fristen anwenden: Verlauf kürzen, auf Wunsch alte Bilder löschen, Papierkorb leeren.</summary>
     public void Clean(Settings s, DateTime now)
     {
+        // Springt die Uhr weit nach vorn (leere Batterie, vertippt), wäre auf einmal alles abgelaufen: erst einen Tag abwarten. Nach langer Pause schadet das nicht
+        var last = _data.LastClean;
+        _data.LastClean = now;
+        if (now < last) _data.Jumped = null;
+        else if (last != default && now - last > TimeSpan.FromDays(60)) _data.Jumped ??= now;
+        if (_data.Jumped is { } j && now - j < TimeSpan.FromDays(1))
+        {
+            Save();
+            return;
+        }
+        _data.Jumped = null;
         var limit = now.AddDays(-s.HistoryDays);
         if (s is { DeleteOldFiles: true, KeepHistory: true })
             foreach (var e in Expired(s.HistoryDays, now))
                 if (Dispose(e, s.TrashMode)) _data.Entries.Remove(e);
         // Was gerade nicht erreichbar oder gesperrt ist, soll das Aufräumen später noch finden
-        bool Old(Entry e) => s.HistoryDays > 0 && e.Time < limit && (e.Own || !s.DeleteOldFiles);
-        var gone = _data.Entries.Where((e, i) => Old(e) || i >= s.HistoryMax).ToList();
+        bool Old(Entry e) => s.HistoryDays > 0 && e.Since < limit && (e.Own || !s.DeleteOldFiles);
+        var gone = _data.Entries.OrderByDescending(e => e.Since).Where((e, i) => Old(e) || i >= s.HistoryMax).ToList();
         var trash = s.TrashDays > 0 ? _data.Trash.Where(t => t.Deleted < now.AddDays(-s.TrashDays)).ToList() : [];
         if (gone.Count > 0) Forget(gone);
         if (trash.Count > 0) Purge(trash);

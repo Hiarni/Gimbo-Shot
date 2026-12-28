@@ -136,15 +136,22 @@ public sealed class Settings
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 App.Log(e);
-                return new() { Unread = true, AutoUpdate = false }; // die Datei ist gesund, nur nicht zu lesen: Standardwerte für jetzt, aber nie darüberschreiben
+                return Careful(new() { Unread = true, AutoUpdate = false }); // die Datei ist gesund, nur nicht zu lesen: Standardwerte für jetzt, aber nie darüberschreiben
             }
             catch
             {
                 // Kaputte Datei: Standardwerte, die alte zum Nachsehen aufheben
                 try { File.Copy(file, file + ".kaputt", true); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-                return new();
+                return Careful(new());
             }
+    }
+
+    /// <summary>Die Fristen des Nutzers sind nicht bekannt: dann löscht das Aufräumen nichts, bis er sie neu setzt.</summary>
+    private static Settings Careful(Settings s)
+    {
+        (s.HistoryDays, s.HistoryMax, s.TrashDays) = (0, 5000, 0);
+        return s;
     }
 
     /// <summary>Von Hand geänderte oder ältere Datei: fehlende Listen und unmögliche Werte auf Brauchbares setzen.</summary>

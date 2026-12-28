@@ -22,7 +22,7 @@ public sealed class Sound : IDisposable
 
     public string Pipe { get; } = "gimboshot-" + Guid.NewGuid().ToString("N");
 
-    /// <summary>Was nicht zu haben war (kein Mikrofon, gesperrt), sonst null.</summary>
+    /// <summary>Was nicht zu haben war (kein Mikrofon, gesperrt), sonst null. Dort ist dann Stille: so haben alle Stücke einer Aufnahme eine Tonspur.</summary>
     public string? Missing { get; private set; }
 
     public Sound(bool pc, bool microphone)
@@ -45,8 +45,6 @@ public sealed class Sound : IDisposable
         Open(pc, b => b.WithDevice(all.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia)).WithLoopbackCapture(), L.T("Ton vom PC", "PC sound"));
         Open(microphone, b => b.WithDevice(all.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications)), L.T("Mikrofon", "microphone"));
     }
-
-    public bool Any => _sources.Count > 0;
 
     public void Begin() => _run = Task.Run(Pump);
 

@@ -16,6 +16,7 @@ public sealed partial record Film(string File, double Length, int Width, int Hei
 
     [GeneratedRegex(@"Duration: (\d+):(\d\d):(\d\d\.\d+)")] private static partial Regex LengthLine();
     [GeneratedRegex(@"Stream #.*Video:.*?, (\d+)x(\d+)")] private static partial Regex SizeLine();
+    [GeneratedRegex(@"rotation of (-?[\d.]+) degrees")] private static partial Regex TurnLine();
     [GeneratedRegex(@"([\d.]+) fps")] private static partial Regex FpsLine();
 
     public static async Task<Film> Open(string file)
@@ -32,7 +33,9 @@ public sealed partial record Film(string File, double Length, int Width, int Hei
     {
         static double D(string s) => double.Parse(s, CultureInfo.InvariantCulture);
         if (LengthLine().Match(info) is not { Success: true } l || SizeLine().Match(info) is not { Success: true } s) return null;
-        return new(file, int.Parse(l.Groups[1].Value) * 3600 + int.Parse(l.Groups[2].Value) * 60 + D(l.Groups[3].Value), int.Parse(s.Groups[1].Value), int.Parse(s.Groups[2].Value),
+        int w = int.Parse(s.Groups[1].Value), h = int.Parse(s.Groups[2].Value);
+        if (TurnLine().Match(info) is { Success: true } t && Math.Abs(D(t.Groups[1].Value)) is > 45 and < 135) (w, h) = (h, w); // vom Handy: hochkant gespeichert als gedrehtes Querformat
+        return new(file, int.Parse(l.Groups[1].Value) * 3600 + int.Parse(l.Groups[2].Value) * 60 + D(l.Groups[3].Value), w, h,
             FpsLine().Match(info) is { Success: true } f ? D(f.Groups[1].Value) : 30, info.Contains("Audio:"));
     }
 

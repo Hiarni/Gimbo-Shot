@@ -35,7 +35,7 @@ public sealed class VideoBar : TrayPane
         CloseOnDeactivate = false;
         ShowActivated = false;
         _dot = new() { Width = 12, Height = 12, Fill = new SolidColorBrush(Color.FromRgb(0xE5, 0x38, 0x3B)), Margin = new(2, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
-        _pause = Ui.Button("\uE769", null, () => _ = PauseOrGoOn(), "Ghost");
+        _pause = Ui.Button("\uE769", null, () => _step = PauseOrGoOn(), "Ghost");
         _done = Ui.Button("\uE73E", L.T("Fertig", "Done"), () => _ = Finish(), "Primary");
         _done.Margin = new(6, 0, 4, 0);
         _drop = Ui.Button("\uE711", null, () => Discard(), "Ghost");
@@ -67,6 +67,34 @@ public sealed class VideoBar : TrayPane
         ShowState();
     }
 
+    private bool _leave;
+    private Task _run = Task.CompletedTask, _step = Task.CompletedTask, _throw = Task.CompletedTask;
+
+    /// <summary>Esc oder Alt+F4 heißt Verwerfen; ohne Leiste ließe sich die Aufnahme nicht mehr anhalten.</summary>
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        if (!_leave && !App.Ending && !Over)
+        {
+            e.Cancel = true;
+            Dispatcher.BeginInvoke(Discard);
+            return;
+        }
+        base.OnClosing(e);
+    }
+
+    /// <summary>Nach dem Verwerfen: FFmpeg ist zu Ende und der Ordner weg.</summary>
+    public async Task Gone()
+    {
+        try
+        {
+            await Task.WhenAll(_run, _step, _throw).WaitAsync(TimeSpan.FromSeconds(20));
+        }
+        catch (TimeoutException e)
+        {
+            App.Log(e);
+        }
+    }
+
     private static VideoBar? Open => Application.Current.Windows.OfType<VideoBar>().FirstOrDefault();
 
     public static bool Running => Open != null;
@@ -78,11 +106,12 @@ public sealed class VideoBar : TrayPane
         else Shooter.Take(Mode.Video);
     }
 
-    public static void Begin(Int32Rect area, string title)
+    public static VideoBar Begin(Int32Rect area, string title)
     {
         var b = new VideoBar(area, title);
         b.Show();
-        _ = b.Run();
+        b._run = b.Run();
+        return b;
     }
 
     private bool Over => _state == State.Over;
@@ -95,6 +124,7 @@ public sealed class VideoBar : TrayPane
             _frame.Show();
             await Ffmpeg.Ready();
             await Ffmpeg.Hardware();
+            if (Over) return; // schon verworfen
             _state = State.Counting;
             for (var n = App.Settings.VideoCountdown; n > 0 && !Over; n--)
             {
@@ -106,7 +136,7 @@ public sealed class VideoBar : TrayPane
             _frame.Say(null);
             await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ContextIdle); // die Zahl erst wirklich weg
             await Task.Delay(60);
-            await Go();
+            if (!Over) await Go();
         }
         catch (Exception e)
         {
@@ -134,6 +164,7 @@ public sealed class VideoBar : TrayPane
     {
         App.Log(e);
         Toast.Show(null, L.T("Video lässt sich nicht aufnehmen", "Can't record a video"), e.Message, null, error: true);
+        _leave = true;
         CloseOnce();
         Recorder.Drop(_dir);
     }
@@ -175,7 +206,11 @@ public sealed class VideoBar : TrayPane
                 _tick.Stop();
                 ShowState();
                 await _rec.Pause();
-                if (Over) return;
+                if (Over)
+                {
+                    await Throw();
+                    return;
+                }
                 _state = State.Paused;
                 ShowState();
             }
@@ -222,6 +257,7 @@ public sealed class VideoBar : TrayPane
             App.Log(e);
             Toast.Show(null, L.T("Video nicht fertig geworden", "The video couldn't be finished"), e.Message, null, error: true);
         }
+        _leave = true;
         CloseOnce();
     }
 
@@ -229,6 +265,7 @@ public sealed class VideoBar : TrayPane
     public bool Discard()
     {
         if (_state == State.Busy) return false;
+        if (Over) return true;
         if (_rec.Time.TotalSeconds > 3 && !Over)
         {
             if (Ui.Ask(this, L.T("Video verwerfen?", "Discard the video?"), L.T($"{Film.Time(_rec.Time.TotalSeconds)} gehen verloren. Die Aufnahme läuft, bis du dich entscheidest.", $"{Film.Time(_rec.Time.TotalSeconds)} will be lost. Recording goes on until you decide."),
@@ -238,7 +275,7 @@ public sealed class VideoBar : TrayPane
         var starting = _state == State.Preparing;
         _state = State.Over;
         CloseOnce();
-        if (!starting) _ = Throw(); // sonst räumt Go() auf, sobald FFmpeg da ist
+        if (!starting) _throw = Throw(); // sonst räumt auf, was gerade startet oder anhält
         return true;
     }
 
@@ -270,13 +307,17 @@ public sealed class VideoBar : TrayPane
                 catch (Exception e)
                 {
                     App.Log(e);
-                    if (Ui.Ask(new Window(), L.T("Diese Aufnahme ist nicht zu retten", "This recording can't be recovered"), e.Message, L.T("Löschen", "Delete"), L.T("Behalten", "Keep")) == 0) Recorder.Drop(dir);
+                    // „Behalten“ steht vorn: vielleicht war nur die Platte voll
+                    if (Ui.Ask(null, L.T("Diese Aufnahme ist nicht zu retten", "This recording can't be recovered"), e.Message, L.T("Behalten", "Keep"), L.T("Löschen", "Delete")) == 1) Recorder.Drop(dir);
                 }
         });
     }
 
+    internal void PauseForTest() => _step = PauseOrGoOn();
+
     internal void ShowForPicture(TimeSpan time)
     {
+        _leave = true;
         _state = State.Running;
         ShowState();
         _time.Text = Film.Time(time.TotalSeconds);

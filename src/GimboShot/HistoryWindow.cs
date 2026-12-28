@@ -277,7 +277,7 @@ public sealed class HistoryWindow : Window
 
     internal static async void Load(Border pic, string file, int width, Stretch stretch, Func<bool>? still = null)
     {
-        var b = await Task.Run(() => still?.Invoke() != false ? Thumb(file, width) : null);
+        var b = await Task.Run(async () => still?.Invoke() == false ? null : Video.Film.Is(file) ? await Film(file, width) : Thumb(file, width));
         if (still?.Invoke() == false) return;
         if (b == null)
         {
@@ -295,7 +295,7 @@ public sealed class HistoryWindow : Window
 
     internal static BitmapSource? Thumb(string file, int width = 400)
     {
-        if (Video.Film.Is(file)) return Film(file, width);
+        if (Video.Film.Is(file)) return Film(file, width).GetAwaiter().GetResult();
         try
         {
             // Datei ganz lesen und gleich wieder loslassen: sonst ließe sie sich nicht löschen
@@ -321,18 +321,18 @@ public sealed class HistoryWindow : Window
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string, DateTime, int), BitmapSource> Films = new();
 
     /// <summary>Vorschaubild aus dem Video selbst; einmal gerechnet, bleibt es für diese Sitzung.</summary>
-    private static BitmapSource? Film(string file, int width)
+    private static async Task<BitmapSource?> Film(string file, int width)
     {
         if (!File.Exists(file)) return null;
         var key = (file, File.GetLastWriteTimeUtc(file), width);
         if (Films.TryGetValue(key, out var known)) return known;
-        FilmOne.Wait();
+        await FilmOne.WaitAsync().ConfigureAwait(false);
         try
         {
             if (Films.TryGetValue(key, out known)) return known;
             BitmapSource b;
-            try { b = Video.Ffmpeg.Frame(file, 0.7, width).GetAwaiter().GetResult(); }
-            catch (Exception e) when (e is IOException or InvalidOperationException) { b = Video.Ffmpeg.Frame(file, 0, width).GetAwaiter().GetResult(); } // kürzer als das
+            try { b = await Video.Ffmpeg.Frame(file, 0.7, width).ConfigureAwait(false); }
+            catch (Exception e) when (e is IOException or InvalidOperationException) { b = await Video.Ffmpeg.Frame(file, 0, width).ConfigureAwait(false); } // kürzer als das
             if (Films.Count > 300) Films.Clear();
             return Films[key] = b;
         }
@@ -367,9 +367,17 @@ public sealed class HistoryWindow : Window
             if (Chosen<Entry>() is [{ Text.Length: > 0 } e]) list.Add(("\uE8D2", L.T("Text kopieren", "Copy text"), null, async () => await Targets.SetClipboard(new DataObject(DataFormats.UnicodeText, e.Text.ReplaceLineEndings()))));
             if (Chosen<Entry>() is [{ Own: false } f]) list.Add(("\uE838", L.T("Im Ordner zeigen", "Show in folder"), null, () => App.Reveal(f.Path)));
         }
-        list.Add(("\uE711", L.T("Nur aus dem Verlauf", "Only from history"), null, () => Lib.Forget(Chosen<Entry>())));
+        list.Add(("\uE711", L.T("Nur aus dem Verlauf", "Only from history"), null, ForgetChosen));
         list.Add(("\uE74D", L.T("Löschen", "Delete"), L.T("Entf", "Del"), DeleteChosen));
         return [.. list];
+    }
+
+    private void ForgetChosen()
+    {
+        var list = Chosen<Entry>();
+        var own = list.Count(e => e.Own);
+        if (own > 0 && Ui.Ask(this, L.T("Aus dem Verlauf nehmen?", "Remove from history?"), SettingsWindow.ClearText(own), L.T("Entfernen", "Remove"), L.T("Abbrechen", "Cancel")) != 0) return;
+        Lib.Forget(list);
     }
 
     private ContextMenu MenuFor() => Ui.Menu([.. Commands().Select(c => ((string?)c.Glyph, c.Name, c.Key, (Action?)c.Run))]);

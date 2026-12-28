@@ -219,6 +219,139 @@ public class VideoTests
     });
 
     [Fact]
+    public Task VerschiedenKodierteStueckeVerbinden() => With(async dir =>
+    {
+        var src = Path.Combine(dir, "a.mp4");
+        await Sample(src);
+        var rec = Directory.CreateDirectory(Path.Combine(dir, "stuecke")).FullName;
+        // Anderes Profil und andere Kopfdaten, wie beim Wechsel von der Grafikkarte
+        await Ffmpeg.Run(["-i", src, "-c:v", "libx264", "-profile:v", "baseline", "-bf", "0", "-c:a", "copy", Path.Combine(rec, "001.mkv")]);
+        await Ffmpeg.Run(["-i", src, "-c", "copy", Path.Combine(rec, "002" + Recorder.Soft + ".mkv")]);
+        var f = await Recorder.Join(rec);
+        Assert.InRange((await Film.Open(f)).Length, 7.9, 8.2);
+        Near(Colors.Red, await ColorAt(f, 0.5));
+        Near(Colors.Lime, await ColorAt(f, 5.5));
+        Near(Colors.White, await ColorAt(f, 7.5));
+        await Ffmpeg.Run(["-xerror", "-i", f, "-f", "null", "-"]); // ganz lesbar
+    });
+
+    [Fact]
+    public void HandyvideoHochkant()
+    {
+        const string text = "  Duration: 00:00:02.50, start: 0\n  Stream #0:0: Video: h264 (High), yuv420p, 1920x1080, 30 fps\n    displaymatrix: rotation of -90.00 degrees";
+        var f = Film.Parse("a.mov", text)!;
+        Assert.Equal((1080, 1920, 2.5), (f.Width, f.Height, f.Length));
+        Assert.Equal(1920, Film.Parse("a.mov", text.Replace("-90", "180"))!.Width);
+    }
+
+    [Fact]
+    public Task HerunterfahrenLaesstDieAufnahmeLiegen() => With(async dir =>
+    {
+        var take = Directory.CreateDirectory(Path.Combine(dir, "aufnahme")).FullName;
+        await Sample(Path.Combine(take, "video.mp4"));
+        var film = await Film.Open(Path.Combine(take, "video.mp4"));
+        Wpf.Do(() =>
+        {
+            var w = new VideoWindow(film, "x", take) { ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000 };
+            w.Show();
+            LiveTests.Pump(() => w.IsLoaded);
+            App.Ending = true;
+            try
+            {
+                w.Close(); // keine Frage, sonst hinge der Test hier
+                Assert.False(w.IsVisible);
+                Assert.True(File.Exists(film.File));
+            }
+            finally
+            {
+                App.Ending = false;
+            }
+        });
+    });
+
+    /// <summary>Der ganze Weg über die Leiste, mit eigenem Fenster als Motiv.</summary>
+    private static void Bar(Action<Int32Rect> test) => Wpf.Do(() =>
+    {
+        var old = App.Settings;
+        var w = new Window { WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowActivated = false, ShowInTaskbar = false, Topmost = true, Background = Brushes.Lime, Width = 320, Height = 240, Left = 60, Top = 60 };
+        try
+        {
+            App.Settings = new() { VideoCountdown = 0, VideoSound = false, VideoMicrophone = false, Notify = false };
+            w.Show();
+            LiveTests.Shown(w, Colors.Lime);
+            var r = Grab.Describe(new WindowInteropHelper(w).Handle)!.Rect;
+            test(new(r.X + 20, r.Y + 20, r.Width - 41, r.Height - 41));
+        }
+        finally
+        {
+            App.Settings = old;
+            w.Close();
+        }
+    });
+
+    private static string State(VideoBar b) => typeof(VideoBar).GetField("_state", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(b)!.ToString()!;
+    private static string[] Takes => Directory.Exists(Recorder.Root) ? Directory.GetDirectories(Recorder.Root) : [];
+
+    /// <summary>Warten samt Leerlauf-Aufgaben: darauf wartet die Leiste vor dem Start.</summary>
+    private static void Idle(Func<bool> done, int ms = 5000) => LiveTests.Pump(done, ms, System.Windows.Threading.DispatcherPriority.ContextIdle);
+
+    [LiveFact(Quiet = true)]
+    public void LeisteVerwirftZuJedemZeitpunkt() => Bar(area =>
+    {
+        var before = Takes;
+        // 0: noch in der Vorbereitung, 1: Start läuft, 2: beim Anhalten, 3: mit Esc bzw. Alt+F4 geschlossen
+        for (var way = 0; way < 4; way++)
+        {
+            var b = VideoBar.Begin(area, "Test");
+            if (way == 1) Idle(() => Takes.Length > before.Length, 15000);
+            if (way >= 2)
+            {
+                Idle(() => State(b) == "Running", 15000);
+                Assert.Equal("Running", State(b));
+            }
+            if (way == 2) b.PauseForTest();
+            if (way == 3) b.CloseOnce();
+            else Assert.True(b.Discard());
+            Idle(() => !b.IsVisible);
+            Assert.False(b.IsVisible);
+            var gone = b.Gone();
+            Idle(() => gone.IsCompleted, 25000);
+            Idle(() => false, 300);
+            Assert.Equal(before, Takes);
+            Assert.False(VideoBar.Running);
+        }
+    });
+
+    [LiveFact(Quiet = true)]
+    public void LeisteBisZumFertigenVideo() => Bar(area =>
+    {
+        var b = VideoBar.Begin(area, "Test");
+        Idle(() => State(b) == "Running", 15000);
+        Idle(() => false, 1200);
+        b.PauseForTest();
+        Idle(() => State(b) == "Paused", 15000);
+        b.PauseForTest();
+        Idle(() => State(b) == "Running", 15000);
+        Idle(() => false, 800);
+        VideoBar.Toggle(); // Taste zum zweiten Mal: fertig
+        VideoWindow? w = null;
+        Idle(() => (w = System.Windows.Application.Current.Windows.OfType<VideoWindow>().FirstOrDefault()) != null && !b.IsVisible, 20000);
+        Assert.NotNull(w);
+        try
+        {
+            Assert.False(b.IsVisible);
+            Assert.InRange(w.Bar.To, 1.9, 4);
+        }
+        finally
+        {
+            var take = Takes.MaxBy(Directory.GetCreationTime)!;
+            typeof(VideoWindow).GetField("_dirty", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(w, false);
+            w.Close();
+            Assert.False(Directory.Exists(take));
+        }
+    });
+
+    [Fact]
     public void GriffeUeberkreuzenSichNie() => Wpf.Do(() =>
     {
         var b = new TrimBar(10);

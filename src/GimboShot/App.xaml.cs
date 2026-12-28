@@ -92,9 +92,9 @@ public partial class App : Application
         var first = Settings.FirstStart;
         Settings = Settings.Load();
         if (first) Settings.Save();
+        L.Use(Settings.Language);
         Library = new Library(Settings.Dir);
         TakeOldHistory();
-        L.Use(Settings.Language);
         Design.Apply(Settings.Theme);
         Design.Watch();
         _tray = new Tray();
@@ -453,8 +453,22 @@ public partial class App : Application
         }
     }
 
-    public void Quit()
+    /// <summary>Windows fährt herunter: nichts mehr fragen und keine Videoaufnahme wegräumen, der nächste Start bietet sie wieder an.</summary>
+    internal static bool Ending { get; set; }
+
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {
+        base.OnSessionEnding(e);
+        // Diese Arbeit gibt es nur im Speicher. Windows zeigt dann, wer noch offen ist, und lässt die Wahl
+        if (Windows.OfType<Window>().Any(w => w is EditorWindow { Unsaved: true } or GuideWindow { Unsaved: true } or GuideBar { Unsaved: true })) e.Cancel = true;
+        else Ending = true;
+    }
+
+    private bool _quitting;
+
+    public async void Quit()
+    {
+        if (_quitting) return;
         // Editoren zuerst: dort kann man das Beenden noch abbrechen, wenn etwas ungespeichert ist
         foreach (var w in Windows.OfType<EditorWindow>().ToArray())
         {
@@ -471,7 +485,13 @@ public partial class App : Application
             w.Close();
             if (w.IsVisible) return;
         }
-        if (Windows.OfType<Video.VideoBar>().FirstOrDefault() is { } film && !film.Discard()) return;
+        if (Windows.OfType<Video.VideoBar>().FirstOrDefault() is { } film)
+        {
+            if (!film.Discard()) return;
+            _quitting = true;
+            await film.Gone(); // sonst böte der nächste Start das Verworfene wieder an
+            _quitting = false;
+        }
         if (Windows.OfType<GuideBar>().FirstOrDefault() is { } bar && !bar.Discard()) return;
         _updateTimer.Stop();
         Keys?.Dispose();

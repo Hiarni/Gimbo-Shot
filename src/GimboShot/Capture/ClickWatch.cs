@@ -39,6 +39,7 @@ public sealed class ClickWatch : IDisposable
     private readonly HookProc _proc; // muss leben, solange Windows ihn aufruft
     private readonly ManualResetEventSlim _ready = new();
     private uint _thread;
+    private bool _slow;
     private IntPtr _hook;
     private (int X, int Y, uint Time, bool Right) _last;
 
@@ -59,7 +60,15 @@ public sealed class ClickWatch : IDisposable
             if (_hook == 0) error = Marshal.GetLastWin32Error();
             _ready.Set();
             if (_hook == 0) return;
-            while (GetMessage(out _, 0, 0, 0) > 0) { }
+            while (GetMessage(out _, 0, 0, 0) > 0)
+            {
+                if (!_slow) continue;
+                // Zu langsame Beobachter wirft Windows ohne Meldung hinaus: vorsorglich neu anmelden
+                _slow = false;
+                UnhookWindowsHookEx(_hook);
+                _hook = SetWindowsHookEx(14, _proc, 0, 0);
+                if (_hook == 0) App.Log(new System.ComponentModel.Win32Exception());
+            }
             UnhookWindowsHookEx(_hook);
         }) { IsBackground = true, Name = "Klicks", Priority = ThreadPriority.AboveNormal }.Start();
         _ready.Wait();
@@ -83,6 +92,7 @@ public sealed class ClickWatch : IDisposable
 
     private void Seen(Native.POINT p, uint time, bool right)
     {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         var window = GetAncestor(WindowFromPoint(p), 2);
         GetWindowThreadProcessId(window, out var process);
         if (window == 0 || process == Environment.ProcessId) return;
@@ -97,8 +107,11 @@ public sealed class ClickWatch : IDisposable
         var asked = Task.Run(() => Describe(p));
         var area = _screen ? Grab.MonitorAt(p.X, p.Y) : Area(window, p);
         var image = Grab.Pixels(area, false);
-        var (name, kind) = asked.Wait(120) ? asked.Result : ("", "");
+        var (name, kind) = asked.Wait((int)Math.Clamp(220 - clock.ElapsedMilliseconds, 0, 120)) ? asked.Result : ("", "");
         _click(new(image, new(p.X - area.X, p.Y - area.Y), right, name, kind));
+        if (clock.ElapsedMilliseconds < 280) return;
+        _slow = true;
+        PostThreadMessage(_thread, 0x400, 0, 0);
     }
 
     /// <summary>Bei einem aufgeklappten Menü gehört das Fenster dahinter mit aufs Bild.</summary>

@@ -96,6 +96,88 @@ public class LibraryTests
         Assert.Empty(after.Trash);
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WiederhergestelltesBleibt(bool own) => With((dir, lib) =>
+    {
+        var e = Put(dir, lib, "alt.png", 100, own);
+        lib.Delete([e], "own");
+        Assert.True(lib.Restore(lib.Trash[0]));
+        var after = Again(dir);
+        after.Clean(new Settings { HistoryDays = 90, DeleteOldFiles = true }, DateTime.Now.AddMinutes(5));
+        Assert.True(File.Exists(Assert.Single(after.Entries).Path));
+        after.Clean(new Settings { HistoryDays = 10, DeleteOldFiles = true }, DateTime.Now.AddDays(11));
+        Assert.Empty(after.Entries);
+    });
+
+    [Theory]
+    [InlineData("{ kaputt")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void OhneListeBleibenNichtGespeicherteAufnahmen(string? content) => With((dir, lib) =>
+    {
+        var a = Put(dir, lib, "a.png", 100, own: true);
+        var b = Put(dir, lib, "b.png", 3, own: true);
+        var list = Path.Combine(dir, "daten", "verlauf.json");
+        if (content == null) File.Delete(list);
+        else File.WriteAllText(list, content);
+        Again(dir);
+        var after = Again(dir); // auch nach dem nächsten Neustart
+        after.Clean(new Settings { HistoryDays = 90 }, DateTime.Now);
+        Assert.Equal(2, after.Entries.Count);
+        Assert.True(File.Exists(a.Path) && File.Exists(b.Path));
+    });
+
+    [Fact]
+    public void ZeitsprungLoeschtNichts() => With((dir, lib) =>
+    {
+        lib.Delete([Put(dir, lib, "weg.png", 1)], "own");
+        var copy = Put(dir, lib, "kopie.png", 1, own: true);
+        var s = new Settings { HistoryDays = 90, TrashDays = 30 };
+        var now = DateTime.Now;
+        copy.Time = now;
+        lib.Clean(s, now);
+        foreach (var h in new[] { 0, 1, 20 }) lib.Clean(s, now.AddYears(5).AddHours(h));
+        Assert.Single(lib.Trash);
+        Assert.Single(lib.Entries);
+        lib.Clean(s, now.AddHours(30)); // Uhr wieder richtig
+        Assert.Single(lib.Trash);
+        // Wirklich lange nicht benutzt: nach einem Tag geht es normal weiter
+        lib.Clean(s, now.AddDays(200));
+        Assert.Single(lib.Trash);
+        lib.Clean(s, now.AddDays(201.1));
+        Assert.Empty(lib.Trash);
+        Assert.Empty(lib.Entries);
+    });
+
+    [Fact]
+    public void FremdeDateiAmSelbenPlatzBleibt() => With((dir, lib) =>
+    {
+        var e = Put(dir, lib, "alt.png", 91);
+        File.WriteAllText(e.Path, "eine ganz andere, ältere Datei");
+        File.SetLastWriteTime(e.Path, Now.AddDays(-400));
+        Assert.Empty(lib.Expired(90, Now));
+        lib.Clean(new Settings { HistoryDays = 90, DeleteOldFiles = true }, Now);
+        Assert.True(File.Exists(e.Path));
+    });
+
+    [Fact]
+    public void UnbekannteFristenLoeschenNichts() => With((dir, lib) =>
+    {
+        var file = Path.Combine(dir, "settings.json");
+        File.WriteAllText(file, "{ kaputt");
+        var s = Settings.Load(file);
+        Assert.Equal((0, 5000, 0, false), (s.HistoryDays, s.HistoryMax, s.TrashDays, s.DeleteOldFiles));
+    });
+
+    [Fact]
+    public void PapierkorbVonWindowsNurAufFestplatten()
+    {
+        Assert.True(Library.HasWindowsBin(Environment.SystemDirectory));
+        Assert.False(Library.HasWindowsBin(@"\\server\freigabe\a.png"));
+    }
+
     [Fact]
     public void PapierkorbLeertSichNachFrist() => With((dir, lib) =>
     {

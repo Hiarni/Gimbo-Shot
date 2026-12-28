@@ -212,6 +212,7 @@ public sealed class EditorWindow : Window
 
     private void ShowTitle() => Title = (_shot.Title.Length > 0 ? _shot.Title + " · " : "") + "Gimbo Shot";
 
+    internal bool Unsaved => Dirty && App.Settings.AskOnClose;
     private bool Dirty => !_exported || Doc.Revision != _savedRevision;
 
     private void ShowState()

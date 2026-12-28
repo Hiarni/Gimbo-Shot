@@ -8,7 +8,10 @@ namespace GimboShot.Tests;
 /// <summary>Braucht den echten Bildschirm. Ohne GIMBO_SHOT_LIVE=1 sichtbar übersprungen statt still bestanden.</summary>
 public sealed class LiveFactAttribute : FactAttribute
 {
-    public LiveFactAttribute() => Skip = Live.Why;
+    /// <inheritdoc cref="LiveTheoryAttribute.Quiet"/>
+    public bool Quiet { get; set; }
+
+    public override string? Skip { get => Quiet && Environment.GetEnvironmentVariable("GIMBO_SHOT_LIVE") == "1" ? null : Live.Why; set { } }
 }
 
 /// <inheritdoc cref="LiveFactAttribute"/>

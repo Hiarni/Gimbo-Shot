@@ -323,6 +323,8 @@ public sealed class SettingsWindow : Window
 
     // ---- Verlauf
 
+    private bool _tidyOff;
+
     private void Again(string page) => Dispatcher.BeginInvoke(() =>
     {
         if (_page == page) Open(page);
@@ -360,7 +362,14 @@ public sealed class SettingsWindow : Window
                 S.KeepHistory = v;
                 Again("history");
             })),
-            !S.KeepHistory ? null : Ui.Row("\uE787", L.T("Einträge behalten", "Keep entries"), L.T("Danach verschwinden sie aus dem Verlauf, gespeicherte Bilder bleiben im Ordner", "After that they leave the history, saved images stay in their folder"), Days(S.HistoryDays, 90, L.T("Immer", "Forever"), v => S.HistoryDays = v)),
+            !S.KeepHistory ? null : Ui.Row("\uE787", L.T("Einträge behalten", "Keep entries"), L.T("Danach verschwinden sie aus dem Verlauf, gespeicherte Bilder bleiben im Ordner", "After that they leave the history, saved images stay in their folder"), Days(S.HistoryDays, 90, L.T("Immer", "Forever"), v =>
+            {
+                // Das Ja galt für die alte Frist: trifft die neue mehr Dateien, schaltet sich das Löschen ab und fragt beim Einschalten neu
+                var more = v > 0 && S.DeleteOldFiles ? lib.Expired(v, DateTime.Now).Count - lib.Expired(S.HistoryDays, DateTime.Now).Count : 0;
+                _tidyOff = more > 0;
+                if (v == 0 || more > 0) S.DeleteOldFiles = false;
+                S.HistoryDays = v;
+            })),
             !S.KeepHistory ? null : Ui.Row("\uE8FD", L.T("Höchstens", "At most"), L.T("Die ältesten Einträge fallen heraus", "The oldest entries drop out"), Ui.Number(10, 5000, S.HistoryMax, L.T("Einträge", "entries"), v => S.HistoryMax = v)),
             !S.KeepHistory ? null : Ui.Row("\uE721", L.T("Text im Bild durchsuchbar", "Search text in images"), lib.NoReader ? L.T("In Windows ist keine Texterkennung installiert", "Windows has no text recognition installed") : L.T("Gelesen wird nur auf deinem PC. Aus löscht den gelesenen Text", "Read on your PC only. Turning it off deletes the text"), Sw(S.SearchText, v =>
             {
@@ -386,7 +395,7 @@ public sealed class SettingsWindow : Window
 
         if (S.KeepHistory && S.HistoryDays > 0)
             yield return Ui.Group(L.T("Aufräumen", "Tidying up"),
-                Ui.Row("\uEA99", L.T("Alte Dateien auch löschen", "Delete old files too"), L.T($"Nach {S.HistoryDays} Tagen auch die gespeicherte Datei, sofern sie seither nicht geändert wurde", $"After {S.HistoryDays} days the saved file goes too, unless it changed since"), Sw(S.DeleteOldFiles, v =>
+                Ui.Row("\uEA99", L.T("Alte Dateien auch löschen", "Delete old files too"), _tidyOff && !S.DeleteOldFiles ? L.T("Abgeschaltet, weil die neue Frist weitere Dateien löschen würde. Zum Bestätigen wieder einschalten", "Turned off because the new limit would delete more files. Turn it on again to confirm") : L.T($"Nach {S.HistoryDays} Tagen auch die gespeicherte Datei, sofern sie seither nicht geändert wurde", $"After {S.HistoryDays} days the saved file goes too, unless it changed since"), Sw(S.DeleteOldFiles, v =>
                 {
                     var n = lib.Expired(S.HistoryDays, DateTime.Now).Count;
                     var where = S.TrashMode == "own" ? L.T("in den Papierkorb", "to the recycle bin") : S.TrashMode == "windows" ? L.T("in den Papierkorb von Windows", "to the Windows recycle bin") : L.T("endgültig gelöscht, der Papierkorb ist abgeschaltet", "deleted permanently, the recycle bin is off");
@@ -411,7 +420,7 @@ public sealed class SettingsWindow : Window
             bin > 0 ? Ui.Row(null, bin == 1 ? L.T("1 Aufnahme im Papierkorb", "1 capture in the bin") : L.T($"{bin} Aufnahmen im Papierkorb", $"{bin} captures in the bin"), null, Ui.Button(null, L.T("Anzeigen", "Show"), () => App.ShowHistory(trash: true))) : null);
     }
 
-    private static string ClearText(int own) => L.T("Gespeicherte Bilder bleiben, wo sie sind.", "Saved images stay where they are.")
+    internal static string ClearText(int own) => L.T("Gespeicherte Bilder bleiben, wo sie sind.", "Saved images stay where they are.")
         + (own > 0 ? own == 1 ? L.T(" 1 Aufnahme, die nirgends gespeichert ist, wird gelöscht.", " 1 capture that isn't saved anywhere will be deleted.") : L.T($" {own} Aufnahmen, die nirgends gespeichert sind, werden gelöscht.", $" {own} captures that aren't saved anywhere will be deleted.") : "");
 
     // ---- Vorlagen

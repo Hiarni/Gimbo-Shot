@@ -242,12 +242,12 @@ public static class Ui
     }
 
     /// <summary>Kleine Rückfrage im Stil des Programms. Gibt die Nummer des Knopfs zurück, -1 bei Esc oder Schließen.</summary>
-    public static int Ask(Window owner, string title, string text, params string[] buttons) => Dialog(owner, title, Text(text), buttons);
+    public static int Ask(Window? owner, string title, string text, params string[] buttons) => Dialog(owner, title, Text(text), buttons);
 
-    public static int Dialog(Window owner, string title, FrameworkElement body, params string[] buttons)
+    public static int Dialog(Window? owner, string title, FrameworkElement body, params string[] buttons)
     {
         var result = -1;
-        var w = new Window { Owner = owner, Title = "Gimbo Shot", SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false };
+        var w = new Window { Owner = owner, Title = "Gimbo Shot", SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize, WindowStartupLocation = owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner, ShowInTaskbar = owner == null, Topmost = owner == null };
         Design.Dress(w);
         var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new(0, 22, 0, 0) };
         for (var i = 0; i < buttons.Length; i++)

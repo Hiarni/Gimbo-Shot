@@ -190,6 +190,8 @@ public sealed class GuideBar : TrayPane
         CloseOnce();
     }
 
+    internal bool Unsaved => _steps.Count > 0;
+
     /// <returns>false, wenn der Nutzer es sich anders überlegt hat.</returns>
     public bool Discard()
     {
@@ -221,6 +223,8 @@ public sealed class GuideWindow : Window
     private readonly TextBox _title = new() { FontSize = 18, FontWeight = FontWeights.SemiBold, Padding = new(10, 7, 10, 7) };
     private readonly Button _save;
     private bool _dirty = true, _busy;
+
+    internal bool Unsaved => _dirty && _steps.Count > 0;
 
     public GuideWindow(List<GuideStep> steps)
     {
@@ -258,7 +262,7 @@ public sealed class GuideWindow : Window
         };
         Closing += (_, e) =>
         {
-            if (!IsLoaded || !_dirty || _steps.Count == 0) return;
+            if (App.Ending || !IsLoaded || !_dirty || _steps.Count == 0) return;
             Activate();
             var a = Ui.Ask(this, L.T("Anleitung speichern?", "Save the guide?"), L.T("Sonst gehen die Schritte verloren.", "Otherwise the steps are lost."), L.T("Als PDF speichern", "Save as PDF"), L.T("Nicht speichern", "Don't save"), L.T("Abbrechen", "Cancel"));
             e.Cancel = a is -1 or 2 || a == 0 && !SavePdf();
