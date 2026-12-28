@@ -135,8 +135,54 @@ public class ElementTests
             // Vom zweiten Knopf aus alle gleichartigen
             view.Unmark();
             find.AskAlike(info.Handle, chain!.X, chain.Y, view.Raw!.Value);
-            LiveTests.Pump(() => view.Marked.Count == 2);
+            LiveTests.Pump(() => view.Marked.Count == 2, 20000);
             Assert.Equal(2, view.Marked.Count);
+        }
+        finally
+        {
+            w.Close();
+        }
+    });
+
+    // Ein Knopf, den Windows bei den ersten Fragen fälschlich als „nicht im Bild“ meldet
+    private sealed class Flaky : Button
+    {
+        public int Wrong;
+
+        protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+
+        private sealed class Peer(Flaky b) : System.Windows.Automation.Peers.ButtonAutomationPeer(b)
+        {
+            protected override string GetClassNameCore() => "Button";
+            protected override bool IsOffscreenCore() => b.Wrong > 0 && b.Wrong-- > 0;
+        }
+    }
+
+    [Theory]
+    [InlineData(2, 0), InlineData(0, 2), InlineData(2, 2)]
+    public void KurzFalschGemeldetesWirdTrotzdemGefunden(int asked, int other) => Wpf.Do(() =>
+    {
+        if (Grab.Everything.Width == 0) return;
+        Flaky a = new() { Width = 100, Height = 36, Margin = new(20) }, b = new() { Width = 60, Height = 36, Margin = new(20) };
+        var w = new Window { WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowActivated = false, ShowInTaskbar = false, Topmost = true, Background = Brushes.White, Width = 260, Height = 90, Left = 40, Top = 40, Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { a, b } } };
+        try
+        {
+            w.Show();
+            LiveTests.Pump(() => false, 300);
+            var h = new WindowInteropHelper(w).Handle;
+            Int32Rect[]? same = null;
+            using var find = new Elements(_ => { }, (_, r) => same = r);
+            Int32Rect At(Button x)
+            {
+                Point from = x.PointToScreen(new(0, 0)), to = x.PointToScreen(new(x.ActualWidth, x.ActualHeight));
+                return new((int)from.X, (int)from.Y, (int)(to.X - from.X), (int)(to.Y - from.Y));
+            }
+            var r = At(a);
+            (a.Wrong, b.Wrong) = (asked, other);
+            find.AskAlike(h, r.X + r.Width / 2, r.Y + r.Height / 2, r);
+            LiveTests.Pump(() => same != null, 20000);
+            Assert.Equal((0, 0), (a.Wrong, b.Wrong));
+            Assert.Equal([At(a), At(b)], same!.OrderBy(x => x.X));
         }
         finally
         {

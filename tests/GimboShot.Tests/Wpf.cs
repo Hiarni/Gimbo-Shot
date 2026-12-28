@@ -18,6 +18,8 @@ public static class Wpf
         var t = new System.Threading.Thread(() =>
         {
             d = Dispatcher.CurrentDispatcher;
+            // Über DirectX zeichnet WPF nichts, solange der Bildschirm aus ist oder als verdeckt gilt, auf GitHubs Rechnern auch zwischendurch
+            RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
             var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             app.InitializeComponent();
             L.Use("de");

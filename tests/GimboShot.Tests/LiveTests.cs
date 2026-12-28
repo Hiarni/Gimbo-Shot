@@ -22,12 +22,12 @@ public class LiveTests
         }
     }
 
-    /// <summary>Warten, bis das Testfenster wirklich auf dem Bildschirm steht: auf langsamen Rechnern dauert das nach Show noch. Bei ausgeschaltetem Bildschirm zeichnet Windows nichts.</summary>
+    /// <summary>Warten, bis das Testfenster wirklich auf dem Bildschirm steht: auf langsamen Rechnern dauert das nach Show noch.</summary>
     internal static void Shown(Window w, Color corner)
     {
         var seen = Colors.Transparent;
         Pump(() => Grab.Describe(new WindowInteropHelper(w).Handle) is { } i && (seen = Wpf.At(Grab.Pixels(new(i.Rect.X + 12, i.Rect.Y + 12, 1, 1), false), 0, 0)) == corner, 15000);
-        Assert.True(seen == corner, $"Testfenster nicht zu sehen (Bildschirm aus?), dort ist {seen}, vorn: {Grab.Windows().FirstOrDefault()?.Title}");
+        Assert.True(seen == corner, $"Testfenster nicht zu sehen, dort ist {seen}, vorn: {Grab.Windows().FirstOrDefault()?.Title}");
     }
 
     [Fact]

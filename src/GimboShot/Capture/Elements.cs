@@ -80,19 +80,45 @@ public sealed class Elements : IDisposable
     {
         try
         {
-            var path = Path(window, x, y);
-            // Von gleich großen Hüllen das eigentliche Bedienelement nehmen
-            if ((path.LastOrDefault(n => n.Rect.Equals(rect) && Whole.Contains(n.Type)) ?? path.LastOrDefault(n => n.Rect.Equals(rect))) is not { } model) return [];
+            Node? model = null;
+            for (var i = 0; i < 5 && !_stop; i++)
+            {
+                var path = Path(window, x, y);
+                // Von gleich großen Hüllen das eigentliche Bedienelement nehmen
+                model = path.LastOrDefault(n => n.Rect.Equals(rect) && Whole.Contains(n.Type)) ?? path.LastOrDefault(n => n.Rect.Equals(rect));
+                if (model != null) break;
+                Again();
+            }
+            if (model == null) return [];
             var name = model.Element.Cached.ClassName;
-            using (_cache.Activate())
-                return [.. AutomationElement.FromHandle(window).FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, model.Type)).Cast<AutomationElement>()
-                    .Where(e => !e.Cached.IsOffscreen && e.Cached.ClassName == name).Select(e => ToPixels(e.Cached.BoundingRectangle))
-                    .Where(r => r.Width >= 6 && Math.Abs(r.Height - rect.Height) <= 3).Distinct().Take(300)];
+            var found = new HashSet<Int32Rect>();
+            for (var i = 0; i < 3 && !_stop; i++)
+            {
+                var hidden = false;
+                using (_cache.Activate())
+                    foreach (AutomationElement e in AutomationElement.FromHandle(window).FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, model.Type)))
+                    {
+                        var r = ToPixels(e.Cached.BoundingRectangle);
+                        if (e.Cached.ClassName != name || r.Width < 6 || Math.Abs(r.Height - rect.Height) > 3) continue;
+                        if (!e.Cached.IsOffscreen) found.Add(r);
+                        else if (!found.Contains(r)) hidden = true;
+                    }
+                if (!hidden) break;
+                Again();
+            }
+            return [.. found.Take(300)];
         }
         catch (Exception e) when (Gone(e))
         {
             return [];
         }
+    }
+
+    /// <summary>Windows meldet Sichtbares manchmal für einen Augenblick als „nicht im Bild“: kurz warten und neu fragen.</summary>
+    private void Again()
+    {
+        _children.Clear();
+        Thread.Sleep(120);
     }
 
     private static Int32Rect ToPixels(Rect r)
