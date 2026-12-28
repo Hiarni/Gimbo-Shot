@@ -510,18 +510,25 @@ public partial class App : Application
         _quitting = true;
         try
         {
-            do
+            while (true)
             {
                 if (!await CloseAll()) return;
                 if (Windows.OfType<Video.VideoBar>().FirstOrDefault() is { } film)
                 {
+                    if (film.Finishing)
+                    {
+                        await film.Gone();
+                        await Task.Delay(100);
+                        continue; // jetzt ist das Videofenster offen und fragt
+                    }
                     if (!film.Discard()) return;
                     await film.Gone(); // sonst böte der nächste Start das Verworfene wieder an
                 }
                 if (Windows.OfType<GuideBar>().FirstOrDefault() is { } bar && !bar.Discard()) return;
                 await Settle(stop: true);
+                // Was inzwischen aufging, schlösse Shutdown, ohne auf „Abbrechen“ zu hören
+                if (!Windows.OfType<Window>().Any(w => w is EditorWindow or GuideWindow or GuideBar or Video.VideoWindow or Video.VideoBar)) break;
             }
-            while (Windows.OfType<Window>().Any(w => w is EditorWindow or GuideWindow or GuideBar or Video.VideoWindow or Video.VideoBar)); // Shutdown schlösse sie, ohne auf „Abbrechen“ zu hören
             _updateTimer.Stop();
             Keys?.Dispose();
             _tray?.Dispose();

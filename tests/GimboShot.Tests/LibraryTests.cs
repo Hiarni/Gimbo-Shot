@@ -454,16 +454,29 @@ public class LibraryTests
         Assert.All(again.Trash, t => Assert.Contains("bilder", t.Entry.Path)); // mit altem Ort
     });
 
-    [Fact]
-    public void AufraeumenHoertAufWennAbgeschaltet() => With((dir, lib) =>
+    [Theory]
+    [InlineData("aus")]
+    [InlineData("papierkorb")]
+    [InlineData("zurueckgesetzt")]
+    public void AufraeumenHoertAufWennGeaendert(string what) => With((dir, lib) =>
     {
         Put(dir, lib, "a.png", 100);
         Put(dir, lib, "b.png", 101);
         lib.Far = true;
-        var s = new Settings { HistoryDays = 30, DeleteOldFiles = true, KeepHistory = true, TrashMode = "own" };
-        var run = lib.Clean(s, Now);
-        s.DeleteOldFiles = false;
-        LiveTests.Pump(() => run.IsCompleted, 10000);
+        var s = new Settings { HistoryDays = 30, DeleteOldFiles = true, KeepHistory = true, TrashMode = "none" };
+        var before = App.Settings;
+        try
+        {
+            var run = lib.Clean(s, Now);
+            if (what == "aus") s.DeleteOldFiles = false;
+            else if (what == "papierkorb") s.TrashMode = "own";
+            else App.Settings = new();
+            LiveTests.Pump(() => run.IsCompleted, 10000);
+        }
+        finally
+        {
+            App.Settings = before;
+        }
         Assert.Equal(2, Directory.GetFiles(Path.Combine(dir, "bilder")).Length);
     });
 }

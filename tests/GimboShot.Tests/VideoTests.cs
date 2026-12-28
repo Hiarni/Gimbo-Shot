@@ -338,7 +338,7 @@ public class VideoTests
             p.Shown += (_, _) => clock.Start();
             p.Ended += () =>
             {
-                clock.Stop(); // nicht erst nach dem Warten: dort kann ein anderer Test dazwischenkommen
+                clock.Stop();
                 ended = true;
             };
             _ = p.Play(0.5, 2.5);
@@ -549,6 +549,8 @@ public class VideoTests
             var take = Takes.MaxBy(Directory.GetCreationTime)!;
             typeof(VideoWindow).GetField("_dirty", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(w, false);
             w.Close();
+            var gone = VideoWindow.Settled();
+            LiveTests.Pump(() => gone.IsCompleted, 16000);
             Assert.False(Directory.Exists(take));
         }
     });

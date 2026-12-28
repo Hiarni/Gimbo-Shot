@@ -420,7 +420,6 @@ public sealed class Library
     /// <param name="still">Gilt der Auftrag noch? Bei vielen Dateien auf einem Netzlaufwerk dauert er Minuten.</param>
     private async Task<List<Entry>> DeleteAll(List<Entry> list, string mode, Func<bool>? still = null)
     {
-        var written = DateTime.UtcNow;
         list = [.. list.Where(_leaving.Add)]; // schon unterwegs: nicht zweimal
         var failed = new List<Entry>();
         try
@@ -436,9 +435,7 @@ public sealed class Library
                 if (file != null) _data.Trash.Insert(0, new() { Entry = e, File = file, Deleted = DateTime.Now });
                 if (ok) _data.Entries.Remove(e);
                 else failed.Add(e);
-                if (!far || !_stopping && DateTime.UtcNow - written < TimeSpan.FromSeconds(1)) continue;
-                Write(); // ohne Changed: der Verlauf lüde sonst nach jeder Datei alle Vorschaubilder neu
-                written = DateTime.UtcNow;
+                if (far) Write(); // ohne Changed: der Verlauf lüde sonst nach jeder Datei alle Vorschaubilder neu
             }
         }
         finally
@@ -616,11 +613,11 @@ public sealed class Library
         var limit = now.AddDays(-s.HistoryDays);
         if (s is { DeleteOldFiles: true, KeepHistory: true })
         {
-            var days = s.HistoryDays;
+            var (days, mode, all) = (s.HistoryDays, s.TrashMode, App.Settings);
             var old = await Expired(days, now);
 
             // Inzwischen abgeschaltet oder eine andere Frist: dafür galt das Ja nicht
-            if (old.Count > 0) await DeleteAll(old, s.TrashMode, () => s is { DeleteOldFiles: true, KeepHistory: true } && s.HistoryDays == days);
+            if (old.Count > 0) await DeleteAll(old, mode, () => s is { DeleteOldFiles: true, KeepHistory: true } && s.HistoryDays == days && s.TrashMode == mode && App.Settings == all); // „Zurücksetzen“ tauscht sie ganz aus
             limit = now.AddDays(-s.HistoryDays);
         }
         // Was gerade nicht erreichbar oder gesperrt ist, soll das Aufräumen später noch finden

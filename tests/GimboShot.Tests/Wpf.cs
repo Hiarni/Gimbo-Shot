@@ -33,8 +33,20 @@ public static class Wpf
         return d!;
     }
 
-    public static void Do(Action a) => Thread.Invoke(a);
-    public static T Do<T>(Func<T> f) => Thread.Invoke(f);
+    private static readonly Lock One = new();
+
+    /// <summary>Einer nach dem anderen: Wartet ein Test, schöbe sich sonst ein anderer dazwischen, hielte seine Uhr auf und änderte die Einstellungen.</summary>
+    public static T Do<T>(Func<T> f)
+    {
+        if (Thread.CheckAccess()) return f();
+        lock (One) return Thread.Invoke(f);
+    }
+
+    public static void Do(Action a) => Do(() =>
+    {
+        a();
+        return true;
+    });
 
     public static BitmapSource Plain(int w, int h, Color c)
     {

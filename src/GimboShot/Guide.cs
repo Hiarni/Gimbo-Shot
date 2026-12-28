@@ -479,7 +479,7 @@ public sealed class GuideWindow : Window
     private async Task SaveAndClose()
     {
         await System.Windows.Threading.Dispatcher.Yield(); // Close() geht erst, wenn dieses Schließen abgebrochen ist
-        if (await SavePdf() && !_dirty) Close(); // ein inzwischen geöffneter Editor fragt noch
+        if (await SavePdf()) Close(); // was inzwischen geändert wurde, fragt noch einmal
     }
 
     private async Task<bool> SavePdf()
