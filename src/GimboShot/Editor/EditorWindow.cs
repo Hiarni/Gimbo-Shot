@@ -291,6 +291,7 @@ public sealed class EditorWindow : Window
             else if (s.Filter == Filter.Magnify) Add(L.T("Vergrößerung", "Zoom"), Ui.Range(2, 8, s.Amount, v => $"{v:0}×", v => Change("amount", x => x.Amount = v)));
             else if (s.Filter != Filter.Grayscale)
                 Add(s.Filter == Filter.Pixelate ? L.T("Kästchen", "Blocks") : L.T("Stärke", "Strength"), Ui.Range(s.Filter == Filter.Lighten ? 10 : 4, s.Filter == Filter.Lighten ? 90 : 40, s.Amount, v => $"{v:0}", v => Change("amount", x => x.Amount = v)));
+            if (s.Kind == Kind.Obscure) Add(null, Ui.Button("\uE72E", L.T("Von selbst suchen …", "Find automatically …"), () => _ = Redact()));
             return;
         }
         Add(s.HasText || s.Kind == Kind.Counter ? L.T("Schrift", "Text") : L.T("Linie", "Line"), new ColorButton(s.Stroke, false, L.T("Farbe", "Colour"), v => Change("stroke", x => x.Stroke = v)));
@@ -515,6 +516,54 @@ public sealed class EditorWindow : Window
         Fit();
     }
 
+    private bool _reading;
+
+    /// <summary>Mailadressen, Telefonnummern und Ähnliches suchen; abgedeckt wird nur, was im Fenster angehakt bleibt.</summary>
+    private async Task Redact()
+    {
+        if (_reading) return;
+        _reading = true;
+        try
+        {
+            EndText();
+            _info.Text = L.T("Text wird gelesen …", "Reading text …");
+            var revision = Doc.Revision;
+            var found = Secrets.In(await Reader.Lines(Doc.Flatten()));
+            ShowState();
+            // Inzwischen geändert oder geschlossen: die Stellen würden nicht mehr passen
+            if (!IsLoaded || Doc.Revision != revision) return;
+            if (found.Count == 0)
+            {
+                Ui.Ask(this, L.T("Nichts gefunden", "Nothing found"), L.T("Keine E-Mail-Adressen, Telefonnummern, IBANs, Kartennummern oder Netzwerkadressen erkannt. Namen und Passwörter sucht Gimbo Shot nicht, schau also selbst noch einmal hin.",
+                    "No email addresses, phone numbers, IBANs, card numbers or network addresses recognised. Gimbo Shot doesn't look for names or passwords, so check again yourself."), "OK");
+                return;
+            }
+            var (body, chosen) = RedactList(found);
+            var a = Ui.Dialog(this, L.T("Vertrauliches abdecken?", "Cover private data?"), body, L.T("Schwärzen", "Black out"), L.T("Verpixeln", "Pixelate"), L.T("Abbrechen", "Cancel"));
+            if (a is 0 or 1 && chosen() is { Count: > 0 } list) AddAll([.. list.Select(f => Secrets.Cover(f.Box, a == 0, Doc))], 0);
+        }
+        catch (Exception e) when (e is InvalidOperationException or COMException)
+        {
+            App.Log(e);
+            ShowState();
+            Ui.Ask(this, L.T("Das hat nicht geklappt", "That didn't work"), e.Message, "OK");
+        }
+        finally
+        {
+            _reading = false;
+        }
+    }
+
+    internal static (FrameworkElement Body, Func<List<Finding>> Chosen) RedactList(List<Finding> found)
+    {
+        var boxes = found.Select(f => new CheckBox { IsChecked = true, Margin = new(0, 2, 0, 2), Content = Ui.Across(
+            new TextBlock { Text = Secrets.Name(f.Kind), Width = 118 }.Res(TextBlock.ForegroundProperty, "Text2"), new TextBlock { Text = f.Text, MaxWidth = 240, TextTrimming = TextTrimming.CharacterEllipsis }) }).ToList();
+        var note = Ui.Text(L.T("Die Erkennung kann etwas übersehen, Namen und Passwörter sucht sie nicht. Schau das Bild vor dem Teilen selbst durch.", "Recognition can miss things and doesn't look for names or passwords. Check the image yourself before sharing."));
+        note.Margin = new(0, 12, 0, 0);
+        return (Ui.Down(new ScrollViewer { MaxHeight = 280, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = Ui.Down([.. boxes]) }, note),
+            () => [.. found.Where((_, i) => boxes[i].IsChecked == true)]);
+    }
+
     private ContextMenu EffectsMenu() => Ui.Menu(
         ("\uE7C5", L.T("Schatten", "Drop shadow"), null, () => Apply(Effects.Shadow, Effects.ShadowMargin)),
         ("\uE7E6", L.T("Abgerissener Rand", "Torn edge"), null, () => Apply(Effects.Torn, Effects.ShadowMargin)),
@@ -523,6 +572,8 @@ public sealed class EditorWindow : Window
         ("\uE7A1", L.T("Graustufen", "Greyscale"), null, () => Apply(Effects.Gray)),
         ("\uE793", L.T("Farben umkehren", "Invert colours"), null, () => Apply(Effects.Invert)),
         ("\uE706", L.T("Durchsichtiges weiß füllen", "Fill transparency with white"), null, () => Apply(ImageFiles.Opaque)),
+        (null, "-", null, null),
+        ("\uE72E", L.T("Vertrauliches schwärzen …", "Redact private data …"), L.T("Strg+R", "Ctrl+R"), () => _ = Redact()),
         (null, "-", null, null),
         ("\uE7AD", L.T("Nach links drehen", "Rotate left"), L.T("Strg+,", "Ctrl+,"), () => Turn(false)));
 
@@ -775,6 +826,7 @@ public sealed class EditorWindow : Window
             (true, false, Key.E) => () => _ = Export("mail"),
             (true, false, Key.T) => () => _ = Export("text"),
             (true, false, Key.O) => App.OpenImage,
+            (true, false, Key.R) => () => _ = Redact(),
             (true, false, Key.Z) => Undo,
             (true, false, Key.Y) or (true, true, Key.Z) => Redo,
             (true, _, Key.OemPeriod) => () => Turn(true),

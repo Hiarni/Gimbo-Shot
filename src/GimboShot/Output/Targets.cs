@@ -1,14 +1,11 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Runtime.InteropServices.WindowsRuntime;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using GimboShot.Editor;
 using Microsoft.Win32;
-using Windows.Graphics.Imaging;
-using Windows.Media.Ocr;
 
 namespace GimboShot.Output;
 
@@ -211,20 +208,8 @@ public static class Targets
         return true;
     }
 
-    /// <summary>Texterkennung von Windows, ganz ohne Internet; das Ergebnis liegt danach in der Zwischenablage.</summary>
-    public static async Task<string> Read(BitmapSource img)
-    {
-        var engine = OcrEngine.TryCreateFromUserProfileLanguages()
-            ?? throw new InvalidOperationException(L.T("In Windows ist keine Texterkennung installiert (Einstellungen › Zeit und Sprache › Sprache).", "Windows has no text recognition installed (Settings › Time & language › Language)."));
-        var max = (double)OcrEngine.MaxImageDimension / Math.Max(img.PixelWidth, img.PixelHeight);
-        var scale = Math.Min(max, 2); // Bildschirmschrift ist klein: doppelt so groß wird sie deutlich besser erkannt
-        var big = new FormatConvertedBitmap(new TransformedBitmap(ImageFiles.Opaque(img), new ScaleTransform(scale, scale)), PixelFormats.Bgra32, null, 0);
-        var px = new byte[big.PixelWidth * 4 * big.PixelHeight];
-        big.CopyPixels(px, big.PixelWidth * 4, 0);
-        using var soft = SoftwareBitmap.CreateCopyFromBuffer(px.AsBuffer(), BitmapPixelFormat.Bgra8, big.PixelWidth, big.PixelHeight, BitmapAlphaMode.Premultiplied);
-        var result = await engine.RecognizeAsync(soft);
-        return string.Join(Environment.NewLine, result.Lines.Select(l => l.Text));
-    }
+    public static async Task<string> Read(BitmapSource img) =>
+        string.Join(Environment.NewLine, (await Reader.Lines(img)).Select(l => string.Join(' ', l.Select(w => w.Text))));
 
     private static async Task<bool> Text(Shot shot)
     {

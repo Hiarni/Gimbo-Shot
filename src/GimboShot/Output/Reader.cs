@@ -1,0 +1,47 @@
+using System.Runtime.InteropServices.WindowsRuntime;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using GimboShot.Capture;
+using Windows.Graphics.Imaging;
+using Windows.Media.Ocr;
+
+namespace GimboShot.Output;
+
+/// <summary>Ein erkanntes Wort und seine Stelle im Bild.</summary>
+public sealed record Word(string Text, Rect Box);
+
+/// <summary>Texterkennung von Windows, ganz ohne Internet.</summary>
+public static class Reader
+{
+    /// <summary>Zeilen von oben nach unten. Hohe Bilder werden in Streifen gelesen, sonst müsste die Schrift dafür zu klein werden.</summary>
+    public static async Task<List<Word[]>> Lines(BitmapSource img)
+    {
+        var engine = OcrEngine.TryCreateFromUserProfileLanguages()
+            ?? throw new InvalidOperationException(L.T("In Windows ist keine Texterkennung installiert (Einstellungen › Zeit und Sprache › Sprache).", "Windows has no text recognition installed (Settings › Time & language › Language)."));
+        const int overlap = 120;
+        double max = OcrEngine.MaxImageDimension, scale = Math.Min(2, max / img.PixelWidth); // Bildschirmschrift ist klein: doppelt so groß wird sie deutlich besser erkannt
+        int strip = Math.Min(4000, (int)(max / scale)), step = strip - overlap, h = img.PixelHeight;
+        var opaque = ImageFiles.Opaque(img);
+        var lines = new List<Word[]>();
+        for (var top = 0; ; top += step)
+        {
+            var last = top + strip >= h;
+            var part = h <= strip ? opaque : Grab.Crop(opaque, new(0, top, img.PixelWidth, Math.Min(strip, h - top)));
+            var big = new FormatConvertedBitmap(new TransformedBitmap(part, new ScaleTransform(scale, scale)), PixelFormats.Bgra32, null, 0);
+            var px = new byte[big.PixelWidth * 4 * big.PixelHeight];
+            big.CopyPixels(px, big.PixelWidth * 4, 0);
+            using var soft = SoftwareBitmap.CreateCopyFromBuffer(px.AsBuffer(), BitmapPixelFormat.Bgra8, big.PixelWidth, big.PixelHeight, BitmapAlphaMode.Premultiplied);
+            foreach (var line in (await engine.RecognizeAsync(soft)).Lines)
+            {
+                var words = line.Words.Select(w => new Word(w.Text, new(w.BoundingRect.X / scale, w.BoundingRect.Y / scale + top, w.BoundingRect.Width / scale, w.BoundingRect.Height / scale))).ToArray();
+                if (words.Length == 0) continue;
+                // Im überlappenden Stück zählt jede Zeile nur in dem Streifen, in dem ihre Mitte weiter innen liegt
+                var mid = words.Average(w => w.Box.Y + w.Box.Height / 2);
+                if (top > 0 && mid < top + overlap / 2 || !last && mid >= top + step + overlap / 2) continue;
+                lines.Add(words);
+            }
+            if (last) return lines;
+        }
+    }
+}
