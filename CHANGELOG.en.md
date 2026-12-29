@@ -12,6 +12,37 @@
 
 </div>
 
+## 1.2.0
+
+- Fixed sizes when selecting: G switches to 16:9, 4:3, 1:1 or exact pixels such as 1280 × 720, you decide what is on the list
+- Video: every click gets a circle, and keyboard shortcuts can appear in the picture too
+- Video: pixelate areas, for the whole video or just for a time span
+- Guide lines in the editor: elements snap to edges and centres
+- Drag images from the editor, the history and the tray card into mail, chat or a folder
+- Captures of HDR screens with correct colours
+- WebP as an image format
+- Back up settings to a file and load them again, also on another PC; unknown programs in it only with your approval
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Shot@main/docs/badges/fix-en-10.svg" alt="10 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Video-8B5CF6?style=flat-square" alt="Video"></picture> | “This frame to the editor” takes exactly the frame on screen, also at the very end |
+| <picture><img src="https://img.shields.io/badge/Video-8B5CF6?style=flat-square" alt="Video"></picture> | If a trimmed version overwrites the saved full video, the window says so and asks before it is lost |
+| <picture><img src="https://img.shields.io/badge/Video-8B5CF6?style=flat-square" alt="Video"></picture> | Trimmed videos with a variable frame rate, such as from a phone, start with the frame that was visible there |
+| <picture><img src="https://img.shields.io/badge/Video-8B5CF6?style=flat-square" alt="Video"></picture> | If a video's picture starts after its sound, the sound before it is no longer missing after trimming |
+| <picture><img src="https://img.shields.io/badge/Selection-F59E0B?style=flat-square" alt="Selection"></picture> | With a square held by Shift, the frame no longer jumps when you move it with Space |
+| <picture><img src="https://img.shields.io/badge/Settings-0EA5E9?style=flat-square" alt="Settings"></picture> | “Reset” leaves history and recycle bin as they are, including their limits; old captures could disappear before |
+| <picture><img src="https://img.shields.io/badge/Settings-0EA5E9?style=flat-square" alt="Settings"></picture> | Hand-edited hotkeys that would block typing are no longer applied |
+| <picture><img src="https://img.shields.io/badge/Settings-0EA5E9?style=flat-square" alt="Settings"></picture> | An empty entry in a hand-edited file no longer causes trouble |
+| <picture><img src="https://img.shields.io/badge/Security-EF4444?style=flat-square" alt="Security"></picture> | A project file from someone else can no longer trigger a network connection through a colour or font |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | After an update from within the app, Windows shows the right version under “Installed apps” |
+
+</details>
+
 ## 1.1.1
 
 - The Print key now opens Gimbo Shot instead of the Windows Snipping Tool, with no change to Windows settings

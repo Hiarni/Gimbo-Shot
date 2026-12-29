@@ -12,6 +12,37 @@
 
 </div>
 
+## 1.2.0
+
+- Feste Größen beim Auswählen: mit G auf 16:9, 4:3, 1:1 oder genaue Pixel wie 1280 × 720, die Liste bestimmst du selbst
+- Video: Jeder Klick bekommt einen Kreis, auf Wunsch erscheinen auch Tastenkürzel im Bild
+- Video: Stellen verpixeln, für das ganze Video oder nur für eine Zeitspanne
+- Hilfslinien im Editor: Elemente rasten an Kanten und Mitten ein
+- Bilder aus Editor, Verlauf und der Karte im Infobereich mit der Maus in Mail, Chat oder Ordner ziehen
+- Aufnahmen von HDR-Bildschirmen mit richtigen Farben
+- WebP als Bildformat
+- Einstellungen als Datei sichern und wieder laden, auch auf einem anderen PC; fremde Programme darin nur mit deinem Ja
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Shot@main/docs/badges/fix-de-10.svg" alt="10 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Video-8B5CF6?style=flat-square" alt="Video"></picture> | „Dieses Bild in den Editor“ nimmt genau das Bild, das gerade zu sehen ist, auch ganz am Ende |
+| <picture><img src="https://img.shields.io/badge/Video-8B5CF6?style=flat-square" alt="Video"></picture> | Überschreibt eine gekürzte Fassung das gespeicherte ganze Video, sagt das Fenster es und fragt, bevor es verloren geht |
+| <picture><img src="https://img.shields.io/badge/Video-8B5CF6?style=flat-square" alt="Video"></picture> | Gekürzte Videos mit wechselnder Bildrate, etwa vom Handy, beginnen mit dem Bild, das an der Stelle zu sehen war |
+| <picture><img src="https://img.shields.io/badge/Video-8B5CF6?style=flat-square" alt="Video"></picture> | Beginnt das Bild eines Videos erst nach dem Ton, fehlt der Ton davor nach dem Kürzen nicht mehr |
+| <picture><img src="https://img.shields.io/badge/Auswahl-F59E0B?style=flat-square" alt="Auswahl"></picture> | Beim Quadrat mit Umschalt springt der Rahmen nicht mehr, wenn du ihn mit der Leertaste verschiebst |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-0EA5E9?style=flat-square" alt="Einstellungen"></picture> | „Zurücksetzen“ lässt Verlauf und Papierkorb samt ihren Fristen, wie sie sind; bisher konnten dabei alte Aufnahmen verschwinden |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-0EA5E9?style=flat-square" alt="Einstellungen"></picture> | Von Hand eingetragene Tasten, die beim Tippen stören würden, werden nicht mehr übernommen |
+| <picture><img src="https://img.shields.io/badge/Einstellungen-0EA5E9?style=flat-square" alt="Einstellungen"></picture> | Ein leerer Eintrag in einer von Hand geänderten Datei stört nicht mehr |
+| <picture><img src="https://img.shields.io/badge/Sicherheit-EF4444?style=flat-square" alt="Sicherheit"></picture> | Eine fremde Projektdatei kann über Farbe oder Schrift keine Verbindung ins Netz mehr auslösen |
+| <picture><img src="https://img.shields.io/badge/Updates-3B82F6?style=flat-square" alt="Updates"></picture> | Nach einem Update aus dem Programm zeigt Windows unter „Installierte Apps“ die richtige Version |
+
+</details>
+
 ## 1.1.1
 
 - Die Druck-Taste öffnet jetzt Gimbo Shot statt des Snipping Tools von Windows, ohne etwas in Windows umzustellen

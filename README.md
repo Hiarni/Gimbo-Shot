@@ -152,7 +152,7 @@ Beim Auswählen: Pfeiltasten rücken pixelweise, **Umschalt** hält ein Quadrat,
 | **QR-Codes** | Inhalt in die Zwischenablage, auch von Strichcodes; Links öffnen sich nur auf Klick |
 | **Speichern** | PNG, JPG, WebP, BMP, GIF, TIF; Dateiname aus Datum, Fenstertitel und Zähler, auch in Unterordner |
 | **Infobereich** | Linksklick: Aufnahme und letzte Bilder, Rechtsklick: Menü, Mittelklick: sofort ein Bereich |
-| **Einstellungen** | Als Datei sichern und wieder laden, auch auf einem anderen PC |
+| **Einstellungen** | Als Datei sichern und wieder laden, auch auf einem anderen PC; fremde Programme darin nur mit deinem Ja |
 
 <p align="center"><img src="docs/einstellungen.png" width="900" alt="Einstellungen, Karte im Infobereich und Auswahl nach der Aufnahme"></p>
 

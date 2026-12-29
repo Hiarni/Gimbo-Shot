@@ -152,7 +152,7 @@ While selecting: the arrow keys move pixel by pixel, **Shift** keeps a square, *
 | **QR codes** | Content to the clipboard, barcodes too; links only open when you click |
 | **Saving** | PNG, JPG, WebP, BMP, GIF, TIF; file name from date, window title and counter, subfolders included |
 | **Tray** | Left click: capture and recent pictures, right click: menu, middle click: a region right away |
-| **Settings** | Back up to a file and load again, also on another PC |
+| **Settings** | Back up to a file and load again, also on another PC; unknown programs in it only with your approval |
 
 <p align="center"><img src="docs/einstellungen.en.png" width="900" alt="Settings, tray card and the menu after a capture"></p>
 
