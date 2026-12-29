@@ -7,8 +7,14 @@ public sealed partial record Format(int W, int H, bool Exact)
 {
     public const string Usual = "16:9, 4:3, 1:1, 1920 × 1080, 1280 × 720";
 
-    [GeneratedRegex(@"^\s*(\d{1,5})\s*([:xX×*])\s*(\d{1,5})\s*$")]
+    [GeneratedRegex(@"^\s*([0-9]{1,5})\s*([:xX×*])\s*([0-9]{1,5})\s*$")]
     private static partial Regex Form();
+
+    [GeneratedRegex("(?<![0-9]),|,(?![0-9])|[;\n]")]
+    private static partial Regex Gap();
+
+    /// <summary>„16:9,4:3“ sind zwei, „2,35:1“ ist keines: die Teile zählen nur, wenn alle etwas heißen.</summary>
+    private static string[] Parts(string text) => text.Split(',') is var parts && parts.All(p => Form().IsMatch(p)) ? parts : [];
 
     public string Name => Exact ? $"{W} × {H}" : $"{W}:{H}";
 
@@ -16,7 +22,7 @@ public sealed partial record Format(int W, int H, bool Exact)
     public static List<Format> Read(string? text)
     {
         List<Format> list = [];
-        foreach (var part in (text ?? "").Split([',', ';', '\n']))
+        foreach (var part in Gap().Split(text ?? "").SelectMany(Parts))
             if (Form().Match(part) is { Success: true } m && int.Parse(m.Groups[1].Value) is > 0 and var w && int.Parse(m.Groups[3].Value) is > 0 and var h
                 && (m.Groups[2].Value != ":" ? w >= 3 && h >= 3 : Math.Max(w, h) <= 100 * Math.Min(w, h))
                 && new Format(w, h, m.Groups[2].Value != ":") is var f && !list.Contains(f) && list.Count < 12) list.Add(f);
