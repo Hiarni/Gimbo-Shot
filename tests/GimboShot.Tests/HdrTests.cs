@@ -58,9 +58,11 @@ public sealed class HdrTests
         {
             got = await Ffmpeg.Pipe(["-f", "rawvideo", "-pixel_format", "rgbaf16le", "-video_size", $"{w}x{h}", "-i", "pipe:0", "-vf", Hdr.Filter(white), "-frames:v", "1", "-pix_fmt", "bgra", "-f", "rawvideo", "pipe:1"], raw);
         }
-        catch (InvalidOperationException e) when (Environment.GetEnvironmentVariable("CI") != null && (e.Message.Contains("ulkan") || e.Message.Contains("placebo")))
+        catch (InvalidOperationException) when (Environment.GetEnvironmentVariable("CI") != null)
         {
-            return; // GitHubs Rechner haben keine Grafikkarte; das Programm nimmt dann den alten Weg
+            // GitHubs Rechner haben keine Grafikkarte; das Programm nimmt dann den alten Weg. Liegt es wirklich daran, geht auch der einfachste Aufruf nicht
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Ffmpeg.Pipe(["-f", "lavfi", "-i", "color=red:s=64x64", "-vf", "libplacebo=format=bgra", "-frames:v", "1", "-f", "rawvideo", "pipe:1"], default));
+            return;
         }
         var want = Hdr.ToScreen(raw, w, h, white);
         var worst = Enumerable.Range(0, w * h * 4).Where(i => i % 4 != 3).Max(i => Math.Abs(got[i] - want[i]));
