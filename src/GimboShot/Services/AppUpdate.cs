@@ -138,6 +138,39 @@ public static partial class AppUpdate
         }
     }
 
+    /// <summary>Datei laden und mit ihrer Prüfsumme vergleichen; der Fortschritt reicht bis 0,9.</summary>
+    internal static async Task Download(HttpClient http, Uri url, string file, string sha256, IProgress<double>? progress, CancellationToken ct, TimeSpan? patience = null)
+    {
+        try
+        {
+            using var resp = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            resp.EnsureSuccessStatusCode();
+            var total = resp.Content.Headers.ContentLength ?? -1;
+            await using var src = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            await using var dst = File.Create(file);
+            var buf = new byte[81920];
+            long got = 0;
+            int n;
+            // Das Zeitlimit des Clients gilt nur bis zu den Kopfzeilen: eine stumm abgerissene Verbindung würde ewig warten
+            using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            while (true)
+            {
+                idle.CancelAfter(patience ?? TimeSpan.FromSeconds(60));
+                if ((n = await src.ReadAsync(buf, idle.Token).ConfigureAwait(false)) == 0) break;
+                await dst.WriteAsync(buf.AsMemory(0, n), ct).ConfigureAwait(false);
+                got += n;
+                if (total > 0) progress?.Report(0.9 * got / total);
+            }
+        }
+        catch (OperationCanceledException e) when (!ct.IsCancellationRequested)
+        {
+            throw new InvalidOperationException(L.T("Die Verbindung ist beim Herunterladen abgerissen. Es wurde nichts geändert.", "The connection dropped during the download. Nothing was changed."), e);
+        }
+        await using var fs = File.OpenRead(file);
+        if (!Convert.ToHexString(await SHA256.HashDataAsync(fs, ct).ConfigureAwait(false)).Equals(sha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(L.T("Das heruntergeladene Update ist beschädigt (Prüfsumme stimmt nicht). Es wurde nichts geändert.", "The downloaded update is damaged (checksum mismatch). Nothing was changed."));
+    }
+
     /// <summary>Lädt das Update und legt die neue EXE als „…exe.new“ neben die laufende. Nichts wird ersetzt, wenn etwas nicht stimmt.</summary>
     public static async Task<string> PrepareAsync(HttpClient http, AppRelease release, string exePath, IProgress<double>? progress = null, CancellationToken ct = default, TimeSpan? patience = null)
     {
@@ -149,36 +182,10 @@ public static partial class AppUpdate
         var download = Path.Combine(dir, $".gimbo-update-{Guid.NewGuid().ToString("N")[..6]}.zip");
         try
         {
-            using (var resp = await http.GetAsync(release.ZipUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
-            {
-                resp.EnsureSuccessStatusCode();
-                var total = resp.Content.Headers.ContentLength ?? -1;
-                await using var src = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-                await using var dst = File.Create(download);
-                var buf = new byte[81920];
-                long got = 0;
-                int n;
-                // Das Zeitlimit des Clients gilt nur bis zu den Kopfzeilen: eine stumm abgerissene Verbindung würde ewig warten
-                using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                while (true)
-                {
-                    idle.CancelAfter(patience ?? TimeSpan.FromSeconds(60));
-                    if ((n = await src.ReadAsync(buf, idle.Token).ConfigureAwait(false)) == 0) break;
-                    await dst.WriteAsync(buf.AsMemory(0, n), ct).ConfigureAwait(false);
-                    got += n;
-                    if (total > 0) progress?.Report(0.9 * got / total);
-                }
-            }
             // ohne Prüfsumme von GitHub kein Update: lieber gar nicht als eine unbekannte Datei
             if (release.Sha256 is not { Length: 64 } expected)
                 throw new InvalidOperationException(L.T("GitHub liefert für dieses Update keine Prüfsumme. Es wurde nichts geändert.", "GitHub gives no checksum for this update. Nothing was changed."));
-            {
-                string actual;
-                await using (var fs = File.OpenRead(download)) actual = Convert.ToHexString(await SHA256.HashDataAsync(fs, ct).ConfigureAwait(false)).ToLowerInvariant();
-                if (actual != expected)
-                    throw new InvalidOperationException(L.T("Das heruntergeladene Update ist beschädigt (Prüfsumme stimmt nicht). Es wurde nichts geändert.",
-                                                            "The downloaded update is damaged (checksum mismatch). Nothing was changed."));
-            }
+            await Download(http, release.ZipUrl, download, expected, progress, ct, patience).ConfigureAwait(false);
             DeleteFile(newExe);
             using (var zip = ZipFile.OpenRead(download))
             {
@@ -195,11 +202,9 @@ public static partial class AppUpdate
             progress?.Report(1);
             return newExe;
         }
-        catch (Exception e)
+        catch
         {
             try { DeleteFile(newExe); } catch { }
-            if (e is OperationCanceledException && !ct.IsCancellationRequested)
-                throw new InvalidOperationException(L.T("Die Verbindung ist beim Herunterladen abgerissen. Es wurde nichts geändert.", "The connection dropped during the download. Nothing was changed."), e);
             throw;
         }
         finally

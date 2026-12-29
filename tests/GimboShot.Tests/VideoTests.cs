@@ -10,6 +10,7 @@ using NAudio.Wave;
 
 namespace GimboShot.Tests;
 
+[Collection("FFmpeg")] // einer stellt die Fassung um, während andere sie brauchen
 public class VideoTests
 {
     private static async Task With(Func<string, Task> test)

@@ -48,7 +48,7 @@ internal static class SelfCheck
         // Fenster einmal aufbauen: fehlende Stile oder DLLs fallen sonst erst beim Nutzer auf
         Design.Apply("dark");
         new EditorWindow(new Shot(img, "Test")).Measure(new(900, 600));
-        foreach (var p in new[] { "capture", "video", "history", "presets", "keys" }) new SettingsWindow(p).Measure(new(900, 600));
+        foreach (var p in new[] { "capture", "video", "history", "presets", "keys", "info" }) new SettingsWindow(p).Measure(new(900, 600));
         new HistoryWindow().Measure(new(900, 600));
         new CompareWindow(new Shot(img, "a"), new Shot(flat, "b")).Measure(new(900, 600));
         // Das eingebaute FFmpeg entpacken und einmal wirklich benutzen: Encoder, Filter, GIF
@@ -65,8 +65,7 @@ internal static class SelfCheck
                     Need(film is { Width: 320, Height: 200, HasSound: true }, "Video");
                     await film.Save(Path.Combine(dir, "b.gif"), new(true, 0.2, 0.8, "normal", 160, 10));
                     Need(App.Moves(Path.Combine(dir, "b.gif")), "GIF");
-                    var filters = await Video.Ffmpeg.Text("-filters");
-                    Need(filters.Contains(" gfxcapture ") && (await Video.Ffmpeg.Text("-devices")).Contains(" gdigrab "), "Bildschirmaufnahme fehlt in FFmpeg");
+                    await Video.FfmpegUpdate.Probe(await Video.Ffmpeg.Ready()); // nach demselben Maß wie später ein Update
                 }).GetAwaiter().GetResult();
             }
             finally

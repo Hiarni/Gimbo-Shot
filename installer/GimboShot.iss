@@ -108,6 +108,7 @@ Type: files; Name: "{app}\{#AppExe}.new"
 Type: files; Name: "{app}\.gimbo-update-*"
 ; Entpacktes FFmpeg (rund 200 MB). Eine unterbrochene Videoaufnahme daneben bleibt liegen
 Type: filesandordirs; Name: "{localappdata}\Gimbo Shot\ffmpeg"
+Type: filesandordirs; Name: "{localappdata}\Gimbo Shot\ffmpeg-update"
 Type: dirifempty; Name: "{localappdata}\Gimbo Shot\Aufnahme"
 Type: dirifempty; Name: "{localappdata}\Gimbo Shot"
 

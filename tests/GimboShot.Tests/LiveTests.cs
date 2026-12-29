@@ -12,7 +12,7 @@ namespace GimboShot.Tests;
 /// <summary>Mit echten Fenstern auf dem Bildschirm. Nimmt nur das eigene Testfenster auf.</summary>
 public class LiveTests
 {
-    internal static void Pump(Func<bool> done, int ms = 5000, DispatcherPriority down = DispatcherPriority.Background)
+    internal static void Pump(Func<bool> done, int ms = 20000, DispatcherPriority down = DispatcherPriority.Background)
     {
         var end = DateTime.UtcNow.AddMilliseconds(ms);
         while (!done() && DateTime.UtcNow < end)

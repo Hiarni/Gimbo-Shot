@@ -109,9 +109,15 @@ public partial class App : Application
         Dispatcher.BeginInvoke(Tidy, DispatcherPriority.ApplicationIdle);
         if (!Dev)
         {
-            _updateTimer.Tick += (_, _) => _ = CheckUpdate(automatic: true);
+            _updateTimer.Tick += (_, _) => Look();
             _updateTimer.Start();
-            _ = CheckUpdate(automatic: true);
+            Video.FfmpegUpdate.Tidy();
+            Look();
+            void Look()
+            {
+                _ = CheckUpdate(automatic: true);
+                _ = Video.FfmpegUpdate.Check(automatic: true);
+            }
         }
         Environment.CurrentDirectory = Environment.SystemDirectory; // nie Programme oder DLLs aus dem Ordner nehmen, aus dem gestartet wurde
         foreach (var f in files) Open(f);
@@ -391,7 +397,7 @@ public partial class App : Application
     }
 
     /// <summary>Offene Editoren, angeheftete Bilder oder eine laufende Aufnahme gingen beim Neustart verloren: warten.</summary>
-    private bool InUse(bool settings) => Shooter.Busy || Windows.OfType<Window>().Any(w => Holds(w, settings));
+    private bool InUse(bool settings) => Shooter.Busy || Video.FfmpegUpdate.Working || Windows.OfType<Window>().Any(w => Holds(w, settings));
 
     internal static bool Holds(Window w, bool settings) => w is EditorWindow or TargetMenu or PinWindow or Capture.Overlay or GuideBar or GuideWindow or CompareWindow or Video.VideoBar or Video.VideoWindow || settings && w is SettingsWindow or HistoryWindow;
 
@@ -482,6 +488,7 @@ public partial class App : Application
     private static async Task Settle(bool stop)
     {
         await Video.VideoWindow.Settled();
+        if (stop) await Video.FfmpegUpdate.Stop();
         await Library.Settled(stop);
     }
 

@@ -31,7 +31,7 @@ public static class Ffmpeg
         await One.WaitAsync();
         try
         {
-            return _exe = await Task.Run(() =>
+            return _exe = await Updated() ?? await Task.Run(() =>
             {
                 using var s = typeof(Ffmpeg).Assembly.GetManifestResourceStream(Bundle);
                 return s != null ? Path.Combine(Unpack(s, Path.Combine(LocalDir, "ffmpeg")), "ffmpeg.exe") : Installed();
@@ -43,6 +43,43 @@ public static class Ffmpeg
         }
     }
 
+    private static readonly Lazy<string?> InBundle = new(() =>
+    {
+        using var s = typeof(Ffmpeg).Assembly.GetManifestResourceStream(Bundle);
+        if (s == null) return null;
+        using var zip = new ZipArchive(s, ZipArchiveMode.Read);
+        return Named(zip);
+    });
+
+    /// <summary>Fassung des eingebauten Pakets, z. B. „8.0.1-full_build-shared“; null bei einer selbst gebauten Fassung.</summary>
+    public static string? BuiltVersion { get => field ?? InBundle.Value; internal set; }
+
+    /// <summary>Das nachgeladene neuere, solange es startet; sonst gilt das eingebaute.</summary>
+    private static async Task<string?> Updated()
+    {
+        if (FfmpegUpdate.Active is not { } name) return null;
+        var exe = Path.Combine(FfmpegUpdate.Root, name, "ffmpeg.exe");
+        try
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            if ((await Text(exe, "-version", limit.Token).ConfigureAwait(false)).StartsWith("ffmpeg version ")) return exe;
+            App.Log($"FFmpeg {name} startet nicht, es gilt das eingebaute");
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or OperationCanceledException)
+        {
+            App.Log(e);
+        }
+        return null;
+    }
+
+    /// <summary>Nach einem Wechsel der Fassung: beim nächsten Mal neu suchen und die Grafikkarte neu probieren.</summary>
+    internal static void Forget()
+    {
+        _exe = null;
+        _tested = false;
+        _hardware = null;
+    }
+
     /// <summary>Nur für selbst gebaute Fassungen ohne eingebautes Paket.</summary>
     private static string? Installed() =>
         new[] { Environment.GetEnvironmentVariable("FFMPEG_DIR") }.Concat((Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
@@ -52,11 +89,7 @@ public static class Ffmpeg
     internal static string Unpack(Stream bundle, string root)
     {
         using var zip = new ZipArchive(bundle, ZipArchiveMode.Read);
-        var version = "ffmpeg";
-        if (zip.GetEntry("version.txt") is { } v)
-            using (var r = new StreamReader(v.Open())) version = r.ReadToEnd().Trim();
-        var name = string.Concat(version.Select(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' ? c : '_')).Trim('.');
-        var target = Path.Combine(root, name.Length > 0 ? name : "ffmpeg");
+        var target = Path.Combine(root, Named(zip));
         var files = zip.Entries.Where(e => e.Name.Length > 0).ToList();
         bool Whole() => files.All(e => new FileInfo(Path.Combine(target, e.Name)) is { Exists: true } f && f.Length == e.Length);
         if (Whole()) return target;
@@ -66,16 +99,7 @@ public static class Ffmpeg
         {
             foreach (var e in files) e.ExtractToFile(Path.Combine(temp, e.Name));
             if (Directory.Exists(target)) Directory.Delete(target, true);
-            for (var i = 0; ; i++)
-                try
-                {
-                    Directory.Move(temp, target);
-                    break;
-                }
-                catch (Exception e) when (i < 25 && e is IOException or UnauthorizedAccessException && !Whole())
-                {
-                    Thread.Sleep(200); // der Virenscanner sieht sich die frischen Dateien noch an
-                }
+            Move(temp, target, Whole);
         }
         catch
         {
@@ -88,6 +112,31 @@ public static class Ffmpeg
             try { Directory.Delete(d, true); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         return target;
+    }
+
+    /// <summary>Name der Fassung aus version.txt, zugleich ihr Ordner.</summary>
+    private static string Named(ZipArchive zip)
+    {
+        var version = "";
+        if (zip.GetEntry("version.txt") is { } v)
+            using (var r = new StreamReader(v.Open())) version = r.ReadToEnd().Trim();
+        var name = string.Concat(version.Select(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' ? c : '_')).Trim('.');
+        return name.Length > 0 ? name : "ffmpeg";
+    }
+
+    /// <summary>Der Virenscanner sieht sich frisch entpackte Dateien noch an: bis zu fünf Sekunden lang wieder versuchen.</summary>
+    internal static void Move(string from, string to, Func<bool>? done = null)
+    {
+        for (var i = 0; ; i++)
+            try
+            {
+                Directory.Move(from, to);
+                return;
+            }
+            catch (Exception e) when (i < 25 && e is IOException or UnauthorizedAccessException && done?.Invoke() != true)
+            {
+                Thread.Sleep(200);
+            }
     }
 
     public static ProcessStartInfo Start(string exe, IEnumerable<string> args)
@@ -127,9 +176,11 @@ public static class Ffmpeg
     [DllImport("kernel32.dll")] private static extern bool AssignProcessToJobObject(nint job, nint process);
 
     /// <summary>Lässt FFmpeg laufen; Fortschritt in Sekunden des Ergebnisses. Ein Fehler wird zur Ausnahme mit den letzten Zeilen.</summary>
-    public static async Task Run(IEnumerable<string> args, Action<double>? progress = null, CancellationToken stop = default)
+    public static async Task Run(IEnumerable<string> args, Action<double>? progress = null, CancellationToken stop = default) => await Run(await Ready(), args, progress, stop);
+
+    internal static async Task Run(string exe, IEnumerable<string> args, Action<double>? progress = null, CancellationToken stop = default)
     {
-        using var p = Launch(Start(await Ready(), ["-hide_banner", "-loglevel", "error", "-nostdin", "-progress", "pipe:1", .. args]))!;
+        using var p = Launch(Start(exe, ["-hide_banner", "-loglevel", "error", "-nostdin", "-progress", "pipe:1", .. args]))!;
         var errors = p.StandardError.ReadToEndAsync(CancellationToken.None);
         try
         {
@@ -146,13 +197,21 @@ public static class Ffmpeg
     }
 
     /// <summary>Was FFmpeg über sich selbst sagt, z. B. „-filters“.</summary>
-    internal static async Task<string> Text(string question)
+    internal static async Task<string> Text(string exe, string question, CancellationToken stop = default)
     {
-        using var p = Launch(Start(await Ready(), ["-hide_banner", question]));
-        _ = p.StandardError.ReadToEndAsync();
-        var t = await p.StandardOutput.ReadToEndAsync();
-        await p.WaitForExitAsync();
-        return t;
+        using var p = Launch(Start(exe, ["-hide_banner", question]));
+        _ = p.StandardError.ReadToEndAsync(CancellationToken.None);
+        try
+        {
+            var t = await p.StandardOutput.ReadToEndAsync(stop);
+            await p.WaitForExitAsync(stop);
+            return t;
+        }
+        catch (OperationCanceledException)
+        {
+            Kill(p);
+            throw;
+        }
     }
 
     internal static double? Seconds(string line) =>

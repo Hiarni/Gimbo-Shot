@@ -61,6 +61,7 @@ public sealed class TrayMenu : TrayPane
         Glyph("\uE713", L.T("Einstellungen", "Settings"), () => App.Me.ShowSettings());
         if (App.Updating) Glyph("\uE896", L.T("Update wird installiert …", "Installing update …"), () => { });
         else if (App.Update is { } u) Glyph("\uE896", L.T($"Update {u.VersionText} installieren", $"Install update {u.VersionText}"), () => _ = App.Me.InstallUpdate());
+        if (Video.FfmpegUpdate.Asks) Glyph("\uE896", L.T($"FFmpeg {Video.FfmpegUpdate.Offer!.Version} installieren …", $"Install FFmpeg {Video.FfmpegUpdate.Offer.Version} …"), () => Video.FfmpegUpdate.Ask(null));
         Glyph("\uE7E8", L.T("Beenden", "Quit"), App.Me.Quit);
         Body = new ScrollViewer { Content = p, MaxHeight = SystemParameters.WorkArea.Height - 24, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false }; // mit Vorlagen auf kleinen Bildschirmen
         Loaded += (_, _) =>
@@ -141,13 +142,20 @@ public sealed class Flyout : TrayPane
         folder.Children.Add(where);
         p.Children.Add(new Border { Style = Ui.Style("Card"), Margin = new(12, 8, 12, 12), Padding = new(10), Child = folder });
 
-        if (App.Update is { } u)
+        void Offer(string text, Action run)
         {
-            var b = Ui.Button("\uE896", L.T($"Update {u.VersionText} installieren", $"Install update {u.VersionText}"), () => _ = App.Me.InstallUpdate(), "Link");
+            var b = Ui.Button("\uE896", text, run, "Link");
             b.Margin = new(14, 0, 14, 10);
             b.HorizontalAlignment = HorizontalAlignment.Left;
             p.Children.Add(b);
         }
+        if (App.Update is { } u) Offer(L.T($"Update {u.VersionText} installieren", $"Install update {u.VersionText}"), () => _ = App.Me.InstallUpdate());
+        if (Video.FfmpegUpdate.Asks)
+            Offer(L.T($"FFmpeg {Video.FfmpegUpdate.Offer!.Version} installieren …", $"Install FFmpeg {Video.FfmpegUpdate.Offer.Version} …"), () =>
+            {
+                CloseOnce();
+                Video.FfmpegUpdate.Ask(null);
+            });
 
         var foot = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new(10) };
         void Foot(string g, string t, Thickness m, Action run)
@@ -280,7 +288,7 @@ public sealed class Toast : TrayPane
     private static readonly List<Toast> Stack = [];
     private readonly DispatcherTimer _timer;
 
-    private Toast(BitmapSource? image, string title, string text, string? path, bool error, Action? click, Uri? link) : base(364)
+    private Toast(BitmapSource? image, string title, string text, string? path, bool error, Action? click, Uri? link, (string Name, Action Run)[]? actions) : base(364)
     {
         CloseOnDeactivate = false;
         ShowActivated = false;
@@ -314,6 +322,12 @@ public sealed class Toast : TrayPane
             open.HorizontalAlignment = HorizontalAlignment.Left;
             body.Children.Add(open);
         }
+        if (actions != null)
+        {
+            var row = Ui.Across([.. actions.Select(a => Ui.Button(null, a.Name, () => Go(a.Run), "Link"))]);
+            row.Margin = new(-5, 3, 0, -3);
+            body.Children.Add(row);
+        }
         d.Children.Add(body);
         var p = Ui.Down(Ui.BrandLine(), d);
         if (click != null)
@@ -329,7 +343,7 @@ public sealed class Toast : TrayPane
             Native.SetWindowLong(h, -20, Native.GetWindowLong(h, -20) | 0x08000000 | 0x80 /* NOACTIVATE, TOOLWINDOW */);
             Native.SetWindowDisplayAffinity(h, 0x11 /* EXCLUDEFROMCAPTURE */);
         };
-        _timer = new() { Interval = TimeSpan.FromSeconds(error || click != null || link != null ? 10 : 5) };
+        _timer = new() { Interval = TimeSpan.FromSeconds(actions != null ? 20 : error || click != null || link != null ? 10 : 5) };
         _timer.Tick += (_, _) =>
         {
             if (!IsMouseOver) CloseOnce();
@@ -361,11 +375,11 @@ public sealed class Toast : TrayPane
         }
     }
 
-    public static void Show(BitmapSource? image, string title, string text, string? path, bool error = false, Action? click = null, Uri? link = null, bool routine = false)
+    public static void Show(BitmapSource? image, string title, string text, string? path, bool error = false, Action? click = null, Uri? link = null, bool routine = false, (string Name, Action Run)[]? actions = null)
     {
         // Abschalten lässt sich nur die Bestätigung nach dem Speichern oder Kopieren, nicht ein Ergebnis oder ein Problem
         if (routine && !App.Settings.Notify) return;
-        var t = new Toast(image, title, text, path, error, click, link);
+        var t = new Toast(image, title, text, path, error, click, link, actions);
         Stack.Add(t);
         t.Show();
         while (Stack.Count > 3) Stack[0].CloseOnce();

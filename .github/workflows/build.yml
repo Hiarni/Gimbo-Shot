@@ -190,6 +190,7 @@ jobs:
           Start-Sleep -Seconds 5
           Wait-For { (Get-Running).Count -gt 0 } 'Programm läuft nicht'
           Set-Content "$exe.old" 'alt'
+          New-Item -ItemType Directory "$env:LOCALAPPDATA\Gimbo Shot\ffmpeg-update\9.9" -Force | Out-Null # nachgeladenes FFmpeg
           Set-Content "$app\.gimbo-update-test.zip" 'halber Download'
 
           $p = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
@@ -199,7 +200,7 @@ jobs:
           catch { throw "Programmordner bleibt liegen: $((Get-ChildItem $app -ErrorAction SilentlyContinue).Name -join ', ')" }
           if ((Get-Running).Count -gt 0) { throw 'Programm läuft nach der Deinstallation weiter' }
           if (Test-Path 'HKCU:\Software\Classes\.gimboshot') { throw 'Dateizuordnung bleibt liegen' }
-          if (Test-Path "$env:LOCALAPPDATA\Gimbo Shot\ffmpeg") { throw 'Entpacktes FFmpeg bleibt liegen' }
+          if (Test-Path "$env:LOCALAPPDATA\Gimbo Shot\ffmpeg*") { throw 'Entpacktes FFmpeg bleibt liegen' }
           if (Test-Path $menu) { throw 'Startmenü-Eintrag bleibt liegen' }
           if (Get-Autostart) { throw 'Autostart-Eintrag bleibt liegen' }
           'Setup, Start und Deinstallation in Ordnung, nichts bleibt liegen'

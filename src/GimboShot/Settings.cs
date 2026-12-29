@@ -114,6 +114,15 @@ public sealed class Settings
 
     public bool AutoUpdate { get; set; } = true;
 
+    /// <summary>Täglich nach neuem FFmpeg sehen; installiert wird nur nach Rückfrage.</summary>
+    public bool FfmpegCheck { get; set; } = true;
+    /// <summary>Ordnername des nachgeladenen FFmpeg; leer: das eingebaute.</summary>
+    public string FfmpegUpdate { get; set; } = "";
+    public string FfmpegPrevious { get; set; } = "";
+    public string FfmpegSkipped { get; set; } = "";
+    public string FfmpegRolledBack { get; set; } = "";
+    public DateTime FfmpegLaterUntil { get; set; }
+
     public static bool FirstStart => !File.Exists(FileName);
 
     public static Settings Load() => Load(FileName);
@@ -136,7 +145,7 @@ public sealed class Settings
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 App.Log(e);
-                return Careful(new() { Unread = true, AutoUpdate = false }); // die Datei ist gesund, nur nicht zu lesen: Standardwerte für jetzt, aber nie darüberschreiben
+                return Careful(new() { Unread = true, AutoUpdate = false, FfmpegCheck = false }); // die Datei ist gesund, nur nicht zu lesen: Standardwerte für jetzt, aber nie darüberschreiben
             }
             catch
             {
@@ -172,6 +181,11 @@ public sealed class Settings
         VideoCountdown = Math.Clamp(VideoCountdown, 0, 10);
         GifWidth = Math.Clamp(GifWidth, 100, 9999);
         GifFps = Math.Clamp(GifFps, 1, 50);
+        FfmpegUpdate = Name(FfmpegUpdate);
+        FfmpegPrevious = Name(FfmpegPrevious);
+        FfmpegSkipped ??= "";
+        FfmpegRolledBack ??= "";
+        static string Name(string? s) => s != null && Video.FfmpegUpdate.IsName(s) ? s : "";
         Styles ??= [];
         RecentColors ??= [];
         if (string.IsNullOrWhiteSpace(Folder)) Folder = d.Folder;

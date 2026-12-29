@@ -65,10 +65,14 @@ public sealed class SettingsWindow : Window
         root.Children.Add(_view);
         Content = root;
         App.UpdateChanged += OnUpdate;
+        Video.FfmpegUpdate.Changed += OnUpdate;
+        Video.FfmpegUpdate.Moved += OnMoved;
         Activated += OnActivated;
         Closed += (_, _) =>
         {
             App.UpdateChanged -= OnUpdate;
+            Video.FfmpegUpdate.Changed -= OnUpdate;
+            Video.FfmpegUpdate.Moved -= OnMoved;
             S.Save();
         };
         Go(page ?? "capture");
@@ -80,6 +84,13 @@ public sealed class SettingsWindow : Window
     {
         if (_page == "info") Open("info");
     });
+
+    private TextBlock? _moves;
+
+    private void OnMoved()
+    {
+        if (_moves != null) _moves.Text = FfmpegState().Text;
+    }
 
     // Greenshot beendet oder Windows-Einstellung geändert: die Tasten beim Zurückkommen neu versuchen
     private void OnActivated(object? sender, EventArgs e)
@@ -686,25 +697,20 @@ public sealed class SettingsWindow : Window
 
     private IEnumerable<UIElement> Info()
     {
-        var badge = new TextBlock { FontSize = 12, FontWeight = FontWeights.SemiBold };
+
         var (state, text) = App.UpdateWaits ? (true, L.T("wartet, bis Editoren und angeheftete Bilder zu sind", "waiting for editors and pinned images to close"))
             : App.Updating ? (true, L.T("wird installiert …", "installing …"))
             : App.UpdateError != null ? (false, App.UpdateError)
             : App.Update is { } u ? (true, L.T($"{u.VersionText} ist da", $"{u.VersionText} is available"))
             : App.UpdateChecked is { } t ? (false, L.T($"aktuell, geprüft {t:HH:mm}", $"up to date, checked {t:HH:mm}")) : (false, L.T("noch nicht geprüft", "not checked yet"));
-        badge.Text = text;
-        badge.SetResourceReference(TextBlock.ForegroundProperty, state ? "Link1" : "Text2");
-        badge.VerticalAlignment = VerticalAlignment.Center;
-        badge.TextWrapping = TextWrapping.Wrap;
-        badge.MaxWidth = 230;
-        badge.Margin = new(0, 0, 12, 0);
         var act = App.Update != null
             ? Ui.Button("\uE896", L.T("Installieren", "Install"), () => _ = App.Me.InstallUpdate(), "Primary")
             : Ui.Button(null, L.T("Jetzt prüfen", "Check now"), () => _ = App.Me.CheckUpdate());
         act.IsEnabled = !App.Updating;
         yield return Ui.Group(L.T("Programm-Update", "Program update"),
-            Ui.Row("\uE895", "Version " + Version, null, Ui.Across(badge, act)),
+            Ui.Row("\uE895", "Version " + Version, null, Ui.Across(Badge(text, state), act)),
             Ui.Row("\uE777", L.T("Automatisch aktualisieren", "Update automatically"), L.T("Prüft alle 6 Stunden bei GitHub und wartet, bis kein Bild offen ist", "Checks GitHub every 6 hours and waits until no image is open"), Sw(S.AutoUpdate, v => S.AutoUpdate = v)));
+        yield return FfmpegGroup();
 
         var notes = ChangelogNotes.Load();
         if (notes.Count > 0)
@@ -724,6 +730,42 @@ public sealed class SettingsWindow : Window
                 Directory.CreateDirectory(Settings.Dir);
                 Start(Settings.Dir);
             })));
+    }
+
+    private static TextBlock Badge(string text, bool strong) => new TextBlock
+    {
+        Text = text, FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 230, Margin = new(0, 0, 12, 0),
+    }.Res(TextBlock.ForegroundProperty, strong ? "Link1" : "Text2");
+
+    private static (bool Strong, string Text) FfmpegState() =>
+        Video.FfmpegUpdate.Waiting ? (true, L.T("wartet, bis kein Video mehr offen ist", "waiting until no video is open"))
+        : Video.FfmpegUpdate.Working ? (true, Video.FfmpegUpdate.Progress < 0.9 ? L.T($"wird geladen … {Video.FfmpegUpdate.Progress / 0.9:P0}", $"downloading … {Video.FfmpegUpdate.Progress / 0.9:P0}") : L.T("wird ausprobiert …", "trying it out …"))
+        : Video.FfmpegUpdate.Checking ? (false, L.T("sieht nach …", "checking …"))
+        : Video.FfmpegUpdate.Error is { } e ? (false, e)
+        : Video.FfmpegUpdate.Offer is { } o ? (true, L.T($"{o.Version} ist da", $"{o.Version} is available"))
+        : Video.FfmpegUpdate.Checked is { } t ? (false, L.T($"aktuell, geprüft {t:HH:mm}", $"up to date, checked {t:HH:mm}")) : (false, L.T("noch nicht geprüft", "not checked yet"));
+
+    /// <summary>Das eingebaute FFmpeg: Fassung, Update und Rückweg.</summary>
+    private FrameworkElement FfmpegGroup()
+    {
+        _ = Video.FfmpegUpdate.Look();
+        var (strong, text) = FfmpegState();
+        _moves = Badge(text, strong);
+        var act = Video.FfmpegUpdate.Working ? Ui.Button(null, L.T("Abbrechen", "Cancel"), () => _ = Video.FfmpegUpdate.Stop())
+            : Video.FfmpegUpdate.Offer != null ? Ui.Button("\uE896", L.T("Installieren", "Install"), () => Video.FfmpegUpdate.Ask(this), "Primary")
+            : Ui.Button(null, L.T("Jetzt prüfen", "Check now"), () => _ = Video.FfmpegUpdate.Check());
+        act.IsEnabled = !Video.FfmpegUpdate.Checking;
+        var built = Video.FfmpegUpdate.Number(Video.Ffmpeg.BuiltVersion);
+        var from = Video.FfmpegUpdate.Active == null ? built == null ? L.T("Vom PC, macht die Videos", "From this PC, makes the videos") : L.T("Eingebaut, macht die Videos", "Built in, makes the videos")
+            : L.T("Nachgeladen, macht die Videos", "Downloaded, makes the videos") + (built == null ? "" : L.T($". Eingebaut ist {built}", $". Built in: {built}"));
+        return Ui.Group(L.T("FFmpeg-Update", "FFmpeg update"),
+            Ui.Row("\uE714", ("FFmpeg " + Video.FfmpegUpdate.Current).Trim(), from, Ui.Across(_moves, act)),
+            Video.FfmpegUpdate.CanGoBack ? Ui.Row("\uE7A7", L.T("Zurück zur vorigen Fassung", "Back to the previous version"), L.T("Falls Videos seit dem Update nicht mehr gelingen", "If videos no longer work since the update"), Ui.Button(null, L.T("Zurückstellen", "Switch back"), () =>
+            {
+                if (Video.FfmpegUpdate.InUse()) Ui.Ask(this, L.T("Gerade ist ein Video offen", "A video is open right now"), L.T("Schließe es zuerst, es braucht noch die jetzige Fassung.", "Close it first, it still needs the current version."), "OK");
+                else Video.FfmpegUpdate.GoBack();
+            })) : null,
+            Ui.Row("\uE777", L.T("Täglich nach neuem FFmpeg sehen", "Look for a new FFmpeg every day"), L.T("Installiert wird nur, wenn du zustimmst", "It is only installed if you agree"), Sw(S.FfmpegCheck, v => S.FfmpegCheck = v)));
     }
 
     private static void Start(string what)
