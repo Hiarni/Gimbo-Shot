@@ -12,6 +12,22 @@
 
 </div>
 
+## 1.1.1
+
+- The Print key now opens Gimbo Shot instead of the Windows Snipping Tool, with no change to Windows settings
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Shot@main/docs/badges/fix-en-2.svg" alt="2 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Keys-B87333?style=flat-square" alt="Keys"></picture> | When you set a shortcut in the settings, the Print key reaches the field instead of opening the Snipping Tool |
+| <picture><img src="https://img.shields.io/badge/Keys-B87333?style=flat-square" alt="Keys"></picture> | If another program only holds Alt, Ctrl or Shift + Print, the notice no longer names the Snipping Tool |
+
+</details>
+
 ## 1.1.0
 
 - Record the screen as a video: a region, a window or everything, with PC sound and microphone

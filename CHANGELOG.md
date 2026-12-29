@@ -12,6 +12,22 @@
 
 </div>
 
+## 1.1.1
+
+- Die Druck-Taste öffnet jetzt Gimbo Shot statt des Snipping Tools von Windows, ohne etwas in Windows umzustellen
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Shot@main/docs/badges/fix-de-2.svg" alt="2 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Tasten-B87333?style=flat-square" alt="Tasten"></picture> | Beim Festlegen einer Taste in den Einstellungen kommt Druck im Feld an, statt das Snipping Tool zu öffnen |
+| <picture><img src="https://img.shields.io/badge/Tasten-B87333?style=flat-square" alt="Tasten"></picture> | Belegt ein anderes Programm nur Alt, Strg oder Umschalt + Druck, nennt der Hinweis nicht mehr das Snipping Tool |
+
+</details>
+
 ## 1.1.0
 
 - Bildschirm als Video aufnehmen: Bereich, Fenster oder alles, mit Ton vom PC und Mikrofon
