@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using GimboShot.Editor;
 
@@ -169,8 +170,8 @@ public sealed class Settings
     internal Settings Checked()
     {
         var d = new Settings();
-        Targets ??= d.Targets;
-        Apps ??= [];
+        Targets = Targets == null ? d.Targets : [.. Targets.OfType<string>()];
+        Apps = [.. (Apps ?? []).OfType<ExternalApp>().Where(a => a is { Name: not null, Exe: not null, Args: not null })];
         Presets = [.. (Presets ?? []).OfType<Preset>().Select(p => p.Checked())];
         HistoryDays = Math.Clamp(HistoryDays, 0, 3650);
         HistoryMax = Math.Clamp(HistoryMax, 10, 5000);
@@ -219,6 +220,69 @@ public sealed class Settings
         {
             App.Log(e); // eine Aufnahme darf nicht daran scheitern, dass die Einstellungen gerade gesperrt sind
         }
+    }
+
+    // ---- Sichern und laden
+
+    private const string Mark = "Gimbo Shot";
+
+    /// <summary>Alle Einstellungen als Datei, auch für einen anderen PC: Ordner im eigenen Benutzerprofil stehen darin als %USERPROFILE%.</summary>
+    public void Export(string file)
+    {
+        var o = JsonSerializer.SerializeToNode(this, Json)!.AsObject();
+        foreach (var n in OnlyHere) o.Remove(n);
+        Paths(o, p => p.StartsWith(Home + "\\", StringComparison.OrdinalIgnoreCase) ? "%USERPROFILE%" + p[Home.Length..] : p);
+        o.Insert(0, "App", Mark);
+        var tmp = file + ".tmp";
+        File.WriteAllText(tmp, o.ToJsonString(Json));
+        File.Move(tmp, file, true);
+    }
+
+    /// <summary>Gesicherte Einstellungen, geprüft und vollständig; eine fremde oder kaputte Datei wird zur Ausnahme, geändert wird hier nichts.</summary>
+    /// <param name="now">Was nur zu diesem PC gehört, bleibt von hier.</param>
+    public static Settings Import(string file, Settings now)
+    {
+        InvalidOperationException Wrong() => new(L.T("Das ist keine Sicherung von Gimbo Shot. Es wurde nichts geändert.", "This is not a Gimbo Shot backup. Nothing was changed."));
+        try
+        {
+            if (new FileInfo(file).Length > 20 << 20 || JsonNode.Parse(File.ReadAllText(file)) is not JsonObject o || o["App"] is not JsonValue v || !v.TryGetValue<string>(out var app) || app != Mark) throw Wrong();
+            var mine = JsonSerializer.SerializeToNode(now, Json)!.AsObject();
+            foreach (var n in OnlyHere)
+            {
+                o.Remove(n);
+                if (mine[n] is { } own) o[n] = own.DeepClone();
+            }
+            Paths(o, p => p.StartsWith("%USERPROFILE%", StringComparison.OrdinalIgnoreCase) ? Home + p["%USERPROFILE%".Length..] : p);
+            var s = (o.Deserialize<Settings>(Json) ?? throw Wrong()).Checked();
+            // Laufwerk des anderen PCs gibt es hier nicht: dann der gewohnte Ordner
+            if (Path.GetPathRoot(s.Folder) is not { Length: > 0 } root || !Directory.Exists(root)) s.Folder = new Settings().Folder;
+            return s;
+        }
+        catch (Exception e) when (e is JsonException or ArgumentException or FormatException)
+        {
+            throw Wrong();
+        }
+    }
+
+    /// <summary>Stand vor dem Laden, falls es ein Fehlgriff war.</summary>
+    public static string BeforeImport => Path.Combine(Dir, "settings.vor-wiederherstellung.json");
+
+    private static readonly string Home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+    private static readonly string[] OnlyHere =
+        [nameof(LastRegion), nameof(History), nameof(Counter), nameof(EditorWidth), nameof(EditorHeight), nameof(EditorMaximized), nameof(FfmpegUpdate), nameof(FfmpegPrevious), nameof(FfmpegSkipped), nameof(FfmpegRolledBack), nameof(FfmpegLaterUntil), nameof(FfmpegTold)];
+
+    private static void Paths(JsonObject o, Func<string, string> turn)
+    {
+        void One(JsonNode? n, string key)
+        {
+            if (n is JsonObject x && x[key] is JsonValue v && v.TryGetValue<string>(out var p)) x[key] = turn(p);
+        }
+        One(o, nameof(Folder));
+        if (o[nameof(Presets)] is JsonArray presets)
+            foreach (var p in presets) One(p, nameof(Preset.Folder));
+        if (o[nameof(Apps)] is JsonArray apps)
+            foreach (var a in apps) One(a, nameof(ExternalApp.Exe));
     }
 
     public static string Hash(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
