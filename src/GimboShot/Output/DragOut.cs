@@ -8,10 +8,12 @@ public static class DragOut
 {
     /// <param name="files">Erst gefragt, wenn wirklich gezogen wird; leer heißt: hier gibt es nichts zu ziehen.</param>
     /// <param name="done">Nach dem Ablegen in einem anderen Programm.</param>
-    public static void From(UIElement e, Func<string[]> files, Action? done = null)
+    /// <returns>Für Tests: ob ein Druck angenommen ist.</returns>
+    public static Func<bool> From(UIElement e, Func<string[]> files, Action? done = null)
     {
         Point? start = null;
-        e.PreviewMouseLeftButtonDown += (_, a) => start = a.GetPosition(e);
+        // Auch wenn den Druck schon jemand für sich nahm: der Verlauf hält damit seine Auswahl fest
+        e.AddHandler(UIElement.PreviewMouseLeftButtonDownEvent, new MouseButtonEventHandler((_, a) => start = a.GetPosition(e)), true);
         e.PreviewMouseLeftButtonUp += (_, _) => start = null;
         e.PreviewMouseMove += (_, a) =>
         {
@@ -24,23 +26,14 @@ public static class DragOut
             if (!Far(from, a.GetPosition(e))) return;
             start = null;
             a.Handled = true;
-            string[] list;
-            try
-            {
-                list = [.. files().Where(File.Exists)];
-            }
-            catch (Exception x) when (x is IOException or UnauthorizedAccessException or InvalidOperationException)
-            {
-                App.Log(x);
-                Toast.Show(null, L.T("Das lässt sich nicht hinausziehen", "Can't drag this out"), x.Message, null, error: true);
-                return;
-            }
+            var list = Get(files);
             if (list.Length == 0) return;
+            _kept = false;
             try
             {
                 // Nur Kopieren: im selben Laufwerk verschöbe der Explorer sonst die Aufnahme
                 _source = e;
-                if (DragDrop.DoDragDrop(e, Data(list), DragDropEffects.Copy) != DragDropEffects.None) done?.Invoke();
+                if (DragDrop.DoDragDrop(e, Data(list), DragDropEffects.Copy) != DragDropEffects.None && !_kept) done?.Invoke();
             }
             catch (System.Runtime.InteropServices.COMException x)
             {
@@ -51,7 +44,27 @@ public static class DragOut
                 _source = null;
             }
         };
+        return () => start != null;
     }
+
+    internal static string[] Get(Func<string[]> files)
+    {
+        try
+        {
+            return [.. files().Where(File.Exists)];
+        }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception or System.Runtime.InteropServices.COMException)
+        {
+            App.Log(x);
+            Toast.Show(null, L.T("Das lässt sich nicht hinausziehen", "Can't drag this out"), x.Message, null, error: true);
+            return [];
+        }
+    }
+
+    private static bool _kept;
+
+    /// <summary>In einem eigenen Fenster abgelegt: damit ist noch nichts gespeichert.</summary>
+    public static void Kept() => _kept = true;
 
     private static UIElement? _source;
 

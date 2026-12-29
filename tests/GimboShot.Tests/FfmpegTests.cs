@@ -327,10 +327,10 @@ public class FfmpegTests
 
     /// <summary>Wer im Oberflächen-Thread auf ein WebP wartet, hält diesen Thread an: die Nachfrage bei FFmpeg muss trotzdem fertig werden.</summary>
     [Fact]
-    public void NachfrageKommtOhneDenOberflaechenThreadAus()
+    public async Task NachfrageKommtOhneDenOberflaechenThreadAus()
     {
         string exe;
-        try { exe = Task.Run(Ffmpeg.Ready).GetAwaiter().GetResult(); }
+        try { exe = await Ffmpeg.Ready(); }
         catch (InvalidOperationException) when (Environment.GetEnvironmentVariable("CI") != "true") { return; }
         Wpf.Do(() =>
         {

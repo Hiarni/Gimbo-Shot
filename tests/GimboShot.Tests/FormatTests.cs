@@ -13,6 +13,9 @@ public sealed class FormatTests
     [InlineData("16:9, 1920 × 1080", "16:9|1920 × 1080")]
     [InlineData("1920x1080;800*600\n4:3", "1920 × 1080|800 × 600|4:3")]
     [InlineData("quatsch, 0:4, 5x, 16:9, 16:9, 2x2, 999999x4, 1:101", "16:9")]
+    [InlineData("16:9,4:3,800x600", "16:9|4:3|800 × 600")]
+    [InlineData("16:9, 2,35:1", "16:9")]
+    [InlineData("\u0661\u0666:\u0669, \uFF11\uFF16:\uFF19, 4:3", "4:3")] // Ziffern anderer Schriften
     [InlineData("", "")]
     [InlineData(null, "")]
     public void Lesen(string? text, string want) => Assert.Equal(want, string.Join("|", Format.Read(text).Select(f => f.Name)));
@@ -45,6 +48,90 @@ public sealed class FormatTests
         Assert.True(s.X >= 0 && s.Y >= 0 && s.X + s.Width <= 1000 && s.Y + s.Height <= 600);
         Assert.True(s.X == x || s.X + s.Width - 1 == x); // die Ecke, an der begonnen wurde, bleibt
         Assert.True(s.Y == y || s.Y + s.Height - 1 == y);
+    });
+
+    [Theory]
+    [InlineData(1, false)] // 16:9
+    [InlineData(2, false)] // 1:1
+    [InlineData(0, true)] // Umschalt hält das Quadrat
+    public void LeertasteVerschiebtDenRahmenOhneIhnZuAendern(int chip, bool square) => Wpf.Do(() =>
+    {
+        var v = View();
+        v.Choose(chip);
+        v.MoveTo(100, 100, false, false);
+        v.Begin();
+        v.MoveTo(200, 350, false, square);
+        var s = v.Selection;
+        v.MoveTo(201, 350, true, square);
+        Assert.Equal(new Int32Rect(s.X + 1, s.Y, s.Width, s.Height), v.Selection);
+        v.MoveTo(900, 599, true, square); // gegen den Rand
+        Assert.Equal((s.Width, s.Height), (v.Selection.Width, v.Selection.Height));
+        v.MoveTo(0, 0, true, square);
+        Assert.Equal(new Int32Rect(0, 0, s.Width, s.Height), v.Selection);
+    });
+
+    [Fact]
+    public void FreiGezogenKommtDieGroesseVomRandZurueck() => Wpf.Do(() =>
+    {
+        var v = View();
+        v.MoveTo(100, 100, false, false);
+        v.Begin();
+        v.MoveTo(300, 200, false, false);
+        v.MoveTo(100, 200, true, false);
+        Assert.Equal(new Int32Rect(0, 100, 101, 101), v.Selection);
+        v.MoveTo(300, 200, true, false);
+        Assert.Equal(new Int32Rect(100, 100, 201, 101), v.Selection);
+    });
+
+    [Fact]
+    public void PfeiltasteRuecktDenRahmenSofort() => Wpf.Do(() =>
+    {
+        var v = View();
+        void Step(int dx, int dy)
+        {
+            var (x, y) = v.Step(dx, dy);
+            v.MoveTo(x, y, false, false);
+        }
+        v.Choose(3); // 300 × 200
+        v.MoveTo(5, 5, false, false);
+        Step(1, 0);
+        Step(0, 10);
+        Assert.Equal(new Int32Rect(1, 10, 300, 200), v.Selection);
+        v.Choose(1);
+        foreach (var (x, y) in new[] { (300, 590), (700, 590), (300, 150), (700, 150) })
+        {
+            v.MoveTo(500, 300, false, false);
+            v.Begin();
+            v.MoveTo(x, y, false, false);
+            var s = v.Selection;
+            Step(x > 500 ? -1 : 1, 0);
+            Assert.Equal(s.Width - 1, v.Selection.Width);
+            Step(0, y > 300 ? -1 : 1);
+            Assert.InRange(s.Height - v.Selection.Height, 1, 2);
+            Assert.InRange(v.Selection.Width / 16.0 * 9, v.Selection.Height - 1, v.Selection.Height + 1);
+            v.Cancel();
+        }
+        v.Choose(0);
+        v.MoveTo(50, 60, false, false);
+        Assert.Equal((49, 60), v.Step(-1, 0));
+    });
+
+    [Fact]
+    public void AlleFelderPassenAuchAufEinenSchmalenBildschirm() => Wpf.Do(() =>
+    {
+        var v = new OverlayView(Wpf.Plain(700, 900, Colors.Gray), new(0, 0, 700, 900), []) { Width = 700, Height = 900, Screen = new(0, 0, 700, 900), Formats = Format.Read(string.Join(",", Enumerable.Range(0, 12).Select(i => $"{1900 + i}x1080"))) };
+        v.MoveTo(5, 800, false, false);
+        v.Measure(new(700, 900));
+        v.Arrange(new(0, 0, 700, 900));
+        v.UpdateLayout();
+        HashSet<int> seen = [];
+        for (var y = 0; y < 500; y += 4)
+            for (var x = 0; x < 700; x += 4)
+            {
+                v.MoveTo(x, y, false, false);
+                seen.Add(v.Chip);
+            }
+        Assert.Equal(Enumerable.Range(-1, 14), seen.Order());
     });
 
     [Fact]
@@ -100,6 +187,27 @@ public sealed class FormatTests
         Assert.Equal((2, false), (v.Chip, v.Drawn)); // losgelassen gilt es als Klick
         v.MoveTo(hit.IndexOf(2) + 90, y + 90, false, false);
         Assert.True(v.Drawn); // gezogen: eine gewöhnliche Auswahl
+        v.Cancel();
+        // Fester Rahmen: auf ein Feld drücken und daneben loslassen nimmt nichts auf, und umgekehrt wechselt nichts
+        void To(int chip) => v.MoveTo(chip < 0 ? 5 : hit.IndexOf(chip) + 5, chip < 0 ? 300 : y, false, false);
+        v.Choose(3);
+        Draw();
+        To(0);
+        v.Press();
+        To(-1);
+        Assert.False(v.Release());
+        Assert.Equal("300 × 200", v.Format?.Name);
+        v.Press();
+        To(1);
+        Assert.False(v.Release());
+        Assert.Equal("300 × 200", v.Format?.Name);
+        v.Press();
+        Assert.False(v.Release());
+        Assert.Equal("16:9", v.Format?.Name);
+        v.Choose(3);
+        To(-1);
+        v.Press();
+        Assert.True(v.Release());
     });
 
     // ---- Hilfslinien
@@ -169,7 +277,82 @@ public sealed class FormatTests
         Assert.Equal(2, d.Shapes.Count);
     });
 
+    [Theory]
+    [InlineData(0, 5)]
+    [InlineData(3, 8)]
+    [InlineData(395, 399)]
+    public void SchmalesFaelltNichtZusammen(double from, double to) => Wpf.Do(() =>
+    {
+        var (s, d, _, _) = Two();
+        s.Tool = Tool.Obscure;
+        s.Press(new(from, 100));
+        s.MoveTo(new(to, 200));
+        s.Release();
+        Assert.Equal((from, to - from), (d.Shapes[^1].X, d.Shapes[^1].W));
+    });
+
+    [Fact]
+    public void GriffFaelltNichtAufDieGegenseite() => Wpf.Do(() =>
+    {
+        var (s, _, _, b) = Two();
+        s.Pick(b);
+        s.Press(new(280, 175)); // rechte Kante; links bei 200 liegt auch die Bildmitte
+        s.MoveTo(new(204, 175));
+        s.Release();
+        Assert.Equal((200, 4), (b.X, b.W));
+    });
+
+    [Fact]
+    public void LinienVerschwindenWennNichtsMehrEinrastet() => Wpf.Do(() =>
+    {
+        var (s, _, _, _) = Two();
+        s.Tool = Tool.Rect;
+        s.Press(new(180, 100));
+        s.MoveTo(new(202, 130));
+        Assert.NotEmpty(s.Guides);
+        s.MoveTo(new(183, 103));
+        Assert.Empty(s.Guides);
+        s.Release();
+    });
+
+    [Fact]
+    public void WiederAmSelbenPlatzIstNichtsGeaendert() => Wpf.Do(() =>
+    {
+        var (s, d, a, b) = Two();
+        b.X = a.X;
+        var was = d.Revision;
+        s.Press(new(51, 170)); // auf der Kante von b
+        s.MoveTo(new(55, 170));
+        s.Release();
+        Assert.Equal((a.X, was, false), (b.X, d.Revision, d.CanUndo));
+        s.Pick(b);
+        s.Press(new(50, 175)); // linker Griff
+        s.MoveTo(new(54, 175));
+        s.Release();
+        Assert.Equal((a.X, 80, was, false), (b.X, b.W, d.Revision, d.CanUndo));
+        s.Press(new(51, 160));
+        s.MoveTo(new(91, 160));
+        s.Release();
+        Assert.True(d.CanUndo && b.X > a.X);
+    });
+
     // ---- Hinausziehen
+
+    [Fact]
+    public void GesperrterEncoderGibtEineMeldungStattEinerAusnahme() => Wpf.Do(() =>
+        Assert.Empty(DragOut.Get(() => throw new System.ComponentModel.Win32Exception(5))));
+
+    /// <summary>Im Verlauf hält eine Mehrfachauswahl den Druck fest; ziehen lässt sie sich trotzdem.</summary>
+    [Fact]
+    public void SchonBehandelterDruckZaehltAuch() => Wpf.Do(() =>
+    {
+        var b = new System.Windows.Controls.Border();
+        b.PreviewMouseLeftButtonDown += (_, a) => a.Handled = true;
+        var armed = DragOut.From(b, () => []);
+        Assert.False(armed());
+        b.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent });
+        Assert.True(armed());
+    });
 
     [Fact]
     public void EditorGibtImmerDenStandDenManSieht() => Wpf.Do(() =>
