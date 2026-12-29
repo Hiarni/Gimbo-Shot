@@ -317,7 +317,7 @@ public static class Ffmpeg
         var tmp = Path.Combine(Path.GetTempPath(), "gimboshot-" + Guid.NewGuid().ToString("N") + ".png");
         try
         {
-            await Run(["-y", "-noaccurate_seek", "-ss", N(at), "-i", file, "-frames:v", "1", "-vf", Showing + veil + (width > 0 ? $"scale='min({width},iw)':-2:" : "scale=") + "out_range=pc,format=rgb24", tmp], stop: stop).ConfigureAwait(false);
+            await Run(["-y", "-noaccurate_seek", "-ss", N(at), "-i", file, "-frames:v", "1", "-vf", veil + Showing + (width > 0 ? $"scale='min({width},iw)':-2:" : "scale=") + "out_range=pc,format=rgb24", tmp], stop: stop).ConfigureAwait(false);
             return ImageFiles.Read(new MemoryStream(File.ReadAllBytes(tmp)));
         }
         finally

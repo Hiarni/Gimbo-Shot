@@ -40,9 +40,11 @@ internal sealed class Player(Film film) : IDisposable
         var exe = await Ffmpeg.Ready();
         if (run.IsCancellationRequested) return;
         var fps = Math.Clamp(film.Fps, 1, 30);
-        string[] quiet = ["-hide_banner", "-loglevel", "error", "-nostdin"], cut = [.. quiet, "-ss", Ffmpeg.N(from), "-t", Ffmpeg.N(Math.Max(0.05, to - from)), "-i", film.File];
-        var (source, piece) = film.Piece(from, Math.Max(0.05, to - from));
-        var video = _video = Ffmpeg.Launch(Ffmpeg.Start(exe, [.. quiet, .. source, "-an", "-vf", piece + Veil.Chain(Veils, film, from, Math.Max(from + 0.05, to)) + $"fps={Ffmpeg.N(fps)},scale={_w}:{_h}:out_range=pc,format=bgra", "-f", "rawvideo", "pipe:1"]));
+        string[] quiet = ["-hide_banner", "-loglevel", "error", "-nostdin"];
+        var length = Math.Max(0.05, to - from);
+        var (source, piece) = await film.Piece(from, length, Veils);
+        if (run.IsCancellationRequested) return;
+        var video = _video = Ffmpeg.Launch(Ffmpeg.Start(exe, [.. quiet, .. source, "-an", "-vf", piece + $"fps={Ffmpeg.N(fps)},scale={_w}:{_h}:out_range=pc,format=bgra", "-f", "rawvideo", "pipe:1"]));
         _ = video.StandardError.ReadToEndAsync();
         _picture ??= new(_w, _h, 96, 96, PixelFormats.Bgr32, null);
         BufferedWaveProvider? sound = null;
@@ -52,7 +54,8 @@ internal sealed class Player(Film film) : IDisposable
                 _speaker = new WasapiPlayerBuilder().Build();
                 sound = new(WaveFormat.CreateIeeeFloatWaveFormat(Sound.Rate, 2), TimeSpan.FromSeconds(3)) { ReadFully = true };
                 _speaker.Init(sound);
-                var audio = _audio = Ffmpeg.Launch(Ffmpeg.Start(exe, [.. cut, "-vn", "-ac", "2", "-ar", $"{Sound.Rate}", "-f", "f32le", "pipe:1"]));
+                var (heard, trim) = film.Sound(from, length);
+                var audio = _audio = Ffmpeg.Launch(Ffmpeg.Start(exe, [.. quiet, .. heard, "-vn", "-af", trim + ",aresample=async=1:first_pts=0", "-ac", "2", "-ar", $"{Sound.Rate}", "-f", "f32le", "pipe:1"]));
                 _ = audio.StandardError.ReadToEndAsync();
                 _ = Task.Run(() => Feed(audio, sound, run.Token));
             }

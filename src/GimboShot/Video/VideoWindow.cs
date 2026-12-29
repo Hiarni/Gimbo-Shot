@@ -269,7 +269,7 @@ public sealed class VideoWindow : Window
         {
             if (run > 1) await Task.Delay(60); // beim Ziehen nicht für jede Zwischenstelle rechnen
             if (run != _stillRun) return;
-            var b = await Ffmpeg.Frame(_clip.File, t, 1600, _gone.Token, Veil.Still(_veils.All, _clip, t));
+            var b = await Ffmpeg.Frame(_clip.File, t, 1600, _gone.Token, await Veil.Still(_veils.All, _clip, t, _gone.Token));
             if (run == _stillRun) _still.Source = b;
         }
         catch (Exception e) when (e is InvalidOperationException or IOException)
@@ -282,7 +282,7 @@ public sealed class VideoWindow : Window
     internal ImageSource? Seen => _still.Source;
 
     /// <summary>Das Bild an dieser Stelle in voller Größe, mit allem Verpixelten.</summary>
-    internal async Task<Shot> Now() => new(await Ffmpeg.Frame(_clip.File, _bar.At, veil: Veil.Still(_veils.All, _clip, _bar.At)), _title);
+    internal async Task<Shot> Now() => new(await Ffmpeg.Frame(_clip.File, _bar.At, veil: await Veil.Still(_veils.All, _clip, _bar.At)), _title);
 
     private async Task Still()
     {

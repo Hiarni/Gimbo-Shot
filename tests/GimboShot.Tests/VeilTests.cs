@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -89,7 +90,7 @@ public sealed class VeilTests
 
     private static async Task<int> Still(Film f, double at, params Veil[] all)
     {
-        var b = await Ffmpeg.Frame(f.File, at, veil: Veil.Still(all, f, at));
+        var b = await Ffmpeg.Frame(f.File, at, veil: await Veil.Still(all, f, at));
         var v = Enumerable.Range(300, 24).Select(i => (int)Wpf.At(b, i, 200).G).ToList();
         return v.Max() - v.Min();
     }
@@ -116,10 +117,10 @@ public sealed class VeilTests
         var f = await Film.Open(file);
         Assert.True(f.Fps < 5, $"{f.Fps}");
         var got = await f.Save(Path.Combine(dir, "b.mp4"), new(false, 0, f.Length, "high", Veils: [new(Box, 2, 4)]));
-        foreach (var t in new[] { 0.5, 1.2, 1.4 }) Assert.True(await Sharp(got, t, 300, 200) > 120, $"{t}");
-        foreach (var t in new[] { 2, 2.4, 2.9, 3.5 }) Assert.True(await Sharp(got, t, 300, 200) < 60, $"{t}");
+        foreach (var t in new[] { 0.5, 0.9 }) Assert.True(await Sharp(got, t, 300, 200) > 120, $"{t}");
+        foreach (var t in new[] { 1.1, 2, 2.4, 2.9, 3.5 }) Assert.True(await Sharp(got, t, 300, 200) < 60, $"{t}");
         Assert.True(await Still(f, 2.4, new Veil(Box, 2, 4)) < 60);
-        Assert.True(await Still(f, 2.4, new Veil(Box, 0, 1)) > 120);
+        Assert.True(await Still(f, 2.4, new Veil(Box, 0, 0.9)) > 120); // das Bild ab 1 s gehört nicht mehr dazu
     });
 
     /// <summary>Vom Handy: das letzte Bild steht noch, während der Ton weiterläuft.</summary>
@@ -134,28 +135,98 @@ public sealed class VeilTests
         foreach (var gif in new[] { false, true })
         {
             var got = await f.Save(Path.Combine(dir, gif ? "b.gif" : "b.mp4"), new(gif, 0, f.Length, "high", 9999, 15, [new(Box, 3, f.Length)]));
-            Assert.True(await Sharp(got, 2, 300, 200) > 120);
-            foreach (var t in new[] { 3.2, 4, 4.8 }) Assert.True(await Sharp(got, t, 300, 200) < 60, $"{gif} {t}");
+            Assert.True(await Sharp(got, 0.5, 300, 200) > 120);
+            foreach (var t in new[] { 1.1, 3.2, 4, 4.8 }) Assert.True(await Sharp(got, t, 300, 200) < 60, $"{gif} {t}");
         }
     });
 
-    /// <summary>„Ab hier“ und „Bis hier“ spät oder früh auf einem Bild: das ganze Bild ist verdeckt, so wie es die Vorschau zeigt.</summary>
+    /// <summary>„Ab hier“ spät und „Bis hier“ früh auf einem Bild: das ganze Bild ist verdeckt, so wie es die Vorschau zeigt.</summary>
     [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
     [InlineData(5)]
     [InlineData(10)]
     [InlineData(15)]
     [InlineData(24)]
-    public Task BeiWenigenBildernIstDasGanzeBildVerdeckt(int fps) => With(async dir =>
+    public Task JedesBildIstGanzVerdeckt(int fps) => With(async dir =>
     {
         var s = await Stripes(dir);
         var file = Path.Combine(dir, "langsam.mp4");
         await Ffmpeg.Run(["-y", "-i", s.File, "-r", $"{fps}", .. Ffmpeg.Encoder(null, "high"), file]);
         var f = await Film.Open(file);
-        double one = 1.0 / fps, from = 1 + one * 0.95, to = 3 + one * 0.05; // auf den Bildern, die bei 1 und 3 s beginnen
-        var got = await f.Save(Path.Combine(dir, "b.mp4"), new(false, 0, f.Length, "high", Veils: [new(Box, from, to)]));
-        foreach (var t in new[] { 1.001, 1 + one / 2, 3 + one / 2, 3 + one * 0.9 }) Assert.True(await Sharp(got, t, 300, 200) < 60, $"{t}");
-        foreach (var t in new[] { 0.5, 3.6 }) Assert.True(await Sharp(got, t, 300, 200) > 120, $"{t}");
-        Assert.True(await Still(f, from, new Veil(Box, from, to)) < 60);
+        double one = 1.0 / fps;
+        var v = new Veil(Box, 1 + one * 0.95, 2 + one * 0.05); // auf den Bildern, die bei 1 und 2 s beginnen
+        foreach (var gif in new[] { false, true })
+        {
+            var got = await f.Save(Path.Combine(dir, gif ? "b.gif" : "b.mp4"), new(gif, 0, f.Length, "high", 9999, 25, [v]));
+            foreach (var t in new[] { 1.02, 1 + one / 2, 2 + one / 2, 2 + one * 0.75 }) Assert.True(await Sharp(got, t, 300, 200) < 60, $"{gif} {t}");
+            foreach (var t in new[] { 0.5, Math.Max(2 + one, 2.1) + 0.1 }) Assert.True(await Sharp(got, t, 300, 200) > 120, $"{gif} {t}");
+        }
+        // Gekürzt mitten in dem Bild davor und in dem danach
+        var cut = await f.Save(Path.Combine(dir, "c.mp4"), new(false, 1 + one * 0.4, 3, "high", Veils: [v]));
+        Assert.True(await Sharp(cut, 0, 300, 200) < 60);
+        cut = await f.Save(Path.Combine(dir, "d.mp4"), new(false, 2 + one * 0.6, 4, "high", Veils: [v]));
+        Assert.True(await Sharp(cut, 0, 300, 200) < 60);
+        foreach (var t in new[] { 1.02, v.From, v.To, 2 + one * 0.75 }) Assert.True(await Still(f, t, v) < 60, $"{t}");
+        Assert.True(await Still(f, 0.5, v) > 120);
+    });
+
+    /// <summary>Dicht und dünn gemischt: der Durchschnitt sagt nichts darüber, wie lange ein Bild steht.</summary>
+    [Theory]
+    [InlineData(".mp4")]
+    [InlineData(".mkv")]
+    public Task WechselndeBildrateIstGanzVerdeckt(string kind) => With(async dir =>
+    {
+        var s = await Stripes(dir);
+        var file = Path.Combine(dir, "vfr" + kind);
+        await Ffmpeg.Run(["-y", "-i", s.File, "-vf", "select='not(between(n,60,90))+not(mod(n,6))'", "-fps_mode", "vfr", .. Ffmpeg.Encoder(null, "high"), .. (kind == ".mkv" ? new[] { "-output_ts_offset", "7.3" } : []), file]);
+        var f = await Film.Open(file);
+        Assert.InRange(f.Length, 3.9, 4.1);
+        Assert.True(f.Fps > 15);
+        foreach (var gif in new[] { false, true })
+        {
+            var got = await f.Save(Path.Combine(dir, gif ? "b.gif" : "b.mp4"), new(gif, 0, f.Length, "high", 9999, 25, [new(Box, 2.39, 2.81)])); // auf den Bildern ab 2,2 und 2,8 s
+            foreach (var t in new[] { 2.22, 2.3, 2.38, 2.6, 2.83, 2.9, 2.97 }) Assert.True(await Sharp(got, t, 300, 200) < 60, $"{gif} {t}");
+            foreach (var t in new[] { 1, 2.1, 3.15, 3.6 }) Assert.True(await Sharp(got, t, 300, 200) > 120, $"{gif} {t}");
+        }
+    });
+
+    private static async Task<int> Count(string file) =>
+        System.Text.Encoding.UTF8.GetString(await Ffmpeg.Pipe(["-i", file, "-map", "0:v:0", "-c", "copy", "-f", "framecrc", "pipe:1"], default)).Split('\n').Count(l => l.Length > 0 && l[0] != '#');
+
+    /// <summary>Kürzen allein ändert nichts an den Bildern: keines fällt weg, keines kommt doppelt.</summary>
+    [Theory]
+    [InlineData("1", 25, 0.5, 3.5, 75)]
+    [InlineData("1", 60, 0.5, 3.5, 180)]
+    [InlineData("lt(t,2)+not(mod(n,2))", 60, 0.5, 3.5, 135)] // 60, dann 30 je Sekunde
+    [InlineData("gte(t,2)+not(mod(n,60))", 60, 0.5, 4, 122)] // meist stehend, dann schnell: das erste Bild steht schon seit 0
+    [InlineData("gte(t,3.5)+not(mod(n,60))", 60, 0.5, 4, 210)] // so wenige, dass gleichmäßig aufgefüllt wird, aber so dicht wie die schnelle Stelle
+    public Task KuerzenBehaeltAlleBilder(string pick, int fps, double from, double to, int want) => With(async dir =>
+    {
+        var file = Path.Combine(dir, "a.mp4");
+        await Ffmpeg.Run(["-y", "-f", "lavfi", "-i", $"testsrc=s=320x240:r={fps}:d=4", "-vf", $"select='{pick}'", "-fps_mode", "vfr", "-pix_fmt", "yuv420p", .. Ffmpeg.Encoder(null, "high"), file]);
+        var got = await (await Film.Open(file)).Save(Path.Combine(dir, "b.mp4"), new(false, from, to, "high"));
+        Assert.InRange(await Count(got), want - 1, want + 1);
+        Assert.InRange((await Film.Open(got)).Length, to - from - 0.08, to - from + 0.08);
+    });
+
+    /// <summary>Beginnt das Bild erst nach dem Ton, bleibt der Ton von Anfang an.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(0.3)]
+    public Task TonVorDemErstenBildBleibt(double from) => With(async dir =>
+    {
+        var s = await Stripes(dir);
+        var file = Path.Combine(dir, "spaet.mp4");
+        await Ffmpeg.Run(["-y", "-itsoffset", "0.7", "-i", s.File, "-f", "lavfi", "-i", "sine=d=4", "-c:v", "copy", "-c:a", "aac", file]);
+        var f = await Film.Open(file);
+        var got = await f.Save(Path.Combine(dir, "b.mp4"), new(false, from, 3, "high", Veils: [new(Box, 1, 2)]));
+        var pcm = await Ffmpeg.Pipe(["-i", got, "-vn", "-ac", "1", "-ar", "8000", "-af", "aresample=async=1:first_pts=0", "-f", "s16le", "pipe:1"], default);
+        Assert.InRange(pcm.Length / 16000.0, 2.9 - from, 3.1 - from);
+        Assert.Contains(MemoryMarshal.Cast<byte, short>(pcm.AsSpan(1600, 3200)).ToArray(), x => x > 1000);
+        Assert.True(await Sharp(got, 1.5 - from, 300, 200) < 60);
+        Assert.True(await Sharp(got, 2.5 - from, 300, 200) > 120);
     });
 
     [Fact]
