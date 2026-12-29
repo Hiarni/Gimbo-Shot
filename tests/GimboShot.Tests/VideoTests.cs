@@ -598,21 +598,27 @@ public class VideoTests
             Await(rec.Start());
             Assert.Null(rec.Missing);
             LiveTests.Pump(() => false, 1200);
-            w.Background = Brushes.Red;
+            void Turn(Brush to, Color seen) // unter Last steht die neue Farbe erst später auf dem Bildschirm
+            {
+                w.Background = to;
+                LiveTests.Pump(() => Wpf.At(Grab.Pixels(new(r.X + r.Width / 2, r.Y + r.Height / 2, 1, 1), false), 0, 0) == seen, 5000);
+            }
+            Turn(Brushes.Red, Colors.Red);
             tone.On = true;
             LiveTests.Pump(() => false, 600);
-            w.Background = Brushes.Lime;
+            Turn(Brushes.Lime, Colors.Lime);
             tone.On = false;
             Await(rec.Pause());
             LiveTests.Pump(() => false, 1500); // Pause
             w.Background = Brushes.Blue;
             LiveTests.Pump(() => false, 200);
+            var first = rec.Time.TotalSeconds; // nach dem Anhalten genau
+            var second = Stopwatch.StartNew();
             Await(rec.Start());
             LiveTests.Pump(() => false, 1500); // nichts bewegt sich: die Zeit muss trotzdem im Video sein
             var want = rec.Time.TotalSeconds;
-            var halt = Stopwatch.StartNew();
             Await(rec.Pause());
-            var most = want + halt.Elapsed.TotalSeconds + 0.4; // bis FFmpeg wirklich aufhört, nimmt es noch auf
+            var most = first + second.Elapsed.TotalSeconds + 0.2; // FFmpeg nimmt schon vor der ersten Meldung auf und noch, bis es wirklich aufhört
             var file = rec.Finish();
             Await(file);
             var c = Task.Run(() => Film.Open(file.Result)).Result;
@@ -622,15 +628,23 @@ public class VideoTests
             var v = File.ReadAllBytes(Path.Combine(dir, "v.raw"));
             var a = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(File.ReadAllBytes(Path.Combine(dir, "a.raw"))).ToArray();
             var red = Enumerable.Range(0, v.Length / 3).First(i => v[i * 3] > 180 && v[i * 3 + 1] < 90) / 30.0;
-            var peak = a.Max();
-            var loud = Enumerable.Range(0, a.Length / 480).First(i => a.AsSpan(i * 480, 480).ToArray().Max() > peak * 0.3) / 100.0;
-            var info = $"Stufe {step} Soll {want:0.00} s, Länge {c.Length:0.00} s, Bilder {v.Length / 3}, rot bei {red:0.00}, Ton bei {loud:0.00}, rot {Enumerable.Range(0, v.Length / 3).Count(i => v[i * 3] > 180 && v[i * 3 + 1] < 90) / 30.0:0.00} s, Ton {Enumerable.Range(0, a.Length / 480).Count(i => a.AsSpan(i * 480, 480).ToArray().Max() > peak * 0.3) / 100.0:0.00} s";
+            // Nur genau 9 kHz, je 100 ms im Abstand von 10 ms: Musik, die nebenbei läuft, zählt nicht mit
+            var level = Enumerable.Range(0, Math.Max(0, a.Length - 4800) / 480).Select(i =>
+            {
+                double re = 0, im = 0;
+                for (var k = i * 480; k < i * 480 + 4800; k++) (re, im) = (re + a[k] * Math.Cos(Math.Tau * 9000 * k / 48000), im + a[k] * Math.Sin(Math.Tau * 9000 * k / 48000));
+                return Math.Sqrt(re * re + im * im) / 2400;
+            }).ToArray();
+            var peak = level.Max();
+            var loud = Array.FindIndex(level, l => l > peak * 0.5) / 100.0 + 0.05;
+            var length = level.Count(l => l > peak * 0.5);
+            var info = $"Stufe {step} Soll {want:0.00} s, Länge {c.Length:0.00} s, Bilder {v.Length / 3}, rot bei {red:0.00}, Ton bei {loud:0.00}, rot {Enumerable.Range(0, v.Length / 3).Count(i => v[i * 3] > 180 && v[i * 3 + 1] < 90) / 30.0:0.00} s, Ton {length / 100.0:0.00} s";
             info += "\n  " + string.Join(" ", Enumerable.Range(0, a.Length / 4800).Select(i => (a.AsSpan(i * 4800, 4800).ToArray().Max() * 1000).ToString("0.0")));
             File.AppendAllText(Path.Combine(Path.GetTempPath(), "gimboshot-video.txt"), info + "\n");
             Assert.InRange(c.Length, want - 0.2, most); // die Pause dazwischen käme mit mindestens 1,7 s dazu
             Assert.InRange(v.Length / 3 / 30.0, want - 0.2, most);
             Assert.InRange(loud - red, -0.25, 0.25);
-            Assert.InRange(Enumerable.Range(0, a.Length / 480).Count(i => a.AsSpan(i * 480, 480).ToArray().Max() > peak * 0.3), 52, 75); // auch das Ende kurz vor dem Anhalten
+            Assert.InRange(length, 50, 100); // auch das Ende kurz vor dem Anhalten
             // Im Ton selbst keine Aussetzer
             for (var i = (int)(loud * 100) + 5; i < (int)(loud * 100) + 50; i++) Assert.True(a.AsSpan(i * 480, 480).ToArray().Max() > peak * 0.2, $"Aussetzer bei {i / 100.0} s");
             Assert.InRange(rec.Time.TotalSeconds, c.Length - 0.3, c.Length + 0.3);
