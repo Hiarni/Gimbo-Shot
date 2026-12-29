@@ -23,13 +23,13 @@ public sealed class MarksTests
     };
 
     [Theory, MemberData(nameof(Typed))]
-    public void GetippterTextErscheintNie(ModifierKeys mods, Key key) => Assert.Null(InputWatch.Name(mods, key, false));
+    public void GetippterTextErscheintNie(ModifierKeys mods, Key key) => Assert.Null(InputWatch.Name(mods, key, false, key is >= Key.NumPad0 and <= Key.NumPad9));
 
     [Fact]
     public void MitAltGrErscheintKeineEinzigeTaste()
     {
         foreach (var k in Enum.GetValues<Key>().Where(k => k is not (Key.Escape or (>= Key.F1 and <= Key.F24))))
-            Assert.Null(InputWatch.Name(C | A, k, true));
+            Assert.Null(InputWatch.Name(C | A, k, true, false));
     }
 
     [Theory]
@@ -44,16 +44,35 @@ public sealed class MarksTests
     [InlineData((ModifierKeys)0, Key.F5, "F5")]
     [InlineData((ModifierKeys)0, Key.Escape, "Esc")]
     [InlineData(C, Key.Snapshot, "Strg + Druck")]
+    [InlineData(C, Key.Decimal, "Strg + Num ,")]
+    [InlineData(C, Key.Clear, "Strg + Num 5")]
     public void Kuerzel(ModifierKeys mods, Key key, string want)
     {
         L.Use("de");
-        Assert.Equal(want, InputWatch.Name(mods, key, false));
+        Assert.Equal(want, InputWatch.Name(mods, key, false, false));
     }
+
+    [Fact]
+    public void ZeichenUeberIhreNummerAuchOhneNumLock()
+    {
+        L.Use("de");
+        foreach (var k in new[] { Key.Insert, Key.End, Key.Down, Key.Next, Key.Left, Key.Clear, Key.Right, Key.Home, Key.Up, Key.Prior }) Assert.Null(InputWatch.Name(A, k, false, true));
+        Assert.Equal("Alt + ←", InputWatch.Name(A, Key.Left, false, false)); // die echte Pfeiltaste
+    }
+
+    [Fact]
+    public void NachDemSchliessenWirdNichtMehrBeobachtet() => Wpf.Do(() =>
+    {
+        var m = Hidden(400, 300);
+        m.Close();
+        m.Watch(true);
+        Assert.False(m.Watching);
+    });
 
     [Fact]
     public void SonderzeichenHeissenWieAufDerTaste()
     {
-        var name = InputWatch.Name(C, Key.OemPlus, false)!;
+        var name = InputWatch.Name(C, Key.OemPlus, false, false)!;
         Assert.DoesNotContain("Oem", name);
         Assert.Equal(1, name.Split(" + ", 2)[1].Length);
     }

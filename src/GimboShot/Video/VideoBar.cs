@@ -161,6 +161,7 @@ public sealed class VideoBar : TrayPane
             await Throw();
             return;
         }
+        if (_state != State.Preparing) return; // schon wieder zu Ende, es wird fertiggestellt
         _state = State.Running;
         _marks?.Watch(true);
         _tick.Start();

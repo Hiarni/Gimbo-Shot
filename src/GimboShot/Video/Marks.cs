@@ -60,13 +60,20 @@ internal sealed class Marks : Window
             _hide.Stop();
             _sign.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(220)));
         };
-        Closed += (_, _) => Watch(false);
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            Watch(false);
+        };
     }
+
+    private bool _closed;
+    internal bool Watching => _watch != null;
 
     /// <summary>In der Pause wird nichts beobachtet.</summary>
     public void Watch(bool on)
     {
-        if (!on)
+        if (!on || _closed)
         {
             _watch?.Dispose();
             _watch = null;
@@ -200,7 +207,9 @@ internal sealed class InputWatch : IDisposable
                 static bool Down(int key) => (Native.GetAsyncKeyState(key) & 0x8000) != 0;
                 var mods = (Down(0x11) ? ModifierKeys.Control : 0) | (Down(0x10) ? ModifierKeys.Shift : 0) | (Down(0x12) ? ModifierKeys.Alt : 0) | (Down(0x5B) || Down(0x5C) ? ModifierKeys.Windows : 0);
                 var key = KeyInterop.KeyFromVirtualKey(Marshal.ReadInt32(l));
-                if (Name(mods, key, Down(0xA5)) is { } name && Hotkeys.Format(mods, key) != _own) _key!(name);
+                // Der Ziffernblock ohne Num-Lock meldet dieselben Tasten wie Pfeile, Pos1 und Ende, nur ohne „erweitert“
+                var pad = key is >= Key.NumPad0 and <= Key.NumPad9 or Key.Clear || (Marshal.ReadInt32(l, 8) & 1) == 0 && key is Key.Insert or Key.End or Key.Down or Key.Next or Key.Left or Key.Right or Key.Home or Key.Up or Key.Prior;
+                if (Name(mods, key, Down(0xA5), pad) is { } name && Hotkeys.Format(mods, key) != _own) _key!(name);
             }
             catch (Exception e)
             {
@@ -211,7 +220,8 @@ internal sealed class InputWatch : IDisposable
 
     /// <summary>Aufschrift für ein Kürzel; null für alles, was Text sein könnte.</summary>
     /// <param name="altGr">Rechte Alt-Taste: mit ihr schreibt man @, € und Klammern.</param>
-    internal static string? Name(ModifierKeys mods, Key key, bool altGr)
+    /// <param name="pad">Ziffer auf dem Ziffernblock, auch ohne Num-Lock.</param>
+    internal static string? Name(ModifierKeys mods, Key key, bool altGr, bool pad)
     {
         if (key is Key.None or Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin or Key.CapsLock or Key.NumLock or Key.Scroll or Key.ImeProcessed or Key.DeadCharProcessed) return null;
         var alone = key is Key.Escape or (>= Key.F1 and <= Key.F24);
@@ -220,7 +230,7 @@ internal sealed class InputWatch : IDisposable
             if ((mods & ~ModifierKeys.Shift) == 0) return null;
             if (altGr && (mods & ModifierKeys.Windows) == 0) return null;
             if ((mods & ~ModifierKeys.Shift) == (ModifierKeys.Control | ModifierKeys.Alt) && Letter(key)) return null; // Strg+Alt schreibt dasselbe wie AltGr
-            if (mods == ModifierKeys.Alt && key is >= Key.NumPad0 and <= Key.NumPad9) return null; // Zeichen über ihre Nummer
+            if ((mods & ~ModifierKeys.Shift) == ModifierKeys.Alt && pad) return null; // Zeichen über ihre Nummer
         }
         var name = key switch
         {
@@ -228,7 +238,7 @@ internal sealed class InputWatch : IDisposable
             Key.Space => L.T("Leertaste", "Space"), Key.Return => L.T("Eingabe", "Enter"), Key.Back => L.T("Rücktaste", "Backspace"), Key.Delete => L.T("Entf", "Del"), Key.Tab => "Tab", Key.Escape => "Esc",
             Key.Home => L.T("Pos1", "Home"), Key.End => L.T("Ende", "End"), Key.Apps => L.T("Menü", "Menu"),
             >= Key.NumPad0 and <= Key.NumPad9 => $"Num {(int)(key - Key.NumPad0)}",
-            Key.Add => "Num +", Key.Subtract => "Num −", Key.Multiply => "Num ×", Key.Divide => "Num ÷",
+            Key.Clear => "Num 5", Key.Decimal => L.T("Num ,", "Num ."), Key.Add => "Num +", Key.Subtract => "Num −", Key.Multiply => "Num ×", Key.Divide => "Num ÷",
             _ when Sign(key) is { } c => c,
             _ => null,
         };
