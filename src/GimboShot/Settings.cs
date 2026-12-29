@@ -108,12 +108,12 @@ public sealed class Settings
 
     // Editor
     public bool AskOnClose { get; set; } = true;
+    /// <summary>Elemente rasten an Kanten und Mitten ein.</summary>
+    public bool SnapLines { get; set; } = true;
     public bool CloseAfterExport { get; set; }
     public double EditorWidth { get; set; } = 1180;
     public double EditorHeight { get; set; } = 780;
     public bool EditorMaximized { get; set; }
-    /// <summary>Elemente rasten an Kanten und Mitten ein.</summary>
-    public bool SnapLines { get; set; } = true;
     /// <summary>Zuletzt benutzte Farben, Stärken und Schriften je Werkzeug.</summary>
     public Dictionary<string, Shape> Styles { get; set; } = [];
     public string BackLook { get; set; } = "copper";
@@ -197,11 +197,11 @@ public sealed class Settings
         FfmpegSkipped ??= "";
         FfmpegRolledBack ??= "";
         static string Name(string? s) => s != null && Video.FfmpegUpdate.IsName(s) ? s : "";
+        Formats ??= d.Formats;
         Styles ??= [];
         RecentColors ??= [];
         if (string.IsNullOrWhiteSpace(Folder)) Folder = d.Folder;
         if (string.IsNullOrWhiteSpace(Pattern)) Pattern = d.Pattern;
-        Formats ??= d.Formats;
         if (!Output.ImageFiles.Formats.Contains(Format)) Format = d.Format;
         Quality = Math.Clamp(Quality, 1, 100);
         DelaySeconds = Math.Clamp(DelaySeconds, 0, 30);

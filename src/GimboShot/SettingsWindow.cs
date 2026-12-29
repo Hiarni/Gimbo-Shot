@@ -640,11 +640,9 @@ public sealed class SettingsWindow : Window
             Fix("C", L.T("Farbe unter der Maus kopieren", "Copy the colour under the mouse")),
             Fix("F", L.T("Ganzer Bildschirm", "Full screen")),
             Fix("M", L.T("Lupe an oder aus", "Magnifier on or off")),
+            Fix("G", L.T("Nächste feste Größe, mit Umschalt zurück", "Next fixed size, with Shift back")),
             Fix(L.T("Esc, Rechtsklick", "Esc, right-click"), L.T("Abbrechen", "Cancel")));
     }
-            Fix("G", L.T("Nächste feste Größe, mit Umschalt zurück", "Next fixed size, with Shift back")),
-
-    // ---- Editor
 
     private static TextBox FormatsBox()
     {
@@ -659,15 +657,17 @@ public sealed class SettingsWindow : Window
         return t;
     }
 
+    // ---- Editor
+
     private IEnumerable<UIElement> EditorPage()
     {
         yield return Ui.Group(L.T("Schließen", "Closing"),
             Ui.Row("\uE9CE", L.T("Vor dem Schließen fragen", "Ask before closing"), L.T("Wenn die Aufnahme noch nicht gespeichert ist", "When the capture hasn't been saved"), Sw(S.AskOnClose, v => S.AskOnClose = v)),
             Ui.Row("\uE8BB", L.T("Nach dem Ausgeben schließen", "Close after exporting"), L.T("Sobald gespeichert oder kopiert ist", "As soon as it is saved or copied"), Sw(S.CloseAfterExport, v => S.CloseAfterExport = v)));
         yield return Ui.Group(L.T("Werkzeuge", "Tools"),
+            Ui.Row("\uE80A", L.T("Hilfslinien", "Guides"), L.T("Elemente rasten an Kanten und Mitten ein, Alt setzt es aus", "Elements snap to edges and centres, Alt suspends it"), Sw(S.SnapLines, v => S.SnapLines = v)),
             Ui.Row("\uE777", L.T("Farben und Stärken zurücksetzen", "Reset colours and widths"), L.T("Der Editor merkt sich je Werkzeug, was du zuletzt eingestellt hast", "The editor remembers your last choice for each tool"), Ui.Button(null, L.T("Zurücksetzen", "Reset"), () =>
             {
-            Ui.Row("\uE80A", L.T("Hilfslinien", "Guides"), L.T("Elemente rasten an Kanten und Mitten ein, Alt setzt es aus", "Elements snap to edges and centres, Alt suspends it"), Sw(S.SnapLines, v => S.SnapLines = v)),
                 S.Styles.Clear();
                 S.RecentColors.Clear();
                 S.Save();
@@ -699,16 +699,58 @@ public sealed class SettingsWindow : Window
         yield return Ui.Group("Start",
             Ui.Row("\uE7E8", L.T("Mit Windows starten", "Start with Windows"), L.T("Still im Infobereich, damit die Tasten immer gehen", "Quietly in the tray, so the keys always work"), Ui.Switch(Autostart.IsOn, v => Autostart.Set(v, minimized: true))));
         yield return Ui.Group(L.T("Einstellungen", "Settings"),
+            Ui.Row("\uE792", L.T("Einstellungen sichern", "Back up settings"), L.T("Tasten, Ziele, Vorlagen und alles andere in einer Datei. Aufnahmen gehören nicht dazu", "Keys, targets, presets and everything else in one file. Captures are not included"), Ui.Button(null, L.T("Sichern …", "Back up …"), BackUp)),
+            Ui.Row("\uE8E5", L.T("Einstellungen laden", "Load settings"), L.T("Aus einer gesicherten Datei, auch von einem anderen PC", "From a backup file, also from another PC"), Ui.Button(null, L.T("Laden …", "Load …"), LoadBackup)),
             Ui.Row("\uE72C", L.T("Auf Standard zurücksetzen", "Reset to defaults"), L.T("Aufnahmen bleiben, wo sie sind", "Your captures stay where they are"), Ui.Button(null, L.T("Zurücksetzen …", "Reset …"), () =>
             {
                 if (Ui.Ask(this, L.T("Alles zurücksetzen?", "Reset everything?"), L.T("Tasten, Ziele, Ordner, Vorlagen und eigene Programme gehen auf den Anfangszustand. Verlauf und Papierkorb behalten ihre Bilder, die Fristen gehen auf 90 und 30 Tage.", "Keys, targets, folder, presets and your programs return to their initial state. History and recycle bin keep their images, the limits go back to 90 and 30 days."), L.T("Zurücksetzen", "Reset"), L.T("Abbrechen", "Cancel")) != 0) return;
-                App.Settings = new();
-                S.Save();
-                L.Use(S.Language);
-                Design.Apply(S.Theme);
-                App.BindKeys();
-                Dispatcher.BeginInvoke(() => App.Me.RebuildSettings("look"));
+                Take(new());
             })));
+    }
+
+    /// <summary>Alle Einstellungen auf einmal austauschen.</summary>
+    private void Take(Settings s)
+    {
+        App.Settings = s;
+        S.Save();
+        L.Use(S.Language);
+        Design.Apply(S.Theme);
+        App.BindKeys();
+        Dispatcher.BeginInvoke(() => App.Me.RebuildSettings("look"));
+    }
+
+    private void BackUp()
+    {
+        var d = new Microsoft.Win32.SaveFileDialog { Title = L.T("Einstellungen sichern", "Back up settings"), Filter = "JSON|*.json", DefaultExt = ".json", FileName = L.T("Gimbo-Shot-Einstellungen", "Gimbo-Shot-settings") + $"-{DateTime.Now:yyyy-MM-dd}.json" };
+        if (d.ShowDialog(this) != true) return;
+        try
+        {
+            S.Export(d.FileName);
+            Toast.Show(null, L.T("Einstellungen gesichert", "Settings backed up"), Path.GetFileName(d.FileName), null, actions: [(L.T("Im Ordner zeigen", "Show in folder"), () => App.Reveal(d.FileName))]);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            App.Log(e);
+            Ui.Ask(this, L.T("Nicht gesichert", "Not backed up"), e.Message, "OK");
+        }
+    }
+
+    private void LoadBackup()
+    {
+        var d = new Microsoft.Win32.OpenFileDialog { Title = L.T("Einstellungen laden", "Load settings"), Filter = "JSON|*.json" };
+        if (d.ShowDialog(this) != true) return;
+        try
+        {
+            var s = Settings.Import(d.FileName, S);
+            if (Ui.Ask(this, L.T("Diese Einstellungen laden?", "Load these settings?"), L.T("Sie ersetzen alle jetzigen. Der Stand von jetzt bleibt als Datei im Programmordner liegen: ", "They replace all current ones. The current state is kept as a file in the program folder: ") + Path.GetFileName(Settings.BeforeImport), L.T("Laden", "Load"), L.T("Abbrechen", "Cancel")) != 0) return;
+            S.Export(Settings.BeforeImport);
+            Take(s);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            App.Log(e);
+            Ui.Ask(this, L.T("Nicht geladen", "Not loaded"), e.Message, "OK");
+        }
     }
 
     // ---- Updates und Info
