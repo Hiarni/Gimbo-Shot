@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Windows.Input;
 using System.Windows.Interop;
 using GimboShot.Capture;
@@ -93,7 +92,7 @@ public sealed class Hotkeys : IDisposable
             // ModifierKeys hat dieselben Werte wie MOD_ALT/CONTROL/SHIFT/WIN; 0x4000: gedrückt halten löst nicht mehrfach aus
             var ok = Native.RegisterHotKey(_window.Handle, ++id, (uint)mods | 0x4000, (uint)KeyInterop.VirtualKeyFromKey(key));
             if (ok) _actions[id] = run; // auch bei „Druck“: ist ein Programm mit Adminrechten vorn, sieht der Beobachter nichts
-            if (key == Key.Snapshot && mods == ModifierKeys.None && (ok || SnippingTool && Rival() == null))
+            if (key == Key.Snapshot && mods == ModifierKeys.None && (ok || SnippingTool))
             {
                 ok = Watch() || ok && !SnippingTool;
                 if (_watch != null) _print = run;
@@ -141,18 +140,6 @@ public sealed class Hotkeys : IDisposable
         _print = null;
         Taken.Clear();
         Twice.Clear();
-    }
-
-    /// <summary>Welches laufende Programm die Druck-Taste vermutlich hat, für den Hinweis in den Einstellungen.</summary>
-    public static string? Rival()
-    {
-        foreach (var name in new[] { "Greenshot", "ShareX", "Lightshot", "PicPick", "Snagit32" })
-        {
-            var p = Process.GetProcessesByName(name);
-            foreach (var x in p) x.Dispose();
-            if (p.Length > 0) return name;
-        }
-        return null;
     }
 
     /// <summary>Windows 11 öffnet mit „Druck“ sonst das Snipping Tool.</summary>

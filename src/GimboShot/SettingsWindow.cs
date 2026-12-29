@@ -92,7 +92,7 @@ public sealed class SettingsWindow : Window
         if (_moves != null) _moves.Text = FfmpegState().Text;
     }
 
-    // Greenshot beendet oder Windows-Einstellung geändert: die Tasten beim Zurückkommen neu versuchen
+    // Anderes Programm beendet oder Windows-Einstellung geändert: die Tasten beim Zurückkommen neu versuchen
     private void OnActivated(object? sender, EventArgs e)
     {
         if (App.Keys is not { Taken.Count: > 0 }) return;
@@ -582,7 +582,6 @@ public sealed class SettingsWindow : Window
         if (App.KeyWarning is { } w)
         {
             var twice = App.Keys?.Twice.Count > 0;
-            var rival = twice ? null : Hotkeys.Rival();
             var links = new WrapPanel { Margin = new(0, 8, 0, 0) };
             links.Children.Add(Ui.Button("\uE72C", L.T("Erneut versuchen", "Try again"), () =>
             {
@@ -595,8 +594,7 @@ public sealed class SettingsWindow : Window
                 b.Margin = new(8, 0, 0, 0);
                 links.Children.Add(b);
             }
-            var what = Ui.Down(Ui.Text(w, "Title"), Ui.Text(twice ? L.T("Zwei Aktionen haben dieselbe Taste. Wähle unten für eine davon eine andere.", "Two actions share the same key. Choose another one for either of them below.") : rival != null
-                ? L.T($"Beende {rival}, dann übernimmt Gimbo Shot die Tasten, oder wähle unten andere.", $"Quit {rival} and Gimbo Shot takes over the keys, or choose others below.")
+            var what = Ui.Down(Ui.Text(w, "Title"), Ui.Text(twice ? L.T("Zwei Aktionen haben dieselbe Taste. Wähle unten für eine davon eine andere.", "Two actions share the same key. Choose another one for either of them below.")
                 : L.T("Ein anderes Programm oder Windows nutzt sie. Dort abschalten oder unten andere wählen.", "Another program or Windows is using them. Turn them off there or choose others below.")), links);
             var g = Ui.Glyph("\uE7BA", 20, "Link1");
             g.Margin = new(0, 0, 14, 0);

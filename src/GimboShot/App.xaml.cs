@@ -195,10 +195,9 @@ public partial class App : Application
             (s.KeyVideo, Video.VideoBar.Toggle),
             .. s.Presets.Select(p => (p.Key, (Action)(() => Shooter.Take(p.Mode, p)))),
         ]);
-        var rival = Keys.Taken.Count > 0 && Keys.Taken.Any(k => k.Contains("PrintScreen")) ? Hotkeys.Rival() ?? (Keys.Taken.Contains("PrintScreen") && Hotkeys.SnippingTool ? L.T("Snipping Tool von Windows", "Windows Snipping Tool") : null) : null;
         KeyWarning = Keys.Twice.Count > 0 ? L.T($"Doppelt vergeben: {string.Join(", ", Keys.Twice.Select(Hotkeys.Show))}", $"Used twice: {string.Join(", ", Keys.Twice.Select(Hotkeys.Show))}")
             : Keys.Taken.Count == 0 ? null
-            : rival != null ? L.T($"{rival} hat die Druck-Taste belegt", $"{rival} is using the Print key")
+            : Keys.Taken.Contains("PrintScreen") && Hotkeys.SnippingTool ? L.T("Snipping Tool von Windows hat die Druck-Taste belegt", "Windows Snipping Tool is using the Print key")
             : L.T($"Schon belegt: {string.Join(", ", Keys.Taken.Select(Hotkeys.Show))}", $"Already in use: {string.Join(", ", Keys.Taken.Select(Hotkeys.Show))}");
         if (Me._tray is { } t) t.Tip = "Gimbo Shot" + (KeyWarning != null ? " · " + KeyWarning : "");
     }

@@ -12,7 +12,7 @@ public static partial class ImageFiles
 {
     public static readonly string[] Formats = ["png", "jpg", "bmp", "gif", "tif", "webp"];
 
-    // Platzhalter wie bei Greenshot: ${YYYY}, ${title} oder ${capturetime:d"yyyy-MM-dd"}
+    // Platzhalter: ${YYYY}, ${title} oder ${capturetime:d"yyyy-MM-dd"}
     [GeneratedRegex("""\$\{(?<name>[A-Za-z]+)(?::d"(?<format>[^"]*)")?\}""")]
     private static partial Regex Token();
 

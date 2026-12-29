@@ -31,7 +31,7 @@ Image or video of a region, window or screen · with editor, text recognition an
 
 > SmartScreen warning: *More info* → *Run anyway*. Gimbo Shot has no purchased certificate; updates are signed with the Gimbo key.
 
-> Gimbo Shot takes over the Print key, even if Windows would otherwise open the Snipping Tool with it. If Greenshot or ShareX still holds any keys, Gimbo Shot tells you; everything can be changed under *Settings › Keys*.
+> Gimbo Shot takes over the Print key, even if Windows would otherwise open the Snipping Tool with it. If another program still holds any keys, Gimbo Shot tells you; everything can be changed under *Settings › Keys*.
 
 ## As a video
 
@@ -181,4 +181,4 @@ Needs the .NET 10 SDK. Only the build on GitHub includes FFmpeg; your own versio
 
 ## License
 
-[GPL-3.0](LICENSE). The feature set is modelled on [Greenshot](https://getgreenshot.org); none of its code is included. Videos are made by [FFmpeg](https://ffmpeg.org) (GPL-3.0), sound by [NAudio](https://github.com/naudio/NAudio) (MIT), QR codes are read by [ZXing.Net](https://github.com/micjahn/ZXing.Net) (Apache 2.0). Details: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+[GPL-3.0](LICENSE). Videos are made by [FFmpeg](https://ffmpeg.org) (GPL-3.0), sound by [NAudio](https://github.com/naudio/NAudio) (MIT), QR codes are read by [ZXing.Net](https://github.com/micjahn/ZXing.Net) (Apache 2.0). Details: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

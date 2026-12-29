@@ -31,7 +31,7 @@ Bild oder Video von Bereich, Fenster und Bildschirm · mit Editor, Texterkennung
 
 > SmartScreen-Warnung: *Weitere Informationen* → *Trotzdem ausführen*. Gimbo Shot hat kein gekauftes Zertifikat; Updates sind mit dem Gimbo-Schlüssel signiert.
 
-> Die Druck-Taste übernimmt Gimbo Shot, auch wenn Windows damit sonst das Snipping Tool öffnet. Hält Greenshot oder ShareX noch Tasten fest, sagt Gimbo Shot Bescheid; unter *Einstellungen › Tasten* lässt sich alles ändern.
+> Die Druck-Taste übernimmt Gimbo Shot, auch wenn Windows damit sonst das Snipping Tool öffnet. Hält ein anderes Programm noch Tasten fest, sagt Gimbo Shot Bescheid; unter *Einstellungen › Tasten* lässt sich alles ändern.
 
 ## Als Video
 
@@ -181,4 +181,4 @@ Braucht das .NET-10-SDK. FFmpeg packt nur der Bau auf GitHub ein; deine eigene F
 
 ## Lizenz
 
-[GPL-3.0](LICENSE). Der Funktionsumfang orientiert sich an [Greenshot](https://getgreenshot.org); Code daraus ist nicht enthalten. Videos macht [FFmpeg](https://ffmpeg.org) (GPL-3.0), Ton [NAudio](https://github.com/naudio/NAudio) (MIT), QR-Codes liest [ZXing.Net](https://github.com/micjahn/ZXing.Net) (Apache 2.0). Einzelheiten: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+[GPL-3.0](LICENSE). Videos macht [FFmpeg](https://ffmpeg.org) (GPL-3.0), Ton [NAudio](https://github.com/naudio/NAudio) (MIT), QR-Codes liest [ZXing.Net](https://github.com/micjahn/ZXing.Net) (Apache 2.0). Einzelheiten: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

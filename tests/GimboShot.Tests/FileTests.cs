@@ -18,7 +18,7 @@ public class FileTests
     [InlineData("${YYYY}\\${MM}\\x", "", "2026\\03\\x")]
     [InlineData("..\\..\\${title}", "weg", "weg")]
     [InlineData("${title}", "", "2026-03-09 07_05_02")]
-    [InlineData("${capturetime:d\"yyyy-MM-dd HH_mm_ss\"}-${title}", "x", "2026-03-09 07_05_02-x")] // Muster aus Greenshot
+    [InlineData("${capturetime:d\"yyyy-MM-dd HH_mm_ss\"}-${title}", "x", "2026-03-09 07_05_02-x")]
     public void Dateiname(string pattern, string title, string want) => Assert.Equal(want, ImageFiles.Name(pattern, title, T, 42));
 
     [Fact]
