@@ -62,11 +62,15 @@ public sealed class HdrTests
     {
         var r = Grab.MonitorAt(0, 0);
         if (Hdr.Screens().Count > 0) return;
+        var before = Grab.Pixels(r, false);
         var b = await Hdr.Picture(new(Native.MonitorFromPoint(new() { X = 0, Y = 0 }, 2), r, 1));
         var old = Grab.Pixels(r, false);
         Assert.NotNull(b);
-        byte[] x = Filters.Pixels(b), y = Filters.Pixels(old);
-        var same = Enumerable.Range(0, x.Length / 4).Count(i => Math.Abs(x[i * 4] - y[i * 4]) <= 1 && Math.Abs(x[i * 4 + 1] - y[i * 4 + 1]) <= 1 && Math.Abs(x[i * 4 + 2] - y[i * 4 + 2]) <= 1);
-        Assert.True(same > x.Length / 4 * 0.97, $"{100.0 * same / (x.Length / 4):0.0} % gleich");
+        byte[] x = Filters.Pixels(b), y = Filters.Pixels(old), z = Filters.Pixels(before);
+        // Was sich inzwischen bewegt hat (Video, Uhr, blinkende Marke), sagt nichts über die Farben
+        var still = Enumerable.Range(0, x.Length / 4).Where(i => y.AsSpan(i * 4, 3).SequenceEqual(z.AsSpan(i * 4, 3))).ToList();
+        Assert.True(still.Count > x.Length / 4 / 4, "zu viel Bewegung auf dem Bildschirm");
+        var same = still.Count(i => Math.Abs(x[i * 4] - y[i * 4]) <= 1 && Math.Abs(x[i * 4 + 1] - y[i * 4 + 1]) <= 1 && Math.Abs(x[i * 4 + 2] - y[i * 4 + 2]) <= 1);
+        Assert.True(same > still.Count * 0.97, $"{100.0 * same / still.Count:0.0} % gleich, {100.0 * still.Count / (x.Length / 4):0.0} % unbewegt");
     }
 }
