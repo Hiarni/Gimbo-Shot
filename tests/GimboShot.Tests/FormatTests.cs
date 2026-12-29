@@ -18,6 +18,9 @@ public sealed class FormatTests
     [InlineData("16:9,4:3,2.35:1", "16:9|4:3")]
     [InlineData("16:9,2,35:1,4:3", "16:9|4:3")]
     [InlineData("5, 4:3", "4:3")]
+    [InlineData("16:9, 1:1,91", "16:9")]
+    [InlineData("1:2,35", "")]
+    [InlineData("1:1,91;4:3", "4:3")]
     [InlineData("\u0661\u0666:\u0669, \uFF11\uFF16:\uFF19, 4:3", "4:3")] // Ziffern anderer Schriften
     [InlineData("", "")]
     [InlineData(null, "")]
@@ -126,6 +129,25 @@ public sealed class FormatTests
             Assert.Equal(dy < 0 ? 300 + dy : 300, s.Y);
             v.Cancel();
         }
+        // Und gedrückt gehalten von der einen Seite auf die andere
+        v = new(Wpf.Plain(1000, 600, Colors.Gray), new(0, 0, 1000, 600), []) { Width = 1000, Height = 600, Screen = new(0, 0, 1000, 600), Formats = Format.Read("16:9, 9:16, 4:3, 21:9") };
+        for (var chip = 1; chip <= 4; chip++)
+            foreach (var (dx, dy) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
+            {
+                v.Choose(chip);
+                v.MoveTo(500, 300, false, false);
+                v.Begin();
+                for (var i = 0; i < 4; i++) Step(dx, dy);
+                for (var i = 0; i < 12; i++)
+                {
+                    var was = v.Selection;
+                    Step(-dx, -dy);
+                    Assert.NotEqual(was, v.Selection);
+                }
+                var s = v.Selection;
+                Assert.True((dx, dy) switch { (1, _) => s.X < 499, (-1, _) => s.X + s.Width > 502, (_, 1) => s.Y < 299, _ => s.Y + s.Height > 302 }, $"{chip} {dx} {dy}: {s}");
+                v.Cancel();
+            }
         v.Choose(0);
         v.MoveTo(50, 60, false, false);
         Assert.Equal((49, 60), v.Step(-1, 0));

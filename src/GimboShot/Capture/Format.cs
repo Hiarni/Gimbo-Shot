@@ -10,11 +10,13 @@ public sealed partial record Format(int W, int H, bool Exact)
     [GeneratedRegex(@"^\s*([0-9]{1,5})\s*([:xX×*])\s*([0-9]{1,5})\s*$")]
     private static partial Regex Form();
 
-    /// <summary>Am Komma getrennt; „2,35:1“ ist dabei kein 35:1, sondern gar nichts.</summary>
+    /// <summary>Am Komma getrennt; „2,35:1“ ist dabei kein 35:1 und „1:1,91“ kein 1:1, sondern gar nichts.</summary>
     private static IEnumerable<string> Parts(string text)
     {
         var all = text.Split(',');
-        return all.Where((p, i) => i == 0 || p.StartsWith(' ') || !all[i - 1].Trim().All(char.IsAsciiDigit) || all[i - 1].Trim().Length == 0);
+        bool Number(int i) => all[i].Trim() is { Length: > 0 } t && t.All(char.IsAsciiDigit);
+        bool Joined(int i) => i > 0 && i < all.Length && !all[i].StartsWith(' ');
+        return all.Where((_, i) => !(Joined(i) && Number(i - 1)) && !(Joined(i + 1) && Number(i + 1) && !Joined(i + 2)));
     }
 
     public string Name => Exact ? $"{W} × {H}" : $"{W}:{H}";
