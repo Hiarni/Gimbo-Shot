@@ -15,7 +15,7 @@
 ## 1.1.0
 
 - Record the screen as a video: a region, a window or everything, with PC sound and microphone
-- Trim videos on the film strip and save them as MP4 or GIF, FFmpeg is built in
+- Trim videos on the film strip and save them as MP4 or GIF, FFmpeg is built in and can be updated with one click
 - History of all captures, searchable by the text in the images too
 - Recycle bin and time limits for the history, set in days or turned off
 - Record guides: every click becomes a step with image and text, ready as a PDF

@@ -535,7 +535,7 @@ public class VideoTests
         b.PauseForTest();
         Idle(() => State(b) == "Paused", 15000);
         most.Stop();
-        Idle(() => false, 1000);
+        Idle(() => false, 6000); // länger als alles andere zusammen dauern darf: käme die Pause ins Video, fiele es auf
         most.Start();
         b.PauseForTest();
         Idle(() => State(b) == "Running", 15000);

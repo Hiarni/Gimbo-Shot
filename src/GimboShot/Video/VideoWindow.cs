@@ -157,7 +157,7 @@ public sealed class VideoWindow : Window
         }
     }
 
-    private void Watch(Task t) => _frames = _frames.IsCompleted ? t : Task.WhenAll(_frames, t);
+    internal void Watch(Task t) => _frames = _frames.IsCompleted ? t : Task.WhenAll(_frames, t);
 
     // ---- Ansehen
 
@@ -488,6 +488,8 @@ public sealed class TrimBar : FrameworkElement
     private double Wide => Math.Max(1, ActualWidth - 2 * Grip);
     private double X(double t) => Grip + t / _length * Wide;
     private double T(double x) => Math.Clamp((x - Grip) / Wide * _length, 0, _length);
+
+    internal bool Held => _hold != Hold.None;
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {

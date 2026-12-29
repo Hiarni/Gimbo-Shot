@@ -21,6 +21,9 @@ internal sealed class Player(Film film) : IDisposable
     public event Action<ImageSource, double>? Shown;
     public event Action? Ended;
 
+    /// <summary>Für Tests: so viele Millisekunden braucht jedes Bild länger.</summary>
+    internal int Slow { get; init; }
+
     private static (int W, int H) Size(Film f)
     {
         var k = Math.Min(1, 1280.0 / Math.Max(f.Width, f.Height * 16.0 / 9));
@@ -63,6 +66,7 @@ internal sealed class Player(Film film) : IDisposable
             for (var n = 0; ; n++)
             {
                 if (await from0.ReadAtLeastAsync(frame, frame.Length, false, run.Token) < frame.Length) break;
+                if (Slow > 0) await Task.Delay(Slow, run.Token);
                 if (run.IsCancellationRequested) return; // inzwischen angehalten oder woanders
                 if (clock == null)
                 {

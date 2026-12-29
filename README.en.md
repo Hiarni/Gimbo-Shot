@@ -47,7 +47,7 @@ Right-click the tray icon, choose **Record video**, drag a region or click a win
 
 <p align="center"><img src="docs/video.en.png" width="820" alt="Finished video with film strip, two handles for trimming and the choice between MP4 and GIF"></p>
 
-> FFmpeg is built in, there is nothing to download. It is unpacked with your first video and takes about 230 MB.
+> FFmpeg is built in, there is nothing to download. It is unpacked with your first video and takes about 230 MB. When there is a newer version, Gimbo Shot asks, tests it before switching and keeps the current one as a way back. You find it under *Settings › Updates and info*.
 
 ## Just the button, please
 
@@ -154,7 +154,7 @@ Dark, light, warm or like Windows:
 
 ## Privacy
 
-Everything stays on your PC. Only the update check goes online, to GitHub. Pixelated parts are really gone in the saved image, whereas a project file (`.gimboshot`) contains the original. That goes for blacked-out parts too.
+Everything stays on your PC. Only the check for updates of Gimbo Shot and FFmpeg goes online, to GitHub. Pixelated parts are really gone in the saved image, whereas a project file (`.gimboshot`) contains the original. That goes for blacked-out parts too.
 
 For the search Gimbo Shot reads the text in your images and stores it unencrypted in `verlauf.json`. You can turn this off under *Settings › History*, which also deletes the text.
 

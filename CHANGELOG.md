@@ -15,7 +15,7 @@
 ## 1.1.0
 
 - Bildschirm als Video aufnehmen: Bereich, Fenster oder alles, mit Ton vom PC und Mikrofon
-- Videos am Filmstreifen kürzen und als MP4 oder GIF speichern, FFmpeg ist eingebaut
+- Videos am Filmstreifen kürzen und als MP4 oder GIF speichern, FFmpeg ist eingebaut und lässt sich auf Knopfdruck aktualisieren
 - Verlauf aller Aufnahmen, durchsuchbar auch nach dem Text auf den Bildern
 - Papierkorb und Fristen für den Verlauf, in Tagen einstellbar oder ganz aus
 - Anleitungen aufzeichnen: Jeder Klick wird ein Schritt mit Bild und Text, fertig als PDF

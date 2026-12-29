@@ -98,10 +98,13 @@ public static class Shooter
         return new Shot(image, window?.Title ?? "");
     }
 
+    /// <summary>„Fenster aussuchen“ gilt der Taste; eine Vorlage nimmt, was sie sagt.</summary>
+    internal static Mode Meant(Mode mode, bool preset, Settings s) => !preset && mode == Mode.Window && s.PickWindow ? Mode.PickWindow : mode;
+
     private static async Task<Shot?> Capture(Mode mode, Preset? preset)
     {
         var s = App.Settings;
-        if (preset == null && mode == Mode.Window && s.PickWindow) mode = Mode.PickWindow;
+        mode = Meant(mode, preset != null, s);
         // Aus Karte oder Menü gestartet: warten, bis Windows sie ausgeblendet hat
         if (TrayPane.CloseAll()) await Task.Delay(220);
         if (mode != Mode.Video && (preset?.Delay ?? s.DelaySeconds) is > 0 and var delay) // das Video zählt selbst herunter

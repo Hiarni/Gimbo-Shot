@@ -47,7 +47,7 @@ Rechtsklick auf das Symbol im Infobereich, **Video aufnehmen**, Bereich aufziehe
 
 <p align="center"><img src="docs/video.png" width="820" alt="Fertiges Video mit Filmstreifen, zwei Griffen zum Kürzen und der Wahl zwischen MP4 und GIF"></p>
 
-> FFmpeg ist eingebaut, du musst nichts nachladen. Beim ersten Video wird es entpackt und belegt etwa 230 MB.
+> FFmpeg ist eingebaut, du musst nichts nachladen. Beim ersten Video wird es entpackt und belegt etwa 230 MB. Gibt es eine neuere Fassung, fragt Gimbo Shot, prüft sie vor dem Umstellen und behält die bisherige als Rückweg. Zu finden unter *Einstellungen › Updates und Info*.
 
 ## Nur den Knopf, bitte
 
@@ -154,7 +154,7 @@ Dunkel, Hell, Warm oder wie Windows:
 
 ## Datenschutz
 
-Alles bleibt auf deinem PC. Ins Internet geht nur die Suche nach Updates bei GitHub. Verpixeltes ist im gespeicherten Bild wirklich weg, in einer Projektdatei (`.gimboshot`) steckt dagegen das Original. Das gilt auch für Geschwärztes.
+Alles bleibt auf deinem PC. Ins Internet geht nur die Suche nach Updates von Gimbo Shot und FFmpeg bei GitHub. Verpixeltes ist im gespeicherten Bild wirklich weg, in einer Projektdatei (`.gimboshot`) steckt dagegen das Original. Das gilt auch für Geschwärztes.
 
 Für die Suche liest Gimbo Shot den Text auf deinen Bildern und merkt ihn sich unverschlüsselt in `verlauf.json`. Das lässt sich unter *Einstellungen › Verlauf* abschalten, der gelesene Text wird dabei gelöscht.
 

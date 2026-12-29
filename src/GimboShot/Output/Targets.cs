@@ -137,17 +137,7 @@ public static class Targets
     private static bool SaveAs(Shot shot, Window? owner)
     {
         var s = App.Settings;
-        var filter = "PNG|*.png|JPEG|*.jpg|BMP|*.bmp|GIF|*.gif|TIFF|*.tif"; // Reihenfolge wie ImageFiles.Formats
-        if (owner is EditorWindow) filter += L.T("|Gimbo-Shot-Projekt (weiter bearbeitbar)|*", "|Gimbo Shot project (stays editable)|*") + Project.Extension;
-        var dlg = new SaveFileDialog
-        {
-            Title = L.T("Aufnahme speichern", "Save capture"),
-            Filter = filter,
-            FilterIndex = Array.IndexOf(ImageFiles.Formats, shot.Format ?? s.Format) + 1,
-            FileName = System.IO.Path.GetFileName(ImageFiles.Name(s.Pattern, shot.Title, shot.Time, s.Counter)),
-            InitialDirectory = Directory.Exists(shot.Folder) ? shot.Folder : Directory.Exists(s.Folder) ? s.Folder : "",
-            AddExtension = true,
-        };
+        var dlg = SaveDialog(shot, owner);
         if (dlg.ShowDialog(owner) != true) return false;
         var i = dlg.FilterIndex - 1;
         var path = ImageFiles.WithExtension(dlg.FileName, i >= ImageFiles.Formats.Length ? Project.Extension : "." + ImageFiles.Formats[Math.Max(0, i)], owner is EditorWindow ? [Project.Extension] : []);
@@ -166,6 +156,23 @@ public static class Targets
         return true;
     }
 
+    /// <summary>Ordner und Format der Vorlage gehen vor.</summary>
+    internal static SaveFileDialog SaveDialog(Shot shot, Window? owner)
+    {
+        var s = App.Settings;
+        var filter = "PNG|*.png|JPEG|*.jpg|BMP|*.bmp|GIF|*.gif|TIFF|*.tif"; // Reihenfolge wie ImageFiles.Formats
+        if (owner is EditorWindow) filter += L.T("|Gimbo-Shot-Projekt (weiter bearbeitbar)|*", "|Gimbo Shot project (stays editable)|*") + Project.Extension;
+        return new()
+        {
+            Title = L.T("Aufnahme speichern", "Save capture"),
+            Filter = filter,
+            FilterIndex = Array.IndexOf(ImageFiles.Formats, shot.Format ?? s.Format) + 1,
+            FileName = System.IO.Path.GetFileName(ImageFiles.Name(s.Pattern, shot.Title, shot.Time, s.Counter)),
+            InitialDirectory = Directory.Exists(shot.Folder) ? shot.Folder : Directory.Exists(s.Folder) ? s.Folder : "",
+            AddExtension = true,
+        };
+    }
+
     /// <summary>Als Bild für alle Programme und als PNG für jene, die Transparenz können.</summary>
     public static Task Copy(BitmapSource img)
     {
@@ -180,16 +187,19 @@ public static class Targets
         ? SetClipboard(Video.Deliver.Files(file))
         : Copy(ImageFiles.Read(file));
 
+    /// <summary>Tests lassen die Zwischenablage in Ruhe.</summary>
+    internal static Action<DataObject> Put { get; set; } = d => Clipboard.SetDataObject(d, true);
+
     /// <summary>Andere Programme halten die Zwischenablage oft kurz offen: ein paarmal versuchen.</summary>
     public static async Task SetClipboard(DataObject d)
     {
         for (var i = 0; ; i++)
             try
             {
-                Clipboard.SetDataObject(d, true);
+                Put(d);
                 return;
             }
-            catch (ExternalException) when (i < 10)
+            catch (ExternalException) when (i < 3) // Windows selbst wartet dabei jedes Mal schon eine Sekunde
             {
                 await Task.Delay(80);
             }
