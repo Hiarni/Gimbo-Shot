@@ -33,7 +33,7 @@ public static class DragOut
             {
                 // Nur Kopieren: im selben Laufwerk verschöbe der Explorer sonst die Aufnahme
                 _source = e;
-                if (DragDrop.DoDragDrop(e, Data(list), DragDropEffects.Copy) != DragDropEffects.None && !_kept) done?.Invoke();
+                if (DragDrop.DoDragDrop(e, Data(list), DragDropEffects.Copy) is var got && Left(got)) done?.Invoke();
             }
             catch (System.Runtime.InteropServices.COMException x)
             {
@@ -62,6 +62,9 @@ public static class DragOut
     }
 
     private static bool _kept;
+
+    /// <summary>In einem anderen Programm angekommen.</summary>
+    internal static bool Left(DragDropEffects got) => got != DragDropEffects.None && !_kept;
 
     /// <summary>In einem eigenen Fenster abgelegt: damit ist noch nichts gespeichert.</summary>
     public static void Kept() => _kept = true;

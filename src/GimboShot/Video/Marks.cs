@@ -207,9 +207,7 @@ internal sealed class InputWatch : IDisposable
                 static bool Down(int key) => (Native.GetAsyncKeyState(key) & 0x8000) != 0;
                 var mods = (Down(0x11) ? ModifierKeys.Control : 0) | (Down(0x10) ? ModifierKeys.Shift : 0) | (Down(0x12) ? ModifierKeys.Alt : 0) | (Down(0x5B) || Down(0x5C) ? ModifierKeys.Windows : 0);
                 var key = KeyInterop.KeyFromVirtualKey(Marshal.ReadInt32(l));
-                // Der Ziffernblock ohne Num-Lock meldet dieselben Tasten wie Pfeile, Pos1 und Ende, nur ohne „erweitert“
-                var pad = key is >= Key.NumPad0 and <= Key.NumPad9 or Key.Clear || (Marshal.ReadInt32(l, 8) & 1) == 0 && key is Key.Insert or Key.End or Key.Down or Key.Next or Key.Left or Key.Right or Key.Home or Key.Up or Key.Prior;
-                if (Name(mods, key, Down(0xA5), pad) is { } name && Hotkeys.Format(mods, key) != _own) _key!(name);
+                if (Name(mods, key, Down(0xA5), Pad(key, Marshal.ReadInt32(l, 8))) is { } name && Hotkeys.Format(mods, key) != _own) _key!(name);
             }
             catch (Exception e)
             {
@@ -217,6 +215,10 @@ internal sealed class InputWatch : IDisposable
             }
         return CallNextHookEx(0, code, w, l);
     }
+
+    /// <summary>Ziffer auf dem Ziffernblock? Ohne Num-Lock meldet er dieselben Tasten wie Pfeile, Pos1 und Ende, nur ohne „erweitert“ (Bit 0).</summary>
+    internal static bool Pad(Key key, int flags) => key is (>= Key.NumPad0 and <= Key.NumPad9) or Key.Clear
+        || (flags & 1) == 0 && key is Key.Insert or Key.End or Key.Down or Key.Next or Key.Left or Key.Right or Key.Home or Key.Up or Key.Prior;
 
     /// <summary>Aufschrift für ein Kürzel; null für alles, was Text sein könnte.</summary>
     /// <param name="altGr">Rechte Alt-Taste: mit ihr schreibt man @, € und Klammern.</param>

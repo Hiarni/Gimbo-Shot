@@ -928,6 +928,11 @@ public sealed class EditorWindow : Window
     private void OnDrop(object sender, DragEventArgs e)
     {
         if (DragOut.Within(this) || e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
+        Insert(files);
+    }
+
+    internal void Insert(string[] files)
+    {
         DragOut.Kept();
         foreach (var f in files.Where(File.Exists))
             if (f.EndsWith(Project.Extension, StringComparison.OrdinalIgnoreCase)) App.Open(f);

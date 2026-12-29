@@ -15,6 +15,9 @@ public sealed class FormatTests
     [InlineData("quatsch, 0:4, 5x, 16:9, 16:9, 2x2, 999999x4, 1:101", "16:9")]
     [InlineData("16:9,4:3,800x600", "16:9|4:3|800 × 600")]
     [InlineData("16:9, 2,35:1", "16:9")]
+    [InlineData("16:9,4:3,2.35:1", "16:9|4:3")]
+    [InlineData("16:9,2,35:1,4:3", "16:9|4:3")]
+    [InlineData("5, 4:3", "4:3")]
     [InlineData("\u0661\u0666:\u0669, \uFF11\uFF16:\uFF19, 4:3", "4:3")] // Ziffern anderer Schriften
     [InlineData("", "")]
     [InlineData(null, "")]
@@ -109,6 +112,18 @@ public sealed class FormatTests
             Step(0, y > 300 ? -1 : 1);
             Assert.InRange(s.Height - v.Selection.Height, 1, 2);
             Assert.InRange(v.Selection.Width / 16.0 * 9, v.Selection.Height - 1, v.Selection.Height + 1);
+            v.Cancel();
+        }
+        // Vom Anfang aus in jede Richtung, auch ohne die Maus
+        foreach (var (dx, dy) in new[] { (-1, 0), (1, 0), (0, -10), (0, 10), (-10, 0) })
+        {
+            v.MoveTo(500, 300, false, false);
+            v.Begin();
+            Step(dx, dy);
+            var s = v.Selection;
+            Assert.Equal(1 + Math.Abs(dx + dy), dx != 0 ? s.Width : s.Height);
+            Assert.Equal(dx < 0 ? 500 + dx : 500, s.X);
+            Assert.Equal(dy < 0 ? 300 + dy : 300, s.Y);
             v.Cancel();
         }
         v.Choose(0);
@@ -378,6 +393,10 @@ public sealed class FormatTests
             made.Add(w.Loose());
             Assert.Equal(Colors.White, Wpf.At(ImageFiles.Read(made[1]), 20, 15));
             Assert.Equal(Colors.White, Wpf.At(ImageFiles.Read(saved), 20, 15));
+            Assert.True(DragOut.Left(DragDropEffects.Copy));
+            Assert.False(DragOut.Left(DragDropEffects.None));
+            w.Insert([saved]); // im eigenen Fenster abgelegt: gespeichert ist damit nichts
+            Assert.False(DragOut.Left(DragDropEffects.Copy));
         }
         finally
         {

@@ -61,6 +61,18 @@ public sealed class MarksTests
     }
 
     [Fact]
+    public void ZiffernblockWirdAmBitErkannt()
+    {
+        foreach (var k in new[] { Key.Insert, Key.End, Key.Left, Key.Prior })
+        {
+            Assert.True(InputWatch.Pad(k, 0x20)); // mit Alt
+            Assert.False(InputWatch.Pad(k, 0x21)); // dieselbe Taste neben dem Ziffernblock
+        }
+        Assert.True(InputWatch.Pad(Key.NumPad4, 0) && InputWatch.Pad(Key.Clear, 0));
+        Assert.False(InputWatch.Pad(Key.S, 0));
+    }
+
+    [Fact]
     public void NachDemSchliessenWirdNichtMehrBeobachtet() => Wpf.Do(() =>
     {
         var m = Hidden(400, 300);
