@@ -119,12 +119,19 @@ public sealed partial record Film(string File, double Length, int Width, int Hei
     /// <summary>So viele Bilder je Sekunde, dass in diesem Stück keines wegfällt. Gemessen, denn FFmpegs Angabe ist bei wechselnder Bildrate nur ein Durchschnitt oder gilt für den Anfang.</summary>
     private async Task<double> Pace(double seek, double from, double to, CancellationToken stop)
     {
+        var own = Math.Max(Fps, 0.5);
+        seek = Math.Min(seek, from); // die gemerkte Sprungstelle kann weit hinter dem Schnitt liegen
         // Nur die Pakete, ohne sie zu dekodieren: „Spur, dts, pts, Dauer, Größe, Prüfsumme“
-        var text = Encoding.ASCII.GetString(await Ffmpeg.Pipe(["-noaccurate_seek", "-ss", Ffmpeg.N(seek), "-i", File, "-map", "0:v:0", "-c", "copy", "-copyinkf", "-t", Ffmpeg.N(to - seek + 0.5), "-f", "framecrc", "pipe:1"], default, stop).ConfigureAwait(false));
+        string text;
+        try { text = Encoding.ASCII.GetString(await Ffmpeg.Pipe(["-noaccurate_seek", "-ss", Ffmpeg.N(seek), "-i", File, "-map", "0:v:0", "-c", "copy", "-copyinkf", "-t", Ffmpeg.N(to - seek + 0.5), "-f", "framecrc", "pipe:1"], default, stop).ConfigureAwait(false)); }
+        catch (InvalidOperationException e)
+        {
+            App.Log(e); // am Messen soll das Speichern nicht scheitern
+            return Math.Max(own, 30);
+        }
         var tick = TickLine().Match(text) is { Success: true } m ? double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) / double.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture) : 0;
         double[] at = [.. text.Split('\n').Where(l => l.StartsWith("0,")).Select(l => l.Split(',')[2].Trim()).Where(t => long.TryParse(t, out _)).Select(t => seek + long.Parse(t) * tick).Where(t => t >= from - 0.2 && t <= to + 0.2).Order()];
         double[] gaps = [.. at.Zip(at.Skip(1), (a, b) => b - a).Where(g => g > 0.004)];
-        var own = Math.Max(Fps, 0.5);
         if (gaps.Length == 0) return own;
         var need = 1 / (gaps.Min() + 0.0011); // MKV rundet auf Millisekunden
         return new[] { own, 24, 25, 30, 50, 60 }.Where(r => r >= need).DefaultIfEmpty(Math.Max(own, 60)).Min();

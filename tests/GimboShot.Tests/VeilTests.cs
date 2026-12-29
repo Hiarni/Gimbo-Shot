@@ -113,6 +113,29 @@ public sealed class VeilTests
         Assert.InRange((await Film.Open(cut)).Length, 1.35, 1.45);
     });
 
+    /// <summary>Ein Fenster, viele Handgriffe: was vorher angesehen wurde, ändert nichts am Ergebnis.</summary>
+    [Theory]
+    [InlineData(250, 8, 2, 5)]
+    [InlineData(60, 3.9, 2.1, 3.2)]
+    [InlineData(60, 1.9, 0.2, 1.2)]
+    [InlineData(60, 1.9, 0, 0.3)]
+    public Task SpeichernNachDemAnsehenEinerSpaeterenStelle(int keys, double seen, double from, double to) => With(async dir =>
+    {
+        var file = Path.Combine(dir, "a.mp4");
+        await Ffmpeg.Run(["-y", "-f", "lavfi", "-i", "color=black:s=64x64:r=30:d=10", "-vf", "geq=lum='20+mod(N*37,200)':cb=128:cr=128", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "10", "-g", $"{keys}", "-sc_threshold", "0", file]); // keine weiteren Schlüsselbilder bei Helligkeitssprüngen
+        var fresh = await (await Film.Open(file)).Save(Path.Combine(dir, "frisch.mp4"), new(false, from, to, "high"));
+        var f = await Film.Open(file);
+        await f.Frame(seen);
+        var got = await f.Save(Path.Combine(dir, "b.mp4"), new(false, from, to, "high"));
+        Assert.Equal(await Greys(fresh), await Greys(got));
+        Assert.InRange((await Film.Open(got)).Length, to - from - 0.05, to - from + 0.05);
+        // Eine Stelle weit hinter dem Schnitt, im selben Abschnitt
+        f = await Film.Open(file);
+        got = await f.Save(Path.Combine(dir, "c.mp4"), new(false, from, to, "high", Veils: [new(Box, from + 0.1, from + 0.2), new(Box, seen, 9)]));
+        Assert.InRange((await Greys(got)).Length, (to - from) * 30 - 1, (to - from) * 30 + 1);
+        Assert.InRange((await Film.Open(await f.Save(Path.Combine(dir, "d.gif"), new(true, from, to, "high")))).Length, to - from - 0.1, to - from + 0.1);
+    });
+
     private static async Task<int> Still(Film f, double at, params Veil[] all)
     {
         var b = await f.Frame(at, veils: all);
