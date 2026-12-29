@@ -108,6 +108,7 @@ public partial class App : Application
             InstallInfo.Refresh(exe, SettingsWindow.Version);
         }
         Task.Run(Targets.CleanTemp);
+        if (Capture.Hdr.Screens().Count > 0) Task.Run(Video.Ffmpeg.Ready); // sonst wartete die erste Aufnahme aufs Entpacken
         _tidyTimer.Tick += (_, _) => Tidy();
         _tidyTimer.Start();
         Dispatcher.BeginInvoke(Tidy, DispatcherPriority.ApplicationIdle);

@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Media.Imaging;
 using GimboShot.Capture;
 using GimboShot.Output;
 
@@ -118,9 +119,23 @@ public static class Shooter
         var cursor = s.Cursor && mode is not (Mode.Text or Mode.Element or Mode.Code or Mode.Scroll or Mode.Compare or Mode.Video);
         // Beim Freistellen stört der Mauszeiger: die Stelle darunter auch ohne ihn aufheben
         var around = Grab.Intersect(new(mouse.X - 160, mouse.Y - 160, 320, 320), all);
-        var clean = cursor && around.Width > 0 ? Grab.Pixels(around, false) : null;
-        var image = Grab.Pixels(all, cursor);
         Int32Rect Local(Int32Rect r) => new(r.X - all.X, r.Y - all.Y, r.Width, r.Height);
+        BitmapSource image;
+        BitmapSource? clean = null;
+        if (Hdr.Screens() is { Count: > 0 } bright)
+        {
+            image = await Hdr.Correct(Grab.Pixels(all, false), all, bright);
+            if (cursor)
+            {
+                if (around.Width > 0) clean = Grab.Crop(image, Local(around));
+                image = Grab.WithCursor(image, all);
+            }
+        }
+        else
+        {
+            if (cursor && around.Width > 0) clean = Grab.Pixels(around, false);
+            image = Grab.Pixels(all, cursor);
+        }
 
         Int32Rect rect;
         WindowInfo? window = null;

@@ -59,6 +59,32 @@ public static class Grab
         }
     }
 
+    /// <summary>Mauszeiger nachträglich auf ein Bild des Schreibtischs.</summary>
+    /// <param name="r">Wo das Bild liegt.</param>
+    public static BitmapSource WithCursor(BitmapSource img, Int32Rect r)
+    {
+        var dc = Native.CreateCompatibleDC(0);
+        var info = new Native.BITMAPINFO { Size = 40, Width = r.Width, Height = -r.Height, Planes = 1, BitCount = 32 };
+        var bmp = Native.CreateDIBSection(dc, ref info, 0, out var bits, 0, 0);
+        try
+        {
+            if (bmp == 0) return img;
+            img.CopyPixels(new Int32Rect(0, 0, r.Width, r.Height), bits, r.Width * 4 * r.Height, r.Width * 4);
+            var old = Native.SelectObject(dc, bmp);
+            DrawCursor(dc, r);
+            Native.GdiFlush();
+            Native.SelectObject(dc, old);
+            var b = BitmapSource.Create(r.Width, r.Height, 96, 96, PixelFormats.Bgr32, null, bits, r.Width * 4 * r.Height, r.Width * 4);
+            b.Freeze();
+            return b;
+        }
+        finally
+        {
+            if (bmp != 0) Native.DeleteObject(bmp);
+            Native.DeleteDC(dc);
+        }
+    }
+
     private static void DrawCursor(IntPtr dc, Int32Rect r)
     {
         var ci = new Native.CURSORINFO { Size = Marshal.SizeOf<Native.CURSORINFO>() };

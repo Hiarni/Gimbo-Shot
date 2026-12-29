@@ -32,15 +32,15 @@ public static class Ffmpeg
     public static async Task<string> Ready()
     {
         if (_exe != null && File.Exists(_exe)) return _exe;
-        await One.WaitAsync();
+        await One.WaitAsync().ConfigureAwait(false); // wer im Oberflächen-Thread auf ein WebP wartet, darf das hier nicht aufhalten
         try
         {
             var turn = _turn;
-            var exe = await Updated() ?? await Task.Run(() =>
+            var exe = await Updated().ConfigureAwait(false) ?? await Task.Run(() =>
             {
                 using var s = typeof(Ffmpeg).Assembly.GetManifestResourceStream(Bundle);
                 return s != null ? Path.Combine(Unpack(s, Path.Combine(LocalDir, "ffmpeg")), "ffmpeg.exe") : Installed();
-            }) ?? throw new InvalidOperationException(L.T("In dieser selbst gebauten Fassung fehlt FFmpeg, und auf dem PC ist keines installiert.", "This self-built version lacks FFmpeg, and none is installed on this PC."));
+            }).ConfigureAwait(false) ?? throw new InvalidOperationException(L.T("In dieser selbst gebauten Fassung fehlt FFmpeg, und auf dem PC ist keines installiert.", "This self-built version lacks FFmpeg, and none is installed on this PC."));
             if (turn == _turn) _exe = exe; // sonst wurde inzwischen umgestellt
             return exe;
         }
@@ -204,6 +204,37 @@ public static class Ffmpeg
             throw;
         }
         if (p.ExitCode != 0) throw new InvalidOperationException(Last(await errors) + (p.ExitCode is > 0 and < 256 ? "" : $" (0x{p.ExitCode:X8})")); // sonst von außen beendet oder abgestürzt
+    }
+
+    /// <summary>Daten hinein, Daten heraus, ohne Zwischendatei.</summary>
+    internal static async Task<byte[]> Pipe(IEnumerable<string> args, ReadOnlyMemory<byte> input, CancellationToken stop = default)
+    {
+        using var p = Launch(Start(await Ready().ConfigureAwait(false), ["-hide_banner", "-loglevel", "error", .. args]));
+        var errors = p.StandardError.ReadToEndAsync(CancellationToken.None);
+        try
+        {
+            var feed = Feed();
+            using var ms = new MemoryStream();
+            await p.StandardOutput.BaseStream.CopyToAsync(ms, stop).ConfigureAwait(false);
+            await feed.ConfigureAwait(false);
+            await p.WaitForExitAsync(stop).ConfigureAwait(false);
+            if (p.ExitCode != 0) throw new InvalidOperationException(Last(await errors.ConfigureAwait(false)));
+            return ms.ToArray();
+        }
+        catch
+        {
+            Kill(p);
+            throw;
+        }
+        async Task Feed()
+        {
+            try
+            {
+                await p.StandardInput.BaseStream.WriteAsync(input, stop).ConfigureAwait(false);
+                p.StandardInput.Close();
+            }
+            catch (IOException) { } // FFmpeg hat schon genug oder ist gescheitert; das sagt der Ende-Code
+        }
     }
 
     /// <summary>Was FFmpeg über sich selbst sagt, z. B. „-filters“.</summary>

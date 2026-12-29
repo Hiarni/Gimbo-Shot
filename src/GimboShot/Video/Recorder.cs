@@ -43,7 +43,8 @@ public sealed class Recorder(Take take, string dir) : IAsyncDisposable
     /// <summary>Kleiner oder größer kann H.264 auf vielen Grafikkarten nicht.</summary>
     internal static bool Fits(int width, int height) => width is >= 256 and <= 4096 && height is >= 128 and <= 4096;
 
-    internal static string Source(Take t, bool plain)
+    /// <param name="white">Helligkeit des Weiß bei eingeschaltetem HDR, sonst 0.</param>
+    internal static string Source(Take t, bool plain, double white = 0)
     {
         var r = t.Area;
         var mid = new Native.POINT { X = r.X + r.Width / 2, Y = r.Y + r.Height / 2 };
@@ -51,14 +52,16 @@ public sealed class Recorder(Take take, string dir) : IAsyncDisposable
         // Über zwei Bildschirme hinweg kann es nur der alte Weg
         if (plain || !Grab.Intersect(m, r).Equals(r)) return "";
         return $"gfxcapture=hmonitor={(ulong)Native.MonitorFromPoint(mid, 2)}:capture_cursor={(t.Cursor ? 1 : 0)}:display_border=0:max_framerate={t.Fps}"
-            + $":crop_left={r.X - m.X}:crop_top={r.Y - m.Y}:crop_right={m.X + m.Width - r.X - r.Width}:crop_bottom={m.Y + m.Height - r.Y - r.Height},hwdownload,format=bgra";
+            + $":crop_left={r.X - m.X}:crop_top={r.Y - m.Y}:crop_right={m.X + m.Width - r.X - r.Width}:crop_bottom={m.Y + m.Height - r.Y - r.Height}" + (white > 0 ? ":output_fmt=16bit,hwdownload,format=rgbaf16le," + Hdr.Filter(white) : ",hwdownload,format=bgra");
     }
+
+    private static double White(Int32Rect r) => Hdr.Screens().FirstOrDefault(s => Grab.Intersect(s.Rect, r).Equals(r))?.White ?? 0;
 
     internal static List<string> Arguments(Take t, bool plain, string? hardware, string? pipe, string file)
     {
         List<string> a = ["-hide_banner", "-loglevel", "error", "-y", "-progress", "pipe:1", "-stats_period", "0.2"];
         var r = t.Area;
-        a.AddRange(Source(t, plain) is { Length: > 0 } s
+        a.AddRange(Source(t, plain, plain ? 0 : White(t.Area)) is { Length: > 0 } s
             ? ["-probesize", "32", "-analyzeduration", "0", "-f", "lavfi", "-i", s]
             : ["-probesize", "32", "-analyzeduration", "0", "-f", "gdigrab", "-framerate", $"{t.Fps}", "-draw_mouse", t.Cursor ? "1" : "0", "-offset_x", $"{r.X}", "-offset_y", $"{r.Y}", "-video_size", $"{r.Width}x{r.Height}", "-i", "desktop"]);
         if (pipe != null) a.AddRange(["-probesize", "32", "-analyzeduration", "0", "-f", "f32le", "-ar", $"{Sound.Rate}", "-ac", "2", "-i", @"\\.\pipe\" + pipe, "-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "160k"]);
