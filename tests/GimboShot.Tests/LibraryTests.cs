@@ -224,7 +224,21 @@ public class LibraryTests
     {
         List<Entry> list = [new() { Path = @"C:\x\rechnung.png", Title = "Büro", Text = "Summe 128 €\nCafé am See", Time = Now }, new() { Path = @"C:\x\b.png", Title = "Karte", Time = Now }];
         Assert.Equal(2, Library.Search(list, "").Count());
-        foreach (var hit in new[] { "SUMME", "cafe see", "buro rechnung", "128", "15.06" }) Assert.True(Library.Search(list, hit).Contains(list[0]), hit);
+        foreach (var hit in new[] { "SUMME", "cafe see", "buro rechnung", "128" }) Assert.True(Library.Search(list, hit).Contains(list[0]), hit);
+        // Das Datum zählt so, wie Windows es anzeigt
+        var before = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            foreach (var (culture, date) in new[] { ("de-DE", "15.06"), ("en-US", "6/15") })
+            {
+                System.Globalization.CultureInfo.CurrentCulture = new(culture);
+                Assert.True(Library.Search(list, date).Contains(list[0]), date);
+            }
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = before;
+        }
         Assert.Empty(Library.Search(list, "Summe Karte"));
         Assert.Contains("Café am See", Library.Snippet(list[0], "cafe"));
         Assert.Null(Library.Snippet(list[1], "karte"));
