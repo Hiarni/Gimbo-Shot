@@ -6,6 +6,8 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
 using GimboShot.Video;
 
 namespace GimboShot.Tests;
@@ -306,6 +308,7 @@ public class FfmpegTests
         Directory.CreateDirectory(used); // hat schon Videos gemacht
         try
         {
+            Toast.Show(null, "Etwas anderes", "x", null, error: true); // auch andere Tests lassen Meldungen stehen: die zählen nicht
             FfmpegUpdate.Http = new(new GitHub(() => Json("99.3")));
             foreach (var (told, want) in new[] { (DateTime.UtcNow.AddHours(-2), 0), (DateTime.UtcNow.AddDays(-1), 1) })
             {
@@ -314,7 +317,7 @@ public class FfmpegTests
                 var t = FfmpegUpdate.Check(automatic: true);
                 LiveTests.Pump(() => t.IsCompleted, 60000);
                 Assert.True(t.IsCompletedSuccessfully && FfmpegUpdate.Asks);
-                Assert.Equal(want, Application.Current.Windows.OfType<Toast>().Count());
+                Assert.Equal(want, Application.Current.Windows.OfType<Toast>().Count(w => All(w).OfType<TextBlock>().Any(x => x.Text.StartsWith("FFmpeg 99.3"))));
             }
         }
         finally
@@ -323,6 +326,8 @@ public class FfmpegTests
             (App.Settings, FfmpegUpdate.Http) = (before, http);
             if (mine) Directory.Delete(used);
         }
+
+        static IEnumerable<DependencyObject> All(DependencyObject o) => Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(o)).Select(i => VisualTreeHelper.GetChild(o, i)).SelectMany(c => All(c).Prepend(c));
     });
 
     /// <summary>Wer im Oberflächen-Thread auf ein WebP wartet, hält diesen Thread an: die Nachfrage bei FFmpeg muss trotzdem fertig werden.</summary>
