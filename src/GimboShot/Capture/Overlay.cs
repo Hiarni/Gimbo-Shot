@@ -320,8 +320,22 @@ public sealed class OverlayView : Grid
         if (!Dragging || Format is not { Exact: false } k) return (_mx + dx, _my + dy);
         var q = (double)k.W / k.H;
         int left = _x < _sx ? -1 : 1, up = _y < _sy ? -1 : 1, w = Math.Abs(_x - _sx) + 1, h = Math.Abs(_y - _sy) + 1;
-        if (dx != 0) h = Math.Max(1, (int)((w = Math.Max(1, w + dx * left)) / q));
-        else w = Math.Max(1, (int)((h = Math.Max(1, h + dy * up)) * q));
+        // Über den Anfang hinaus geht es auf der anderen Seite weiter
+        static void Grow(ref int size, ref int side, int by)
+        {
+            size += by * side;
+            if (size < 1) (size, side) = (2 - size, -side);
+        }
+        if (dx != 0)
+        {
+            Grow(ref w, ref left, dx);
+            h = Math.Max(1, (int)(w / q));
+        }
+        else
+        {
+            Grow(ref h, ref up, dy);
+            w = Math.Max(1, (int)(h * q));
+        }
         return (_sx + left * (w - 1), _sy + up * (h - 1));
     }
 
