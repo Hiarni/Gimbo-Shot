@@ -13,6 +13,7 @@ public static class Wpf
     private static Dispatcher Start()
     {
         Settings.ReadOnly = true;
+        Editor.Surface.Held = () => System.Windows.Input.ModifierKeys.None;
         Dispatcher? d = null;
         using var ready = new ManualResetEventSlim();
         var t = new System.Threading.Thread(() =>

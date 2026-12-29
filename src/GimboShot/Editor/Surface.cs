@@ -234,7 +234,7 @@ public sealed class Surface : FrameworkElement
         else if (_tool == Tool.Select || Selected.Any(s => s.Hit(p, 4 / _zoom)))
         {
             var hit = ShapeAt(p);
-            var add = (Keyboard.Modifiers & (ModifierKeys.Shift | ModifierKeys.Control)) != 0;
+            var add = (Held() & (ModifierKeys.Shift | ModifierKeys.Control)) != 0;
             if (hit == null)
             {
                 if (!add) Pick();
@@ -268,7 +268,7 @@ public sealed class Surface : FrameworkElement
 
     internal void MoveTo(Point p)
     {
-        var shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        var shift = (Held() & ModifierKeys.Shift) != 0;
         switch (_drag)
         {
             case Drag.None when _tool == Tool.Words:
@@ -287,7 +287,8 @@ public sealed class Surface : FrameworkElement
                 FitFree(_active);
                 break;
             case Drag.Create:
-                Stretch(_active!, shift || _active!.IsLine || _active.Kind == Kind.Counter || (p - _start).Length < 10 / _zoom ? p : Snap(p, true, true), shift);
+                _guides.Clear();
+                Stretch(_active!, shift || _active!.IsLine || _active.Kind == Kind.Counter ? p : Snap(p, Clear(p.X, _start.X), Clear(p.Y, _start.Y)), shift);
                 break;
             case Drag.Move:
                 if ((p - _start).Length < 3 / _zoom && !_marked) return;
@@ -300,9 +301,10 @@ public sealed class Surface : FrameworkElement
             case Drag.Handle:
                 if ((p - _start).Length < 2 / _zoom && !_marked) return;
                 Touch();
+                _guides.Clear();
                 // Wo das Verhältnis fest ist, zöge das Einrasten einer Seite die andere mit
                 var fix = _active!.IsLine || _handle == 8 || _handle % 2 == 0 && (_active.Kind is Kind.Counter or Kind.Image) != shift;
-                MoveHandle(_active, fix ? p : Snap(p, _handle is not (1 or 5), _handle is not (3 or 7)), shift);
+                MoveHandle(_active, fix ? p : Snap(p, _handle is not (1 or 5) && Clear(p.X, _handle is 2 or 3 or 4 ? _box.Left : _box.Right), _handle is not (3 or 7) && Clear(p.Y, _handle is 4 or 5 or 6 ? _box.Top : _box.Bottom)), shift);
                 break;
             case Drag.Marquee:
                 _marquee = new(_start, p);
@@ -397,7 +399,13 @@ public sealed class Surface : FrameworkElement
         return (x, y);
     }
 
-    private bool Snaps => App.Settings.SnapLines && (Keyboard.Modifiers & ModifierKeys.Alt) == 0;
+    /// <summary>Gedrückte Zusatztasten; Tests hängen so nicht daran, was gerade jemand auf der echten Tastatur drückt.</summary>
+    internal static Func<ModifierKeys> Held { get; set; } = () => Keyboard.Modifiers;
+
+    /// <summary>Weit genug von der Gegenseite: sonst rastete ein schmales Element auf Breite 0 ein.</summary>
+    private bool Clear(double at, double other) => Math.Abs(at - other) >= 10 / _zoom;
+
+    private bool Snaps => App.Settings.SnapLines && (Held() & ModifierKeys.Alt) == 0;
 
     /// <summary>Wie weit bis zur nächsten Linie; die Linien, die danach berührt werden, sind zu sehen.</summary>
     private double Nearest(List<double> lines, bool upright, params double[] mine)
@@ -474,6 +482,8 @@ public sealed class Surface : FrameworkElement
                 SelectionChanged?.Invoke();
                 break;
             case Drag.Move or Drag.Handle when _marked:
+                // Wieder genau da, wo es war: kein Schritt zum Rückgängigmachen, nichts zu speichern
+                if (drag == Drag.Move ? _moved.Length < 1e-6 : _handle < 8 && !_active!.IsLine && _active.Box == _box) Doc.Unmark();
                 Changed?.Invoke();
                 break;
         }
