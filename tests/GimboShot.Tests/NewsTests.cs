@@ -104,13 +104,17 @@ public class NewsTests
     public void BearbeitenGibtAnDieAnleitungZurueck() => Wpf.Do(() =>
     {
         BitmapSource? got = null;
+        var lib = App.Library;
+        App.Library = new(null); // im gemeinsamen stehen die Aufnahmen anderer Tests
         var w = new EditorWindow(new Shot(Wpf.Plain(60, 40, Colors.Red), "x"), back: b => got = b) { ShowActivated = false, Left = -20000, WindowStartupLocation = WindowStartupLocation.Manual };
         w.Show();
         var run = w.ExportForTest("file");
         LiveTests.Pump(() => run.IsCompleted);
         Assert.Equal((60, 40), (got!.PixelWidth, got.PixelHeight));
         Assert.False(w.IsVisible);
-        Assert.DoesNotContain(App.Library.Entries, e => e.Title == "x");
+        var kept = App.Library.Entries.Count;
+        App.Library = lib;
+        Assert.Equal(0, kept);
     });
 
     private static Word W(string t, double x, double y) => new(t, new(x, y, 40, 20));

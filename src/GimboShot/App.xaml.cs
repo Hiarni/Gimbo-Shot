@@ -404,6 +404,17 @@ public partial class App : Application
     /// <summary>Geladen, aber noch ist etwas offen.</summary>
     public static bool UpdateWaits { get; private set; }
 
+    /// <summary>Warten, bis nichts mehr offen ist und nebenher nichts mehr läuft; was währenddessen aufgeht, zählt wieder.</summary>
+    internal static async Task Free(Func<bool> inUse, Func<Task> settle, TimeSpan pause)
+    {
+        do
+        {
+            while (inUse()) await Task.Delay(pause);
+            await settle();
+        }
+        while (inUse());
+    }
+
     /// <summary>Laden, prüfen, EXE tauschen und neu starten. Schlägt etwas fehl, bleibt die laufende Fassung unverändert.</summary>
     public async Task InstallUpdate(bool automatic = false)
     {
@@ -417,14 +428,9 @@ public partial class App : Application
             {
                 UpdateWaits = true;
                 UpdateChanged?.Invoke();
-                Toast.Show(null, L.T("Update ist bereit", "Update is ready"), L.T("Es wird installiert, sobald Editoren und angeheftete Bilder geschlossen sind", "It installs as soon as editors and pinned images are closed"), null);
+                Toast.Show(null, L.T("Update ist bereit", "Update is ready"), Video.FfmpegUpdate.Working ? L.T("Es wird installiert, sobald FFmpeg fertig aktualisiert ist", "It installs as soon as the FFmpeg update is done") : L.T("Es wird installiert, sobald Editoren und angeheftete Bilder geschlossen sind", "It installs as soon as editors and pinned images are closed"), null);
             }
-            do
-            {
-                while (InUse(settings: automatic)) await Task.Delay(TimeSpan.FromSeconds(automatic ? 5 : 1));
-                await Settle(stop: false); // sonst wartet das neue Gimbo Shot auf dieses
-            }
-            while (InUse(settings: automatic)); // inzwischen kann wieder etwas offen sein
+            await Free(() => InUse(settings: automatic), () => Settle(stop: false), TimeSpan.FromSeconds(automatic ? 5 : 1)); // sonst wartet das neue Gimbo Shot auf dieses
             UpdateWaits = false;
             if (automatic && !Settings.AutoUpdate)
             {

@@ -122,6 +122,8 @@ public sealed class Settings
     public string FfmpegSkipped { get; set; } = "";
     public string FfmpegRolledBack { get; set; } = "";
     public DateTime FfmpegLaterUntil { get; set; }
+    /// <summary>Wann zuletzt eine Meldung kam.</summary>
+    public DateTime FfmpegTold { get; set; }
 
     public static bool FirstStart => !File.Exists(FileName);
 

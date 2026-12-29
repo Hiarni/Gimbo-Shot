@@ -240,9 +240,13 @@ public sealed class Library
     [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
     private static extern bool GetVolumeNameForVolumeMountPoint(string mount, System.Text.StringBuilder name, uint length);
 
+    /// <summary>Für Tests: Papierkorb-Einstellung statt der des PCs.</summary>
+    internal static (bool Off, int? Megabytes)? Bin { get; set; }
+
     /// <summary>In den Eigenschaften des Papierkorbs lässt er sich je Laufwerk abschalten, auch dann löscht Windows sofort endgültig.</summary>
     private static bool BinOff(string root, long size)
     {
+        if (Bin is { } b) return b.Off || !BinHolds(size, b.Megabytes, new DriveInfo(root).TotalSize);
         var name = new System.Text.StringBuilder(64);
         if (!GetVolumeNameForVolumeMountPoint(root, name, 64) || name.ToString() is not { } n || n.IndexOf('{') is var i && i < 0) return !BinHolds(size, null, new DriveInfo(root).TotalSize);
         using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\" + n[i..].TrimEnd('\\'));

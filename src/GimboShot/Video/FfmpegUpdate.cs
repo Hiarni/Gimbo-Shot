@@ -155,7 +155,7 @@ public static partial class FfmpegUpdate
     private static Settings S => App.Settings;
     private static CancellationTokenSource? _stop;
     private static Task _work = Task.CompletedTask;
-    private static string? _told, _own;
+    private static string? _own;
 
     public static FfmpegRelease? Offer { get; private set; }
     public static DateTime? Checked { get; private set; }
@@ -170,8 +170,8 @@ public static partial class FfmpegUpdate
     /// <summary>Nur der Fortschritt hat sich bewegt.</summary>
     public static event Action? Moved;
 
-    /// <summary>Nachgeladene Fassung, die gerade gilt.</summary>
-    internal static string? Active => S.FfmpegUpdate.Length > 0 && IsNewer(S.FfmpegUpdate, Ffmpeg.BuiltVersion) && File.Exists(Path.Combine(Root, S.FfmpegUpdate, "ffmpeg.exe")) ? S.FfmpegUpdate : null;
+    /// <summary>Nachgeladene Fassung, die gerade gilt; startet sie nicht, gilt das eingebaute, und sie wird wieder angeboten.</summary>
+    internal static string? Active => !Ffmpeg.Refused && S.FfmpegUpdate.Length > 0 && IsNewer(S.FfmpegUpdate, Ffmpeg.BuiltVersion) && File.Exists(Path.Combine(Root, S.FfmpegUpdate, "ffmpeg.exe")) ? S.FfmpegUpdate : null;
 
     /// <summary>Nummer der Fassung in Gebrauch; null, solange eine selbst gebaute Fassung sie noch nicht erfragt hat.</summary>
     public static string? Current => Number(Active ?? Ffmpeg.BuiltVersion ?? _own);
@@ -241,8 +241,11 @@ public static partial class FfmpegUpdate
             Checking = false;
             Changed?.Invoke();
         }
-        if (!automatic || !Asks || Offer is not { } o || _told == o.Version || !Directory.Exists(Path.Combine(Ffmpeg.LocalDir, "ffmpeg")) && Active == null) return;
-        _told = o.Version;
+        // Unbeantwortet verschwunden heißt nicht nein, aber mehr als einmal am Tag muss es nicht sein, auch nach einem Neustart
+        var since = DateTime.UtcNow - S.FfmpegTold;
+        if (!automatic || !Asks || Offer is not { } o || since >= TimeSpan.Zero && since < TimeSpan.FromHours(20) || !Directory.Exists(Path.Combine(Ffmpeg.LocalDir, "ffmpeg")) && Active == null) return;
+        S.FfmpegTold = DateTime.UtcNow;
+        S.Save();
         Toast.Show(null, L.T($"FFmpeg {o.Version} ist da", $"FFmpeg {o.Version} is available"), Have() + L.T("Jetzt laden und einsetzen?", "Download and use it now?"), null,
             actions: [(L.T("Installieren", "Install"), () => _ = Install()), (L.T("Später", "Later"), Later)]);
     }
@@ -283,6 +286,12 @@ public static partial class FfmpegUpdate
     public static Task Install()
     {
         if (Offer is not { } o || Working) return Task.CompletedTask;
+        if (S.Unread) // was gilt, ist nicht bekannt, und merken ließe sich die neue Fassung auch nicht
+        {
+            Error = L.T("Die Einstellungen sind gerade nicht lesbar. Starte Gimbo Shot neu", "The settings can't be read right now. Restart Gimbo Shot");
+            Changed?.Invoke();
+            return Task.CompletedTask;
+        }
         Working = true;
         Progress = 0;
         Error = null;
@@ -313,7 +322,8 @@ public static partial class FfmpegUpdate
                 }
                 await Task.Delay(500, stop.Token);
             }
-            Use(Path.GetFileName(dir), S.FfmpegUpdate);
+            var name = Path.GetFileName(dir);
+            Use(name, name == S.FfmpegUpdate ? S.FfmpegPrevious : S.FfmpegUpdate); // dieselbe noch einmal, weil sie beschädigt war
             S.FfmpegRolledBack = "";
             S.Save();
             Offer = null;

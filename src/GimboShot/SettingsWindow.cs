@@ -698,7 +698,7 @@ public sealed class SettingsWindow : Window
     private IEnumerable<UIElement> Info()
     {
 
-        var (state, text) = App.UpdateWaits ? (true, L.T("wartet, bis Editoren und angeheftete Bilder zu sind", "waiting for editors and pinned images to close"))
+        var (state, text) = App.UpdateWaits ? (true, Video.FfmpegUpdate.Working ? L.T("wartet auf das FFmpeg-Update", "waiting for the FFmpeg update") : L.T("wartet, bis Editoren und angeheftete Bilder zu sind", "waiting for editors and pinned images to close"))
             : App.Updating ? (true, L.T("wird installiert …", "installing …"))
             : App.UpdateError != null ? (false, App.UpdateError)
             : App.Update is { } u ? (true, L.T($"{u.VersionText} ist da", $"{u.VersionText} is available"))
@@ -756,7 +756,8 @@ public sealed class SettingsWindow : Window
             : Ui.Button(null, L.T("Jetzt prüfen", "Check now"), () => _ = Video.FfmpegUpdate.Check());
         act.IsEnabled = !Video.FfmpegUpdate.Checking;
         var built = Video.FfmpegUpdate.Number(Video.Ffmpeg.BuiltVersion);
-        var from = Video.FfmpegUpdate.Active == null ? built == null ? L.T("Vom PC, macht die Videos", "From this PC, makes the videos") : L.T("Eingebaut, macht die Videos", "Built in, makes the videos")
+        var from = Video.Ffmpeg.Refused ? L.T("Die nachgeladene Fassung startet nicht, es gilt die eingebaute", "The downloaded version does not start, the built-in one is used")
+            : Video.FfmpegUpdate.Active == null ? built == null ? L.T("Vom PC, macht die Videos", "From this PC, makes the videos") : L.T("Eingebaut, macht die Videos", "Built in, makes the videos")
             : L.T("Nachgeladen, macht die Videos", "Downloaded, makes the videos") + (built == null ? "" : L.T($". Eingebaut ist {built}", $". Built in: {built}"));
         return Ui.Group(L.T("FFmpeg-Update", "FFmpeg update"),
             Ui.Row("\uE714", ("FFmpeg " + Video.FfmpegUpdate.Current).Trim(), from, Ui.Across(_moves, act)),

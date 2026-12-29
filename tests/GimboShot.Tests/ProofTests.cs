@@ -115,8 +115,12 @@ public class ProofTests
     public void ZuGrossFuerDenPapierkorbVonWindows() => Wpf.Do(() =>
     {
         var dir = Directory.CreateTempSubdirectory("gimboshot").FullName;
+        Library.Bin = (false, 50000); // an, 50 GB groß
         try
         {
+            var small = Path.Combine(dir, "klein.png");
+            File.WriteAllText(small, "x");
+            Assert.True(Library.HasWindowsBin(small));
             var file = Path.Combine(dir, "riesig.mp4");
             using (var s = File.Create(file))
             {
@@ -134,9 +138,30 @@ public class ProofTests
         }
         finally
         {
+            Library.Bin = null;
             Directory.Delete(dir, true);
         }
     });
+
+    /// <summary>Geht während des Wartens wieder etwas auf, wird die EXE noch nicht getauscht.</summary>
+    [Fact]
+    public async Task UpdateSiehtVorDemTauschNochEinmalNach()
+    {
+        var open = false;
+        int settled = 0, asked = 0;
+        await App.Free(() =>
+        {
+            asked++;
+            if (asked > 4) open = false; // der Nutzer schließt es wieder
+            return open;
+        }, () =>
+        {
+            open = ++settled == 1; // beim ersten Mal ging gerade ein Editor auf
+            return Task.CompletedTask;
+        }, TimeSpan.FromMilliseconds(1));
+        Assert.False(open);
+        Assert.Equal(2, settled);
+    }
 
     [Fact]
     public void GriffLaesstLosWennDieMausWegIst() => Wpf.Do(() =>

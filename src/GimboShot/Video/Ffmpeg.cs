@@ -21,6 +21,10 @@ public static class Ffmpeg
     private static readonly SemaphoreSlim One = new(1);
     private static string? _exe, _hardware;
     private static bool _tested;
+    private static volatile int _turn;
+
+    /// <summary>Die nachgeladene Fassung ist da, startet aber nicht.</summary>
+    internal static bool Refused { get; private set; }
 
     public static bool Built => typeof(Ffmpeg).Assembly.GetManifestResourceInfo(Bundle) != null;
 
@@ -31,11 +35,14 @@ public static class Ffmpeg
         await One.WaitAsync();
         try
         {
-            return _exe = await Updated() ?? await Task.Run(() =>
+            var turn = _turn;
+            var exe = await Updated() ?? await Task.Run(() =>
             {
                 using var s = typeof(Ffmpeg).Assembly.GetManifestResourceStream(Bundle);
                 return s != null ? Path.Combine(Unpack(s, Path.Combine(LocalDir, "ffmpeg")), "ffmpeg.exe") : Installed();
             }) ?? throw new InvalidOperationException(L.T("In dieser selbst gebauten Fassung fehlt FFmpeg, und auf dem PC ist keines installiert.", "This self-built version lacks FFmpeg, and none is installed on this PC."));
+            if (turn == _turn) _exe = exe; // sonst wurde inzwischen umgestellt
+            return exe;
         }
         finally
         {
@@ -69,12 +76,15 @@ public static class Ffmpeg
         {
             App.Log(e);
         }
+        Refused = true;
         return null;
     }
 
     /// <summary>Nach einem Wechsel der Fassung: beim nächsten Mal neu suchen und die Grafikkarte neu probieren.</summary>
     internal static void Forget()
     {
+        _turn++;
+        Refused = false;
         _exe = null;
         _tested = false;
         _hardware = null;
@@ -237,17 +247,19 @@ public static class Ffmpeg
     public static async Task<string?> Hardware()
     {
         if (_tested) return _hardware;
+        var turn = _turn;
+        string? found = null;
         foreach (var e in new[] { "h264_nvenc", "h264_qsv", "h264_amf" })
             try
             {
                 using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(8));
                 await Run(["-f", "lavfi", "-i", "color=s=640x360:r=30:d=0.3", "-pix_fmt", "yuv420p", .. Encoder(e, "normal"), "-f", "null", "-"], stop: limit.Token);
-                _hardware = e;
+                found = e;
                 break;
             }
             catch (Exception x) when (x is InvalidOperationException or OperationCanceledException) { }
-        _tested = true;
-        return _hardware;
+        if (turn == _turn) (_hardware, _tested) = (found, true);
+        return found;
     }
 
     /// <param name="quality">small, normal oder high.</param>

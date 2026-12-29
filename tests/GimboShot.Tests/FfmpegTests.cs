@@ -253,7 +253,27 @@ public class FfmpegTests
                     Assert.Equal(real, exe.Result);
                     Assert.Empty(Directory.GetFileSystemEntries(FfmpegUpdate.Root));
 
+                    // Dieselbe noch einmal, weil sie beschädigt ist: der Rückweg bleibt der alte
+                    foreach (var d in new[] { "99.1-full_build-shared", "98.0" }) Directory.CreateDirectory(Path.Combine(FfmpegUpdate.Root, d));
+                    (App.Settings.FfmpegUpdate, App.Settings.FfmpegPrevious) = ("99.1-full_build-shared", "98.0");
+                    Done(FfmpegUpdate.Install());
+                    Assert.Equal(("99.1-full_build-shared", "98.0"), (App.Settings.FfmpegUpdate, App.Settings.FfmpegPrevious));
+                    Assert.Equal(2, Directory.GetDirectories(FfmpegUpdate.Root).Length);
+
+                    // Einstellungen nicht lesbar: weder installieren noch aufräumen
+                    var file = Path.Combine(dir, "settings.json");
+                    File.WriteAllText(file, "{}");
+                    using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.None)) App.Settings = Settings.Load(file);
+                    Assert.True(App.Settings.Unread);
+                    Ffmpeg.Forget();
+                    Done(FfmpegUpdate.Check());
+                    Done(FfmpegUpdate.Install());
+                    Assert.NotNull(FfmpegUpdate.Error);
+                    Assert.Equal(2, Directory.GetDirectories(FfmpegUpdate.Root).Length);
+
                     // Abbrechen beim Laden lässt nichts liegen
+                    App.Settings = new();
+                    Directory.Delete(FfmpegUpdate.Root, true);
                     load = FfmpegUpdate.Install();
                     Done(FfmpegUpdate.Stop());
                     Assert.True(load.IsCompleted);
@@ -276,6 +296,35 @@ public class FfmpegTests
         }
     }
 
+    /// <summary>Von selbst gemeldet wird höchstens einmal am Tag, auch nach einem Neustart.</summary>
+    [Fact]
+    public void GemeldetWirdEinmalAmTag() => Wpf.Do(() =>
+    {
+        var (before, http) = (App.Settings, FfmpegUpdate.Http);
+        var used = Path.Combine(Ffmpeg.LocalDir, "ffmpeg");
+        var mine = !Directory.Exists(used);
+        Directory.CreateDirectory(used); // hat schon Videos gemacht
+        try
+        {
+            FfmpegUpdate.Http = new(new GitHub(() => Json("99.3")));
+            foreach (var (told, want) in new[] { (DateTime.UtcNow.AddHours(-2), 0), (DateTime.UtcNow.AddDays(-1), 1) })
+            {
+                typeof(FfmpegUpdate).GetProperty("Checked")!.SetValue(null, null); // frisch gestartet
+                App.Settings = new() { FfmpegTold = told };
+                var t = FfmpegUpdate.Check(automatic: true);
+                LiveTests.Pump(() => t.IsCompleted, 60000);
+                Assert.True(t.IsCompletedSuccessfully && FfmpegUpdate.Asks);
+                Assert.Equal(want, Application.Current.Windows.OfType<Toast>().Count());
+            }
+        }
+        finally
+        {
+            foreach (var t in Application.Current.Windows.OfType<Toast>().ToList()) t.Close();
+            (App.Settings, FfmpegUpdate.Http) = (before, http);
+            if (mine) Directory.Delete(used);
+        }
+    });
+
     [Fact]
     public void KaputtesUpdateWeichtDemEingebauten() => Wpf.Do(() =>
     {
@@ -290,6 +339,8 @@ public class FfmpegTests
             var exe = Task.Run(Ffmpeg.Ready);
             LiveTests.Pump(() => exe.IsCompleted, 30000);
             Assert.True(exe.IsFaulted || exe.IsCompletedSuccessfully && !exe.Result.StartsWith(dir));
+            Assert.True(Ffmpeg.Refused); // das steht dann auch in den Einstellungen
+            Assert.NotEqual("99.2", FfmpegUpdate.Current);
         }
         finally
         {
