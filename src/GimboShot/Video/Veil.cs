@@ -25,22 +25,28 @@ public sealed record Veil(Rect Area, double From, double To)
 
     /// <summary>Kette für FFmpeg, mit Komma am Ende; leer, wenn nichts zu tun ist. Vorschau, Standbild und fertige Datei nehmen dieselbe.</summary>
     /// <param name="from">Ab hier läuft das Video, die Zeit im Filter beginnt dort bei 0.</param>
-    /// <param name="to">Bis hierher; gleich wie from: ein einzelnes Bild.</param>
+    /// <param name="to">Bis hierher.</param>
     internal static string Chain(IEnumerable<Veil>? all, Film f, double from, double to)
     {
         var chain = new StringBuilder();
         var n = 0;
-        // Ein Bild Zugabe auf beiden Seiten: lieber eines zu viel verdeckt
-        var more = to > from ? 1.5 / Math.Max(1, f.Fps) : 0;
+        var timed = false;
+        const double more = 0.055; // gut ein Bild Zugabe auf beiden Seiten, bei den mindestens 29 je Sekunde unten: lieber eines zu viel verdeckt
         foreach (var v in all ?? [])
         {
-            if (v.To + more < from || v.From - more > to || to <= from && !v.At(from)) continue;
+            if (v.To + more < from || v.From - more > to) continue;
             var (x, y, w, h) = v.Pixels(f.Width, f.Height);
             var k = Block(f.Width, f.Height);
-            var when = to <= from || v.From - more <= from && v.To + more >= to ? "" : $":enable='between(t,{Ffmpeg.N(Math.Max(0, v.From - more - from))},{Ffmpeg.N(v.To + more - from)})'";
+            var when = v.From - more <= from && v.To + more >= to ? "" : $":enable='between(t,{Ffmpeg.N(Math.Max(0, v.From - more - from))},{Ffmpeg.N(v.To + more - from)})'";
             chain.Append($"split[veil{n}a][veil{n}b];[veil{n}b]crop={w}:{h}:{x}:{y},scale={Math.Max(1, (int)Math.Round((double)w / k))}:{Math.Max(1, (int)Math.Round((double)h / k))}:flags=area,scale={w}:{h}:flags=neighbor[veil{n}c];[veil{n}a][veil{n}c]overlay={x}:{y}:format=auto{when},");
             n++;
+            timed |= when.Length > 0;
         }
+        // Mit wechselnder Bildrate steht ein Bild vielleicht sekundenlang: ohne eigene Bilder dazwischen bliebe es bis zum nächsten lesbar
+        if (timed) chain.Insert(0, $"fps={Ffmpeg.N(Math.Max(f.Fps, 0.5) * Math.Ceiling(29 / Math.Max(f.Fps, 0.5)))},");
         return chain.ToString();
     }
+
+    /// <summary>Dasselbe für das eine Bild, das <see cref="Ffmpeg.Frame"/> an dieser Stelle holt.</summary>
+    internal static string Still(IEnumerable<Veil>? all, Film f, double at) => Chain(all, f, at, at + 0.02);
 }

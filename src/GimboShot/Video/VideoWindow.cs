@@ -258,9 +258,6 @@ public sealed class VideoWindow : Window
         Where();
     }
 
-    /// <summary>Ganz am Ende liegt kein Bild mehr, bei wenigen Bildern je Sekunde schon etwas früher.</summary>
-    private double Near(double t) => Math.Min(t, Math.Max(0, _clip.Length - Math.Max(0.1, 1.5 / Math.Max(0.5, _clip.Fps))));
-
     private async Task ShowStill(double t)
     {
         var run = ++_stillRun;
@@ -268,7 +265,7 @@ public sealed class VideoWindow : Window
         {
             if (run > 1) await Task.Delay(60); // beim Ziehen nicht für jede Zwischenstelle rechnen
             if (run != _stillRun) return;
-            var b = await Ffmpeg.Frame(_clip.File, Near(t), 1600, _gone.Token, Veil.Chain(_veils.All, _clip, t, t));
+            var b = await Ffmpeg.Frame(_clip.File, t, 1600, _gone.Token, Veil.Still(_veils.All, _clip, t));
             if (run == _stillRun) _still.Source = b;
         }
         catch (Exception e) when (e is InvalidOperationException or IOException)
@@ -282,7 +279,7 @@ public sealed class VideoWindow : Window
     {
         try
         {
-            new EditorWindow(new Shot(await Ffmpeg.Frame(_clip.File, Near(_bar.At), veil: Veil.Chain(_veils.All, _clip, _bar.At, _bar.At)), _title)).Show();
+            new EditorWindow(new Shot(await Ffmpeg.Frame(_clip.File, _bar.At, veil: Veil.Still(_veils.All, _clip, _bar.At)), _title)).Show();
         }
         catch (Exception e)
         {
