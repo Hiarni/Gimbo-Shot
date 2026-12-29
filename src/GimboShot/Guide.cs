@@ -305,7 +305,7 @@ public sealed class GuideWindow : Window
         };
         Closing += (_, e) =>
         {
-            if (App.Ending || !IsLoaded) return;
+            if (App.Ending || !IsLoaded && !IsVisible) return;
             if (_busy)
             {
                 e.Cancel = true;
@@ -474,12 +474,10 @@ public sealed class GuideWindow : Window
         Close();
     }
 
-
-
     private async Task SaveAndClose()
     {
         await System.Windows.Threading.Dispatcher.Yield(); // Close() geht erst, wenn dieses Schließen abgebrochen ist
-        if (await SavePdf()) Close(); // was inzwischen geändert wurde, fragt noch einmal
+        if (await SavePdf() && !_later) Close(); // was inzwischen geändert wurde, fragt noch einmal
     }
 
     private async Task<bool> SavePdf()

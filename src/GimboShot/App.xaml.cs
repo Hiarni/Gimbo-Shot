@@ -517,9 +517,8 @@ public partial class App : Application
                 {
                     if (film.Finishing)
                     {
-                        await film.Gone();
                         await Task.Delay(100);
-                        continue; // jetzt ist das Videofenster offen und fragt
+                        continue; // gleich ist das Videofenster offen und fragt
                     }
                     if (!film.Discard()) return;
                     await film.Gone(); // sonst böte der nächste Start das Verworfene wieder an

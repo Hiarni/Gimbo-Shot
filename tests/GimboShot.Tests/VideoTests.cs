@@ -528,10 +528,14 @@ public class VideoTests
     public void LeisteBisZumFertigenVideo() => Bar(area =>
     {
         var b = VideoBar.Begin(area, "Test");
+        var most = Stopwatch.StartNew(); // alles außer der Pause: unter Last hört FFmpeg später auf
         Idle(() => State(b) == "Running", 15000);
         Idle(() => false, 1200);
         b.PauseForTest();
         Idle(() => State(b) == "Paused", 15000);
+        most.Stop();
+        Idle(() => false, 1000);
+        most.Start();
         b.PauseForTest();
         Idle(() => State(b) == "Running", 15000);
         Idle(() => false, 800);
@@ -542,7 +546,7 @@ public class VideoTests
         try
         {
             Assert.False(b.IsVisible);
-            Assert.InRange(w.Bar.To, 1.9, 4);
+            Assert.InRange(w.Bar.To, 1.9, most.Elapsed.TotalSeconds);
         }
         finally
         {
@@ -606,6 +610,9 @@ public class VideoTests
             Await(rec.Start());
             LiveTests.Pump(() => false, 1500); // nichts bewegt sich: die Zeit muss trotzdem im Video sein
             var want = rec.Time.TotalSeconds;
+            var halt = Stopwatch.StartNew();
+            Await(rec.Pause());
+            var most = want + halt.Elapsed.TotalSeconds + 0.4; // bis FFmpeg wirklich aufhört, nimmt es noch auf
             var file = rec.Finish();
             Await(file);
             var c = Task.Run(() => Film.Open(file.Result)).Result;
@@ -620,8 +627,8 @@ public class VideoTests
             var info = $"Stufe {step} Soll {want:0.00} s, Länge {c.Length:0.00} s, Bilder {v.Length / 3}, rot bei {red:0.00}, Ton bei {loud:0.00}, rot {Enumerable.Range(0, v.Length / 3).Count(i => v[i * 3] > 180 && v[i * 3 + 1] < 90) / 30.0:0.00} s, Ton {Enumerable.Range(0, a.Length / 480).Count(i => a.AsSpan(i * 480, 480).ToArray().Max() > peak * 0.3) / 100.0:0.00} s";
             info += "\n  " + string.Join(" ", Enumerable.Range(0, a.Length / 4800).Select(i => (a.AsSpan(i * 4800, 4800).ToArray().Max() * 1000).ToString("0.0")));
             File.AppendAllText(Path.Combine(Path.GetTempPath(), "gimboshot-video.txt"), info + "\n");
-            Assert.InRange(c.Length, want - 0.2, want + 1.4); // die Pause dazwischen wäre 1,7 s
-            Assert.InRange(v.Length / 3 / 30.0, want - 0.2, want + 1.4);
+            Assert.InRange(c.Length, want - 0.2, most); // die Pause dazwischen käme mit mindestens 1,7 s dazu
+            Assert.InRange(v.Length / 3 / 30.0, want - 0.2, most);
             Assert.InRange(loud - red, -0.25, 0.25);
             Assert.InRange(Enumerable.Range(0, a.Length / 480).Count(i => a.AsSpan(i * 480, 480).ToArray().Max() > peak * 0.3), 52, 75); // auch das Ende kurz vor dem Anhalten
             // Im Ton selbst keine Aussetzer

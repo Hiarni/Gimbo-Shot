@@ -454,6 +454,20 @@ public class LibraryTests
         Assert.All(again.Trash, t => Assert.Contains("bilder", t.Entry.Path)); // mit altem Ort
     });
 
+    /// <summary>Erst vom selben Laufwerk, dann ein langes von einem anderen: Das Erste steht schon in der Liste, falls jetzt Schluss ist.</summary>
+    [Fact]
+    public void GemischteLaufwerkeStehenGleichInDerListe() => With((dir, lib) =>
+    {
+        var near = Put(dir, lib, "a.png", 1);
+        var far = Put(dir, lib, "b.png", 2);
+        lib.FarOnly = far.Path;
+        var run = lib.Delete([near, far], "own");
+        Assert.False(run.IsCompleted);
+        Assert.Contains(Again(dir).Trash, t => t.Entry.Path == near.Path);
+        LiveTests.Pump(() => run.IsCompleted, 10000);
+        Assert.Empty(lib.Entries);
+    });
+
     [Theory]
     [InlineData("aus")]
     [InlineData("papierkorb")]

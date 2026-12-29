@@ -376,7 +376,7 @@ public sealed class VideoWindow : Window
 
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        if (App.Ending || !IsLoaded) return;
+        if (App.Ending || !IsLoaded && !IsVisible) return; // schon zu sehen, aber noch nicht geladen: auch da fragen
         if (_working != null)
         {
             e.Cancel = true;
@@ -398,7 +398,7 @@ public sealed class VideoWindow : Window
     private async Task SaveAndClose()
     {
         await System.Windows.Threading.Dispatcher.Yield(); // Close() geht erst, wenn dieses Schließen abgebrochen ist
-        if (await Save()) Close();
+        if (await Save() && !_later) Close();
     }
 
     private async Task CloseLater()

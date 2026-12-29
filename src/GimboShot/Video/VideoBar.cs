@@ -262,9 +262,10 @@ public sealed class VideoBar : TrayPane
         CloseOnce();
     }
 
-    /// <returns>false, wenn der Nutzer es sich anders überlegt hat.</returns>
     /// <summary>Gerade wird das fertige Video zusammengesetzt.</summary>
     public bool Finishing => _state == State.Busy;
+
+    /// <returns>false, wenn der Nutzer es sich anders überlegt hat.</returns>
 
     public bool Discard()
     {

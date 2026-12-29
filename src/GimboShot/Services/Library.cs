@@ -183,10 +183,13 @@ public sealed class Library
 
     /// <summary>Auf anderen Laufwerken heißt Verschieben Kopieren, und ein Netzlaufwerk antwortet vielleicht gar nicht: nicht im Faden der Oberfläche.</summary>
     private Task<T> Aside<T>(IEnumerable<string> paths, Func<T> work) =>
-        _dir == null || !Far && paths.All(p => Same(Path.GetPathRoot(p) ?? "", Path.GetPathRoot(_dir) ?? "")) ? Task.FromResult(work()) : Task.Run(work);
+        paths.Any(Away) ? Task.Run(work) : Task.FromResult(work());
+
+    private bool Away(string path) => _dir != null && (Far || path == FarOnly || !Same(Path.GetPathRoot(path) ?? "", Path.GetPathRoot(_dir) ?? ""));
 
     /// <summary>Für Tests: alles gilt als anderes Laufwerk.</summary>
     internal bool Far { get; set; }
+    internal string? FarOnly { get; set; }
 
     private void Save()
     {
@@ -422,6 +425,7 @@ public sealed class Library
     {
         list = [.. list.Where(_leaving.Add)]; // schon unterwegs: nicht zweimal
         var failed = new List<Entry>();
+        var unwritten = false;
         try
         {
             foreach (var e in list)
@@ -429,13 +433,14 @@ public sealed class Library
                 if (_stopping || still?.Invoke() == false) break; // der Rest bleibt, wie er war
                 if (!_data.Entries.Contains(e)) continue; // inzwischen aus dem Verlauf genommen: die Datei soll bleiben
                 // Einzeln und gleich eingetragen: wird das Programm mittendrin beendet, kennt die Liste schon alles Verschobene
-                var work = Aside([e.Path], () => (Ok: Dispose(e, mode, out var f), File: f));
-                var far = !work.IsCompleted;
-                var (ok, file) = await work;
+                var away = Away(e.Path);
+                if (away && unwritten) Write();
+                var (ok, file) = await Aside([e.Path], () => (Dispose(e, mode, out var f), f));
                 if (file != null) _data.Trash.Insert(0, new() { Entry = e, File = file, Deleted = DateTime.Now });
                 if (ok) _data.Entries.Remove(e);
                 else failed.Add(e);
-                if (far) Write(); // ohne Changed: der Verlauf lüde sonst nach jeder Datei alle Vorschaubilder neu
+                if (away) Write(); // ohne Changed: der Verlauf lüde sonst nach jeder Datei alle Vorschaubilder neu
+                unwritten = !away;
             }
         }
         finally
@@ -618,6 +623,11 @@ public sealed class Library
 
             // Inzwischen abgeschaltet oder eine andere Frist: dafür galt das Ja nicht
             if (old.Count > 0) await DeleteAll(old, mode, () => s is { DeleteOldFiles: true, KeepHistory: true } && s.HistoryDays == days && s.TrashMode == mode && App.Settings == all); // „Zurücksetzen“ tauscht sie ganz aus
+            if (App.Settings != all) // die alten Fristen gelten nicht mehr
+            {
+                Save();
+                return;
+            }
             limit = now.AddDays(-s.HistoryDays);
         }
         // Was gerade nicht erreichbar oder gesperrt ist, soll das Aufräumen später noch finden
