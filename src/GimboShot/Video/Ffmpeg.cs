@@ -312,12 +312,12 @@ public static class Ffmpeg
     private const string Showing = "fps=60,tpad=stop=-1:stop_mode=clone,select='gte(t,-0.001)',";
 
     /// <summary>Das Bild, das in einem Video an dieser Stelle zu sehen ist.</summary>
-    public static async Task<BitmapSource> Frame(string file, double at, int width = 0, CancellationToken stop = default, string veil = "")
+    public static async Task<BitmapSource> Frame(string file, double at, int width = 0, CancellationToken stop = default, string filter = Showing)
     {
         var tmp = Path.Combine(Path.GetTempPath(), "gimboshot-" + Guid.NewGuid().ToString("N") + ".png");
         try
         {
-            await Run(["-y", "-noaccurate_seek", "-ss", N(at), "-i", file, "-frames:v", "1", "-vf", veil + Showing + (width > 0 ? $"scale='min({width},iw)':-2:" : "scale=") + "out_range=pc,format=rgb24", tmp], stop: stop).ConfigureAwait(false);
+            await Run(["-y", "-noaccurate_seek", "-ss", N(at), "-i", file, "-frames:v", "1", "-vf", filter + (width > 0 ? $"scale='min({width},iw)':-2:" : "scale=") + "out_range=pc,format=rgb24", tmp], stop: stop).ConfigureAwait(false);
             return ImageFiles.Read(new MemoryStream(File.ReadAllBytes(tmp)));
         }
         finally

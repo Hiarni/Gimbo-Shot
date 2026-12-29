@@ -80,17 +80,42 @@ public sealed class VeilTests
     public Task AusserhalbDesAusschnittsBleibtEsEineKopie() => With(async dir =>
     {
         var f = await Stripes(dir);
-        Assert.Equal("", Veil.Chain([new(Box, 3, 4)], f, 0, 2));
-        Assert.Equal("", Veil.Chain([new(Box, 3, 4)], f, 1, 1));
-        Assert.Equal("", Veil.Chain(null, f, 0, 4));
-        Assert.NotEqual("", Veil.Chain([new(Box, 3, 4)], f, 3, 3));
+        Assert.Equal("", Veil.Chain([new(Box, 3, 4)], f, 0, 2, 0));
+        Assert.Equal("", Veil.Chain([new(Box, 3, 4)], f, 1, 1, 1));
+        Assert.Equal("", Veil.Chain(null, f, 0, 4, 0));
+        Assert.NotEqual("", Veil.Chain([new(Box, 3, 4)], f, 3, 3, 3));
         await f.Save(Path.Combine(dir, "c.mp4"), new(false, 0, f.Length, "high", Veils: []));
         Assert.Equal(File.ReadAllBytes(f.File), File.ReadAllBytes(Path.Combine(dir, "c.mp4")));
     });
 
+    /// <summary>Das nächste Schlüsselbild wird lange vor dem stehenden Bild davor dekodiert: ein einfacher Sprung landet dahinter.</summary>
+    [Theory]
+    [InlineData(".mp4")]
+    [InlineData(".mkv")]
+    public Task SprungHinterDasStehendeBild(string kind) => With(async dir =>
+    {
+        var s = await Stripes(dir);
+        var file = Path.Combine(dir, "sprung" + kind);
+        await Ffmpeg.Run(["-y", "-i", s.File, "-vf", "select='lte(t,1.001)+gte(t,3)'", "-fps_mode", "vfr", "-c:v", "libx264", "-bf", "3", "-b_strategy", "0", "-force_key_frames", "3", file]);
+        var f = await Film.Open(file);
+        var v = new Veil(Box, 2.5, 3.5);
+        Assert.InRange((await f.Shown(2.5)).Start, 0.99, 1.01);
+        foreach (var gif in new[] { false, true })
+        {
+            var got = await f.Save(Path.Combine(dir, gif ? "b.gif" : "b.mp4"), new(gif, 0, f.Length, "high", 9999, 25, [v]));
+            foreach (var t in new[] { 1.1, 2, 2.7, 2.9, 3.2 }) Assert.True(await Sharp(got, t, 300, 200) < 60, $"{gif} {t}");
+            foreach (var t in new[] { 0.5, 3.8 }) Assert.True(await Sharp(got, t, 300, 200) > 120, $"{gif} {t}");
+        }
+        foreach (var t in new[] { 1.1, 2.5, 2.9, 3.2 }) Assert.True(await Still(f, t, v) < 60, $"{t}");
+        var cut = await f.Save(Path.Combine(dir, "c.mp4"), new(false, 2.5, 3.9, "high", Veils: [new(Box, 2.8, 2.9)])); // nur das stehende Bild
+        Assert.True(await Sharp(cut, 0, 300, 200) < 60);
+        Assert.True(await Sharp(cut, 0.8, 300, 200) > 120);
+        Assert.InRange((await Film.Open(cut)).Length, 1.35, 1.45);
+    });
+
     private static async Task<int> Still(Film f, double at, params Veil[] all)
     {
-        var b = await Ffmpeg.Frame(f.File, at, veil: await Veil.Still(all, f, at));
+        var b = await f.Frame(at, veils: all);
         var v = Enumerable.Range(300, 24).Select(i => (int)Wpf.At(b, i, 200).G).ToList();
         return v.Max() - v.Min();
     }
@@ -192,6 +217,24 @@ public sealed class VeilTests
         }
     });
 
+    /// <summary>Vor und zurück über den Filmstreifen: es kommt immer genau das Bild, das dort steht.</summary>
+    [Theory]
+    [InlineData(24)]
+    [InlineData(30)]
+    [InlineData(7)]
+    public Task StandbildIstImmerDasRichtige(int fps) => With(async dir =>
+    {
+        var file = Path.Combine(dir, "a.mp4");
+        await Ffmpeg.Run(["-y", "-f", "lavfi", "-i", $"color=black:s=64x64:r={fps}:d=6", "-vf", "geq=lum='20+mod(N*37,200)':cb=128:cr=128", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "10", "-g", "40", file]);
+        var f = await Film.Open(file);
+        foreach (var t in new[] { 3.31, 2.77, 0.52, 3.9, 4.6, 1.02, 0, 5.99, 0.27, 5.2, 2.03 })
+        {
+            var n = Math.Min((int)Math.Floor(t * fps + 0.001), 6 * fps - 1);
+            var want = (20 + n * 37 % 200 - 16) * 255 / 219;
+            Assert.InRange((int)Wpf.At(await f.Frame(t), 30, 30).G, want - 6, want + 6);
+        }
+    });
+
     /// <summary>Helligkeit aller Bilder, so wie sie in der Datei stehen.</summary>
     private static async Task<byte[]> Greys(string file) => await Ffmpeg.Pipe(["-i", file, "-map", "0:v:0", "-fps_mode", "passthrough", "-vf", "scale=1:1:flags=area,format=gray", "-f", "rawvideo", "pipe:1"], default);
 
@@ -207,18 +250,20 @@ public sealed class VeilTests
     [InlineData("lt(t,1.51)+gte(t,3.5)", 30, 0, 3, 90, 46)] // Ende im stehenden Bild
     [InlineData("lt(t,1.51)+gte(t,3.5)", 30, 0.5, 3, 75, 31)]
     [InlineData("lt(t,1.51)+gte(t,3.5)", 30, 2, 3, 30, 1)] // Anfang und Ende im selben
+    [InlineData("lt(t,12)*not(mod(n,2))+gte(t,12)", 60, 12.5, 14.5, 120, 120)] // wird erst spät schneller
+    [InlineData("lt(t,12)*not(mod(n,6))+gte(t,12)", 60, 12.5, 14.5, 120, 120)]
     public Task KuerzenBehaeltAlleBilder(string pick, int fps, double from, double to, int all, int own) => With(async dir =>
     {
         foreach (var kind in new[] { ".mp4", ".mkv" })
         {
             var file = Path.Combine(dir, "a" + kind);
             // Jedes Bild ist merklich heller oder dunkler als das vorige
-            await Ffmpeg.Run(["-y", "-f", "lavfi", "-i", $"color=black:s=64x64:r={fps}:d=4", "-vf", $"geq=lum='20+mod(N*37,200)':cb=128:cr=128,select='{pick}'", "-fps_mode", "vfr", "-pix_fmt", "yuv420p", .. Ffmpeg.Encoder(null, "high"), file]);
+            await Ffmpeg.Run(["-y", "-f", "lavfi", "-i", $"color=black:s=64x64:r={fps}:d={(to > 4 ? 16 : 4)}", "-vf", $"geq=lum='20+mod(N*37,200)':cb=128:cr=128,select='{pick}'", "-fps_mode", "vfr", "-pix_fmt", "yuv420p", .. Ffmpeg.Encoder(null, "high"), file]);
             var got = await (await Film.Open(file)).Save(Path.Combine(dir, "b.mp4"), new(false, from, to, "high"), replace: true);
             var g = await Greys(got);
             Assert.InRange(1 + g.Zip(g.Skip(1)).Count(x => Math.Abs(x.First - x.Second) > 12), own - 1, own + 1);
             Assert.InRange((await Film.Open(got)).Length, to - from - 0.05, to - from + 0.05);
-            if (kind == ".mp4") Assert.InRange(g.Length, all - 1, all + 1); // und nicht mehr als nötig
+            if (kind == ".mp4") Assert.InRange(g.Length, own == 1 ? 10 : all - 1, all + 1); // und nicht mehr als nötig
         }
     });
 

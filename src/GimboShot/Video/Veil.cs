@@ -28,14 +28,15 @@ public sealed record Veil(Rect Area, double From, double To)
     internal static async Task<List<Veil>> Fit(IEnumerable<Veil>? all, Film f, CancellationToken stop = default)
     {
         List<Veil> list = [];
-        foreach (var v in all?.OrderByDescending(v => v.From).ToArray() ?? []) list.Add(v with { From = await f.Shown(v.From, stop).ConfigureAwait(false) });
+        foreach (var v in all?.OrderByDescending(v => v.From).ToArray() ?? []) list.Add(v with { From = (await f.Shown(v.From, stop).ConfigureAwait(false)).Start });
         return list;
     }
 
     /// <summary>Kette für FFmpeg, vor allen anderen Filtern, mit Komma am Ende; leer, wenn nichts zu tun ist. Vorschau, Standbild und fertige Datei nehmen dieselbe.</summary>
-    /// <param name="from">Ab hier läuft das Video, die Zeit im Filter beginnt dort bei 0.</param>
+    /// <param name="from">Das erste Bild, das gebraucht wird.</param>
     /// <param name="to">Bis hierher.</param>
-    internal static string Chain(IEnumerable<Veil>? all, Film f, double from, double to)
+    /// <param name="zero">Wo die Zeit im Filter bei 0 beginnt, also die Stelle des Sprungs; sie kann auch hinter „from“ liegen.</param>
+    internal static string Chain(IEnumerable<Veil>? all, Film f, double from, double to, double zero)
     {
         var chain = new StringBuilder();
         var n = 0;
@@ -45,13 +46,10 @@ public sealed record Veil(Rect Area, double From, double To)
             if (v.From - more > to) continue; // nach vorn nicht: am Anfang steht vielleicht noch ein Bild von vorher
             var (x, y, w, h) = v.Pixels(f.Width, f.Height);
             var k = Block(f.Width, f.Height);
-            var when = v.From - more <= from && v.To + more >= to ? "" : $":enable='between(t,{Ffmpeg.N(v.From - more - from)},{Ffmpeg.N(v.To + more - from)})'";
+            var when = v.From - more <= from && v.To + more >= to ? "" : $":enable='between(t,{Ffmpeg.N(v.From - more - zero)},{Ffmpeg.N(v.To + more - zero)})'";
             chain.Append($"split[veil{n}a][veil{n}b];[veil{n}b]crop={w}:{h}:{x}:{y},scale={Math.Max(1, (int)Math.Round((double)w / k))}:{Math.Max(1, (int)Math.Round((double)h / k))}:flags=area,scale={w}:{h}:flags=neighbor[veil{n}c];[veil{n}a][veil{n}c]overlay={x}:{y}:format=auto{when},");
             n++;
         }
         return chain.ToString();
     }
-
-    /// <summary>Dasselbe für das eine Bild, das <see cref="Ffmpeg.Frame"/> an dieser Stelle holt.</summary>
-    internal static async Task<string> Still(IEnumerable<Veil>? all, Film f, double at, CancellationToken stop = default) => Chain(await Fit(all, f, stop).ConfigureAwait(false), f, at, Math.Max(at + 0.02, f.Length)); // bis zum Ende: beginnt das Bild erst nach dem Ton, kommt hier ein späteres
 }

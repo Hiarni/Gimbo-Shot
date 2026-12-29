@@ -313,7 +313,7 @@ public class VideoTests
         Assert.Equal((3723.5, 1280, 720, 59.94, false), (c.Length, c.Width, c.Height, c.Fps, c.HasSound));
         Assert.Null(Film.Parse("x", "Invalid data"));
         c = Film.Parse("x", "    title : Test Audio: in 240 fps\n  Duration: 00:00:04.00, start: 0.000000, bitrate: 1 kb/s\n  Stream #0:0: Video: h264, yuv420p, 1280x720, 10 fps, 1k tbr, 90k tbn\n")!;
-        Assert.Equal((10, 1000, false), (c.Fps, c.Peak, c.HasSound)); // nicht aus dem Titel
+        Assert.Equal((10, false), (c.Fps, c.HasSound)); // nicht aus dem Titel
         Assert.Equal(("1:05", "1:00:00"), (Film.Time(65.4), Film.Time(3600)));
         Assert.Equal(new(3, 5, 100, 2), Recorder.Even(new(3, 5, 101, 1)));
         Assert.True(Film.Is(@"C:\x\A.MP4") && !Film.Is("a.png"));
