@@ -102,7 +102,11 @@ public partial class App : Application
         BindKeys();
         if (Settings.Unread) Toast.Show(null, L.T("Einstellungen gerade nicht lesbar", "Settings can't be read right now"), L.T("Ein anderes Programm sperrt sie. Starte Gimbo Shot neu, bis dahin gelten die Standardwerte.", "Another program is locking them. Restart Gimbo Shot; until then the defaults apply."), null, error: true);
         if (KeyWarning != null) Toast.Show(null, KeyWarning, L.T("Hier klicken, um die Tasten zu ändern", "Click here to change the keys"), null, error: true, click: () => ShowSettings("keys"));
-        if (Environment.ProcessPath is { } exe && !Dev) AppUpdate.CleanupOld(exe);
+        if (Environment.ProcessPath is { } exe && !Dev)
+        {
+            AppUpdate.CleanupOld(exe);
+            InstallInfo.Refresh(exe, SettingsWindow.Version);
+        }
         Task.Run(Targets.CleanTemp);
         _tidyTimer.Tick += (_, _) => Tidy();
         _tidyTimer.Start();
