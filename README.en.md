@@ -31,7 +31,7 @@ Image or video of a region, window or screen · with editor, text recognition an
 
 > SmartScreen warning: *More info* → *Run anyway*. Gimbo Shot has no purchased certificate; updates are signed with the Gimbo key.
 
-> Only one program can own the Print key. If Greenshot, ShareX or the Snipping Tool is still running, Gimbo Shot tells you; everything can be changed under *Settings › Keys*.
+> Gimbo Shot takes over the Print key, even if Windows would otherwise open the Snipping Tool with it. If Greenshot or ShareX still holds any keys, Gimbo Shot tells you; everything can be changed under *Settings › Keys*.
 
 ## As a video
 

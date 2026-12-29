@@ -22,6 +22,7 @@ public sealed class KeyField : Button
         Show();
         Click += (_, _) => Listen(true);
         LostKeyboardFocus += (_, _) => Listen(false);
+        Unloaded += (_, _) => Listen(false);
         PreviewKeyDown += (_, e) => Take(e, down: true);
         PreviewKeyUp += (_, e) => Take(e, down: false);
     }
@@ -42,7 +43,8 @@ public sealed class KeyField : Button
         _listening = on;
         // Solange das Feld zuhört, gehören die Tasten ihm und nicht der Aufnahme
         if (on) App.Keys?.Clear();
-        else App.BindKeys();
+        App.Keys?.Listen(on ? mods => Got(mods, Key.Snapshot) : null);
+        if (!on) App.BindKeys();
         Show();
     }
 
@@ -55,7 +57,12 @@ public sealed class KeyField : Button
         e.Handled = true;
         if (down && key == Key.Snapshot) return;
         if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin or Key.Tab) return;
-        var mods = Keyboard.Modifiers;
+        Got(Keyboard.Modifiers, key);
+    }
+
+    private void Got(ModifierKeys mods, Key key)
+    {
+        if (!_listening) return;
         if (mods == ModifierKeys.None && key == Key.Escape)
         {
             Listen(false);

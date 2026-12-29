@@ -586,13 +586,13 @@ public sealed class SettingsWindow : Window
                 App.BindKeys();
                 Open("keys");
             }));
-            if (!twice && Hotkeys.SnippingTool)
+            if (!twice && App.Keys?.Taken.Contains("PrintScreen") == true && Hotkeys.SnippingTool)
             {
                 var b = Ui.Button(null, L.T("Windows-Tastatureinstellungen", "Windows keyboard settings"), () => Start("ms-settings:easeofaccess-keyboard"));
                 b.Margin = new(8, 0, 0, 0);
                 links.Children.Add(b);
             }
-            var what = Ui.Down(Ui.Text(w, "Title"), Ui.Text(twice ? L.T("Zwei Aktionen haben dieselbe Taste. Wähle unten für eine davon eine andere.", "Two actions share the same key. Choose another one for either of them below.") : rival != null && rival != L.T("Snipping Tool von Windows", "Windows Snipping Tool")
+            var what = Ui.Down(Ui.Text(w, "Title"), Ui.Text(twice ? L.T("Zwei Aktionen haben dieselbe Taste. Wähle unten für eine davon eine andere.", "Two actions share the same key. Choose another one for either of them below.") : rival != null
                 ? L.T($"Beende {rival}, dann übernimmt Gimbo Shot die Tasten, oder wähle unten andere.", $"Quit {rival} and Gimbo Shot takes over the keys, or choose others below.")
                 : L.T("Ein anderes Programm oder Windows nutzt sie. Dort abschalten oder unten andere wählen.", "Another program or Windows is using them. Turn them off there or choose others below.")), links);
             var g = Ui.Glyph("\uE7BA", 20, "Link1");

@@ -11,6 +11,10 @@ public sealed class Hotkeys : IDisposable
 {
     private readonly HwndSource _window = new(new HwndSourceParameters("Gimbo Shot Tasten") { ParentWindow = new IntPtr(-3) /* nur Nachrichten */ });
     private readonly Dictionary<int, Action> _actions = [];
+    private PrintKey? _watch;
+    // Der Beobachter liest beide auf seinem eigenen Thread
+    private volatile Action? _print;
+    private volatile Action<ModifierKeys>? _listen;
 
     /// <summary>Kürzel, die Windows nicht hergab (ein anderes Programm hat sie).</summary>
     public HashSet<string> Taken { get; } = [];
@@ -85,20 +89,59 @@ public sealed class Hotkeys : IDisposable
                 continue;
             }
             // ModifierKeys hat dieselben Werte wie MOD_ALT/CONTROL/SHIFT/WIN; 0x4000: gedrückt halten löst nicht mehrfach aus
-            if (Native.RegisterHotKey(_window.Handle, ++id, (uint)mods | 0x4000, (uint)KeyInterop.VirtualKeyFromKey(key))) _actions[id] = run;
-            else Taken.Add(keys);
+            var ok = Native.RegisterHotKey(_window.Handle, ++id, (uint)mods | 0x4000, (uint)KeyInterop.VirtualKeyFromKey(key));
+            if (ok) _actions[id] = run; // auch bei „Druck“: ist ein Programm mit Adminrechten vorn, sieht der Beobachter nichts
+            if (key == Key.Snapshot && mods == ModifierKeys.None && (ok || SnippingTool && Rival() == null))
+            {
+                ok = Watch() || ok && !SnippingTool;
+                if (_watch != null) _print = run;
+            }
+            if (!ok) Taken.Add(keys);
         }
+        if (_print != null || _listen != null) return;
+        _watch?.Dispose();
+        _watch = null;
+    }
+
+    /// <summary>„Druck“ geht an das Feld in den Einstellungen statt an eine Aktion oder an Windows; null beendet das.</summary>
+    public void Listen(Action<ModifierKeys>? got)
+    {
+        _listen = got;
+        if (got != null) Watch();
+    }
+
+    private bool Watch()
+    {
+        try
+        {
+            _watch ??= new PrintKey(Take);
+            return true;
+        }
+        catch (System.ComponentModel.Win32Exception e)
+        {
+            App.Log(e);
+            return false;
+        }
+    }
+
+    private bool Take(ModifierKeys mods)
+    {
+        if (_listen is { } got) _window.Dispatcher.BeginInvoke(() => got(mods));
+        else if (mods == ModifierKeys.None && _print is { } run) _window.Dispatcher.BeginInvoke(run);
+        else return false;
+        return true;
     }
 
     public void Clear()
     {
         foreach (var id in _actions.Keys) Native.UnregisterHotKey(_window.Handle, id);
         _actions.Clear();
+        _print = null;
         Taken.Clear();
         Twice.Clear();
     }
 
-    /// <summary>Wer die Druck-Taste vermutlich hat, für den Hinweis in den Einstellungen.</summary>
+    /// <summary>Welches laufende Programm die Druck-Taste vermutlich hat, für den Hinweis in den Einstellungen.</summary>
     public static string? Rival()
     {
         foreach (var name in new[] { "Greenshot", "ShareX", "Lightshot", "PicPick", "Snagit32" })
@@ -107,7 +150,7 @@ public sealed class Hotkeys : IDisposable
             foreach (var x in p) x.Dispose();
             if (p.Length > 0) return name;
         }
-        return SnippingTool ? L.T("Snipping Tool von Windows", "Windows Snipping Tool") : null;
+        return null;
     }
 
     /// <summary>Windows 11 öffnet mit „Druck“ sonst das Snipping Tool.</summary>
@@ -130,6 +173,7 @@ public sealed class Hotkeys : IDisposable
     public void Dispose()
     {
         Clear();
+        _watch?.Dispose();
         _window.Dispose();
     }
 }

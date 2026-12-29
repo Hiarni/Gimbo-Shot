@@ -31,7 +31,7 @@ Bild oder Video von Bereich, Fenster und Bildschirm · mit Editor, Texterkennung
 
 > SmartScreen-Warnung: *Weitere Informationen* → *Trotzdem ausführen*. Gimbo Shot hat kein gekauftes Zertifikat; Updates sind mit dem Gimbo-Schlüssel signiert.
 
-> Die Druck-Taste kann nur ein Programm haben. Läuft noch Greenshot, ShareX oder das Snipping Tool, sagt Gimbo Shot Bescheid; unter *Einstellungen › Tasten* lässt sich alles ändern.
+> Die Druck-Taste übernimmt Gimbo Shot, auch wenn Windows damit sonst das Snipping Tool öffnet. Hält Greenshot oder ShareX noch Tasten fest, sagt Gimbo Shot Bescheid; unter *Einstellungen › Tasten* lässt sich alles ändern.
 
 ## Als Video
 
