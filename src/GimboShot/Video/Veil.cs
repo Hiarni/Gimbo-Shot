@@ -24,10 +24,11 @@ public sealed record Veil(Rect Area, double From, double To)
     internal static int Block(int width, int height) => Math.Clamp(Math.Max(width, height) / 64, 16, 48);
 
     /// <summary>„Ab hier“ gilt ab dem Beginn des Bildes, das dort steht: sonst wäre dasselbe Bild kurz davor noch lesbar. „Bis hier“ nimmt sein Bild von selbst ganz mit.</summary>
+    /// <remarks>Das späteste zuerst: dabei fallen die Zeiten aller Bilder davor mit an.</remarks>
     internal static async Task<List<Veil>> Fit(IEnumerable<Veil>? all, Film f, CancellationToken stop = default)
     {
         List<Veil> list = [];
-        foreach (var v in all?.ToArray() ?? []) list.Add(v with { From = await f.Shown(v.From, stop).ConfigureAwait(false) });
+        foreach (var v in all?.OrderByDescending(v => v.From).ToArray() ?? []) list.Add(v with { From = await f.Shown(v.From, stop).ConfigureAwait(false) });
         return list;
     }
 

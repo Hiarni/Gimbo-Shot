@@ -42,7 +42,7 @@ internal sealed class Player(Film film) : IDisposable
         var fps = Math.Clamp(film.Fps, 1, 30);
         string[] quiet = ["-hide_banner", "-loglevel", "error", "-nostdin"];
         var length = Math.Max(0.05, to - from);
-        var (source, piece) = await film.Piece(from, length, Veils);
+        (var source, var piece, from) = await film.Piece(from, length, Veils);
         if (run.IsCancellationRequested) return;
         var video = _video = Ffmpeg.Launch(Ffmpeg.Start(exe, [.. quiet, .. source, "-an", "-vf", piece + $"fps={Ffmpeg.N(fps)},scale={_w}:{_h}:out_range=pc,format=bgra", "-f", "rawvideo", "pipe:1"]));
         _ = video.StandardError.ReadToEndAsync();

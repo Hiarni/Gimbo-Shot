@@ -192,23 +192,34 @@ public sealed class VeilTests
         }
     });
 
-    private static async Task<int> Count(string file) =>
-        System.Text.Encoding.UTF8.GetString(await Ffmpeg.Pipe(["-i", file, "-map", "0:v:0", "-c", "copy", "-f", "framecrc", "pipe:1"], default)).Split('\n').Count(l => l.Length > 0 && l[0] != '#');
+    /// <summary>Helligkeit aller Bilder, so wie sie in der Datei stehen.</summary>
+    private static async Task<byte[]> Greys(string file) => await Ffmpeg.Pipe(["-i", file, "-map", "0:v:0", "-fps_mode", "passthrough", "-vf", "scale=1:1:flags=area,format=gray", "-f", "rawvideo", "pipe:1"], default);
 
-    /// <summary>Kürzen allein ändert nichts an den Bildern: keines fällt weg, keines kommt doppelt.</summary>
+    /// <summary>Kürzen ändert nichts an den Bildern: keines fällt weg, und die Länge stimmt, auch wenn das Ende in einem stehenden Bild liegt.</summary>
     [Theory]
-    [InlineData("1", 25, 0.5, 3.5, 75)]
-    [InlineData("1", 60, 0.5, 3.5, 180)]
-    [InlineData("lt(t,2)+not(mod(n,2))", 60, 0.5, 3.5, 135)] // 60, dann 30 je Sekunde
-    [InlineData("gte(t,2)+not(mod(n,60))", 60, 0.5, 4, 122)] // meist stehend, dann schnell: das erste Bild steht schon seit 0
-    [InlineData("gte(t,3.5)+not(mod(n,60))", 60, 0.5, 4, 210)] // so wenige, dass gleichmäßig aufgefüllt wird, aber so dicht wie die schnelle Stelle
-    public Task KuerzenBehaeltAlleBilder(string pick, int fps, double from, double to, int want) => With(async dir =>
+    [InlineData("1", 25, 0.5, 3.5, 75, 75)]
+    [InlineData("1", 30, 0.516, 3.516, 90, 90)] // Schnitt mitten in einem Bild
+    [InlineData("1", 30, 0.53, 3.53, 90, 90)]
+    [InlineData("1", 60, 0.5, 3.5, 180, 180)]
+    [InlineData("lt(t,2)+not(mod(n,2))", 60, 0.5, 3.5, 180, 135)] // 60, dann 30 je Sekunde
+    [InlineData("gte(t,2)+not(mod(n,60))", 60, 0.5, 4, 210, 122)] // meist stehend, dann schnell: das erste Bild steht schon seit 0
+    [InlineData("gte(t,3.5)+not(mod(n,60))", 60, 0.5, 4, 210, 34)]
+    [InlineData("lt(t,1.51)+gte(t,3.5)", 30, 0, 3, 90, 46)] // Ende im stehenden Bild
+    [InlineData("lt(t,1.51)+gte(t,3.5)", 30, 0.5, 3, 75, 31)]
+    [InlineData("lt(t,1.51)+gte(t,3.5)", 30, 2, 3, 30, 1)] // Anfang und Ende im selben
+    public Task KuerzenBehaeltAlleBilder(string pick, int fps, double from, double to, int all, int own) => With(async dir =>
     {
-        var file = Path.Combine(dir, "a.mp4");
-        await Ffmpeg.Run(["-y", "-f", "lavfi", "-i", $"testsrc=s=320x240:r={fps}:d=4", "-vf", $"select='{pick}'", "-fps_mode", "vfr", "-pix_fmt", "yuv420p", .. Ffmpeg.Encoder(null, "high"), file]);
-        var got = await (await Film.Open(file)).Save(Path.Combine(dir, "b.mp4"), new(false, from, to, "high"));
-        Assert.InRange(await Count(got), want - 1, want + 1);
-        Assert.InRange((await Film.Open(got)).Length, to - from - 0.08, to - from + 0.08);
+        foreach (var kind in new[] { ".mp4", ".mkv" })
+        {
+            var file = Path.Combine(dir, "a" + kind);
+            // Jedes Bild ist merklich heller oder dunkler als das vorige
+            await Ffmpeg.Run(["-y", "-f", "lavfi", "-i", $"color=black:s=64x64:r={fps}:d=4", "-vf", $"geq=lum='20+mod(N*37,200)':cb=128:cr=128,select='{pick}'", "-fps_mode", "vfr", "-pix_fmt", "yuv420p", .. Ffmpeg.Encoder(null, "high"), file]);
+            var got = await (await Film.Open(file)).Save(Path.Combine(dir, "b.mp4"), new(false, from, to, "high"), replace: true);
+            var g = await Greys(got);
+            Assert.InRange(1 + g.Zip(g.Skip(1)).Count(x => Math.Abs(x.First - x.Second) > 12), own - 1, own + 1);
+            Assert.InRange((await Film.Open(got)).Length, to - from - 0.05, to - from + 0.05);
+            if (kind == ".mp4") Assert.InRange(g.Length, all - 1, all + 1); // und nicht mehr als nötig
+        }
     });
 
     /// <summary>Beginnt das Bild erst nach dem Ton, bleibt der Ton von Anfang an.</summary>

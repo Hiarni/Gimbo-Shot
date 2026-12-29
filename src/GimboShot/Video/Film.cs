@@ -52,6 +52,8 @@ public sealed partial record Film(string File, double Length, int Width, int Hei
 
     private const string NoLength = "Duration: N/A";
 
+    private static bool Usual(double fps) => new[] { fps, fps * 1.001 }.Any(x => Math.Abs(x - Math.Round(x)) < 0.011);
+
     internal static Film? Parse(string file, string info)
     {
         static double D(string s) => double.Parse(s, CultureInfo.InvariantCulture);
@@ -61,30 +63,34 @@ public sealed partial record Film(string File, double Length, int Width, int Hei
         return new(file, int.Parse(l.Groups[1].Value) * 3600 + int.Parse(l.Groups[2].Value) * 60 + D(l.Groups[3].Value), w, h,
             FpsLine().Match(info) is { Success: true } f ? D(f.Groups[1].Value) : 30, SoundLine().IsMatch(info))
         {
-            // MKV und WebM nennen hier oft nur den Durchschnitt: dann lieber vom Schnellsten ausgehen
-            Peak = info.Contains("Input #0, matroska") ? 60 : PeakLine().Match(info) is { Success: true } p ? D(p.Groups[1].Value) * (p.Groups[2].Length > 0 ? 1000 : 1) : 0,
+            // MKV und WebM nennen bei wechselnder Bildrate hier nur den Durchschnitt; zu erkennen ist das an einer krummen Zahl
+            Peak = info.Contains("Input #0, matroska") && FpsLine().Match(info) is { Success: true } a && !Usual(D(a.Groups[1].Value)) ? 60 : PeakLine().Match(info) is { Success: true } p ? D(p.Groups[1].Value) * (p.Groups[2].Length > 0 ? 1000 : 1) : 0,
         };
     }
 
     /// <summary>So dicht folgen die Bilder an den schnellsten Stellen; bei wechselnder Bildrate mehr als der Durchschnitt <see cref="Fps"/>.</summary>
     internal double Peak { get; init; }
 
-    private static readonly ConditionalWeakTable<Film, ConcurrentDictionary<string, double>> Starts = [];
+    /// <summary>Schon gelesen: der Beginn aller Bilder von „Low“ bis „High“.</summary>
+    private sealed record Span(double Low, double High, double[] Starts);
+
+    private static readonly ConditionalWeakTable<Film, ConcurrentBag<Span>> Known = [];
 
     /// <summary>Wann das Bild beginnt, das an dieser Stelle zu sehen ist: bei wechselnder Bildrate vielleicht Sekunden vorher.</summary>
     internal async Task<double> Shown(double at, CancellationToken stop = default)
     {
+        at = Math.Round(at, 3);
         if (at <= 0.001) return at;
-        var known = Starts.GetOrCreateValue(this);
+        var known = Known.GetOrCreateValue(this);
+        if (known.FirstOrDefault(k => k.Low <= at && at <= k.High) is { } had) return had.Starts.Where(x => x <= at + 0.001).DefaultIfEmpty(at).Max();
         var key = Ffmpeg.N(at);
-        if (known.TryGetValue(key, out var start)) return start;
         using var p = Ffmpeg.Launch(Ffmpeg.Start(await Ffmpeg.Ready().ConfigureAwait(false), ["-hide_banner", "-nostdin", "-noaccurate_seek", "-ss", key, "-i", File, "-map", "0:v:0", "-vf", "showinfo=checksum=0,trim=end=0.01", "-f", "null", "-"]));
         _ = p.StandardOutput.ReadToEndAsync(CancellationToken.None);
-        var last = double.NegativeInfinity;
+        List<double> starts = [];
         try
         {
             while (await p.StandardError.ReadLineAsync(stop).ConfigureAwait(false) is { } line)
-                if (StartLine().Match(line) is { Success: true } m && double.Parse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture) is <= 0.001 and var t) last = Math.Max(last, t);
+                if (StartLine().Match(line) is { Success: true } m && double.Parse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture) is <= 0.001 and var t) starts.Add(at + t);
             await p.WaitForExitAsync(stop).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -93,29 +99,26 @@ public sealed partial record Film(string File, double Length, int Width, int Hei
             throw;
         }
         if (p.ExitCode != 0) throw new InvalidOperationException(L.T("Das Video lässt sich an dieser Stelle nicht lesen.", "The video can't be read at this position.")); // sonst bliebe vielleicht etwas lesbar
-        return known[key] = double.IsInfinity(last) ? at : at + last; // davor kein Bild: der Ton beginnt früher
+        known.Add(new(starts.DefaultIfEmpty(at).Min(), at, [.. starts]));
+        return starts.DefaultIfEmpty(at).Max(); // davor kein Bild: der Ton beginnt früher
     }
 
     /// <summary>Ein Stück des Bildes, schon verpixelt: Angaben zur Quelle und Filterkette. Beginnt mit dem, was dort zu sehen ist; FFmpegs eigenes „-ss“ nähme erst das nächste Bild.</summary>
-    internal async Task<(string[] Source, string Filter)> Piece(double from, double length, IEnumerable<Veil>? veils, CancellationToken stop = default)
+    /// <returns>„From“: da beginnt es wirklich, höchstens ein Bild früher als gewünscht. Der Ton muss dieselbe Stelle nehmen.</returns>
+    internal async Task<(string[] Source, string Filter, double From)> Piece(double from, double length, IEnumerable<Veil>? veils, CancellationToken stop = default)
     {
-        // Das Verpixeln zuerst, auf die ursprünglichen Bilder: ob eines dran ist, entscheidet sich so für seine ganze Dauer
-        var filter = Veil.Chain(await Veil.Fit(veils, this, stop).ConfigureAwait(false), this, from, from + length);
-        var end = Ffmpeg.N(length);
-        if (Fps < 14.5)
-        {
-            // So wenige Bilder, dass Anfang und Ende nur grob träfen: gleichmäßig auffüllen, dicht genug für die schnellsten Stellen
-            var rate = Math.Max(Fps, 0.5);
-            if (Peak > rate * 1.1) rate = Math.Min(Peak, 60);
-            filter += $"fps={Ffmpeg.N(rate * Math.Ceiling(29 / rate))},tpad=stop=-1:stop_mode=clone,trim=start=0:end={end},";
-        }
-        else
-        {
-            // Alle Bilder behalten ihre Zeit; das erste rückt auf den Anfang, das letzte bleibt bis zum Ende stehen
-            var first = Ffmpeg.N(await Shown(from, stop).ConfigureAwait(false) - from - 0.002);
-            filter += $"trim=end={end},tpad=stop=-1:stop_mode=clone,trim=end={end},select='gte(t,{first})*(isnan(prev_selected_t)+gt(t,0))',setpts='max(PTS,0)',";
-        }
-        return (["-noaccurate_seek", "-ss", Ffmpeg.N(from), "-i", File], filter);
+        static string N(double d) => d.ToString("0.######", CultureInfo.InvariantCulture);
+        // Gleichmäßig so viele Bilder, wie an den schnellsten Stellen kommen: es fällt keines weg, und auch ein stehendes reicht genau bis zum Schnitt
+        var rate = Math.Max(Math.Max(Fps, 0.5), Math.Min(Peak, 60));
+        if (rate < 14.5) rate *= Math.Ceiling(29 / rate);
+        // Der Takt beginnt mit dem Bild, das hier steht, sonst lägen alle auf der Kippe zwischen zwei Plätzen
+        var first = await Shown(from, stop).ConfigureAwait(false);
+        var skip = Math.Max(0, Math.Floor((from - first) * rate + 0.02)) / rate; // so lange steht es am Schnitt schon
+        from = Math.Round(first + skip, 3);
+        var veil = Veil.Chain(await Veil.Fit(veils, this, stop).ConfigureAwait(false), this, from, from + length);
+        // Erst den Vorlauf weg, dann verpixeln, und zwar die ursprünglichen Bilder: ob eines dran ist, entscheidet sich so für seine ganze Dauer
+        var filter = $"select='gte(t,{N(first - from - 0.002)})',{veil}setpts='PTS+{N(from - first)}/TB',fps={N(rate)},tpad=stop=-1:stop_mode=clone,trim=start={N(Math.Max(0, skip - 0.5 / rate))}:end={N(skip + length)},setpts='PTS-{N(skip)}/TB',";
+        return (["-noaccurate_seek", "-ss", Ffmpeg.N(from), "-i", File], filter, from);
     }
 
     /// <summary>Der Ton dazu. Am Anfang ohne „-ss“: das spränge zum ersten Bild, und beginnt das erst nach dem Ton, fehlte der bis dahin.</summary>
@@ -140,8 +143,8 @@ public sealed partial record Film(string File, double Length, int Width, int Hei
             else
             {
                 var whole = Whole(e) && !e.Gif && !veiled;
-                var (source, filter) = whole ? (["-i", File], "") : await Piece(e.From, length, e.Veils, stop);
-                var (heard, trim) = Sound(e.From, length);
+                var (source, filter, from) = whole ? (["-i", File], "", 0) : await Piece(e.From, length, e.Veils, stop);
+                var (heard, trim) = Sound(from, length);
                 string[] cut = ["-y", .. source], sound = whole || !HasSound ? ["-map", "0:v:0", "-map", "0:a:0?"] : [.. heard, "-map", "0:v:0", "-map", "1:a:0", "-af", trim];
                 // Feiner Takt: sonst rundete der Encoder auf die durchschnittliche Bildrate, und in schnellen Stellen fielen Bilder weg
                 string[] beat = whole ? [] : ["-enc_time_base:v", "1:90000"];
