@@ -41,6 +41,7 @@ public sealed class VeilLayer : FrameworkElement
         get => _drawing;
         set
         {
+            Abort();
             _drawing = value;
             if (value) _chosen = null;
             Cursor = value ? Cursors.Cross : null;
@@ -49,8 +50,18 @@ public sealed class VeilLayer : FrameworkElement
         }
     }
 
+    /// <summary>Ein laufendes Ziehen ohne Ergebnis beenden.</summary>
+    private void Abort()
+    {
+        if (!_pressed) return;
+        if (_moved && _corner is >= -1 and < 4 && _chosen is { } v) Put(v with { Area = _box });
+        (_corner, _moved, _new, _pressed) = (-2, false, null, false);
+        if (IsMouseCaptured) ReleaseMouseCapture();
+    }
+
     public void Leave()
     {
+        Abort();
         _chosen = null;
         Drawing = false;
     }
@@ -66,6 +77,7 @@ public sealed class VeilLayer : FrameworkElement
 
     public void Remove()
     {
+        Abort();
         if (_chosen is not { } v) return;
         _all.Remove(v);
         _chosen = null;
@@ -91,7 +103,7 @@ public sealed class VeilLayer : FrameworkElement
 
     // ---- Maus
 
-    private Rect Shown => _picture.ActualWidth > 0 ? new(_picture.TranslatePoint(default, this), new Size(_picture.ActualWidth, _picture.ActualHeight)) : Rect.Empty;
+    internal Rect Shown => _picture.ActualWidth > 0 ? new(_picture.TranslatePoint(default, this), new Size(_picture.ActualWidth, _picture.ActualHeight)) : Rect.Empty;
 
     private static Rect On(Rect shown, Rect part) => new(shown.X + part.X * shown.Width, shown.Y + part.Y * shown.Height, part.Width * shown.Width, part.Height * shown.Height);
 

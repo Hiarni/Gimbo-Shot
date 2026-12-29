@@ -485,11 +485,15 @@ public partial class App : Application
     /// <summary>Windows fährt herunter: nichts mehr fragen und keine Videoaufnahme wegräumen, der nächste Start bietet sie wieder an.</summary>
     internal static bool Ending { get; set; }
 
+    /// <summary>Eine Videoaufnahme selbst liegt schon auf der Platte, ihre verpixelten Stellen nicht.</summary>
+    internal static bool OnlyInMemory(Window w) =>
+        w is EditorWindow { Unsaved: true } or GuideWindow { Unsaved: true } or GuideBar { Unsaved: true } or Video.VideoWindow { Unsaved: true, Veils.All.Count: > 0 };
+
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {
         base.OnSessionEnding(e);
         // Diese Arbeit gibt es nur im Speicher. Windows zeigt dann, wer noch offen ist, und lässt die Wahl
-        if (Windows.OfType<Window>().Any(w => w is EditorWindow { Unsaved: true } or GuideWindow { Unsaved: true } or GuideBar { Unsaved: true })) e.Cancel = true;
+        if (Windows.OfType<Window>().Any(OnlyInMemory)) e.Cancel = true;
         else Ending = true;
     }
 

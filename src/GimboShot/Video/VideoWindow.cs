@@ -136,7 +136,7 @@ public sealed class VideoWindow : Window
 
     // ---- Verpixeln
 
-    private void Touched() => _dirty = _dir != null && !_whole || _bar.Trimmed || _veils.All.Count > 0;
+    private void Touched() => _dirty = _dir != null && _whole == null || _bar.Trimmed || _veils.All.Count > 0;
 
     private void VeilsChanged()
     {
@@ -211,7 +211,11 @@ public sealed class VideoWindow : Window
 
     // ---- Ansehen
 
-    private void Where() => _where.Text = Film.Time(_bar.At) + " / " + Film.Time(_clip.Length);
+    private void Where()
+    {
+        _where.Text = Film.Time(_bar.At) + " / " + Film.Time(_clip.Length);
+        _veils.InvalidateVisual(); // welche Stellen gerade gelten
+    }
 
     private void Play()
     {
@@ -250,7 +254,7 @@ public sealed class VideoWindow : Window
         if (to is { } t) Seek(t);
     }
 
-    private void Seek(double t)
+    internal void Seek(double t)
     {
         if (_playing) Stop(null);
         _bar.At = Math.Clamp(t, 0, _clip.Length);
@@ -352,9 +356,9 @@ public sealed class VideoWindow : Window
         _options.Child = row;
         var n = _bar.To - _bar.From;
         _note.Text = S.VideoGif && n > 30 ? L.T("So lange GIFs werden sehr groß", "GIFs this long get very large") : _bar.Trimmed ? L.T($"Gekürzt auf {Film.Time(n)}", $"Trimmed to {Film.Time(n)}") : "";
-        if (_veils.All.Count > 0 && !_dirty && (_dir == null || _whole)) _note.Text = L.T("Gespeichert. Das Video ohne Verpixelung gibt es auch noch", "Saved. The video without pixelation still exists too");
+        if (_veils.All.Count > 0 && !_dirty && (_dir == null || _whole != null)) _note.Text = L.T("Gespeichert. Das Video ohne Verpixelung gibt es auch noch", "Saved. The video without pixelation still exists too");
         // Ohne Nachfrage beim Schließen, aber gesagt: das Original gibt es nur, solange das Fenster offen ist
-        if (_part && !_whole && !_dirty) _note.Text = L.T("Gespeichert. Das ganze Video ist weg, wenn du schließt", "Saved. The full video is gone once you close");
+        if (_part && _whole == null && !_dirty) _note.Text = L.T("Gespeichert. Das ganze Video ist weg, wenn du schließt", "Saved. The full video is gone once you close");
     }
 
     private Export Wanted(bool gif) => new(gif, _bar.From, _bar.To, S.VideoQuality, S.GifWidth, S.GifFps, [.. _veils.All]);
@@ -381,9 +385,10 @@ public sealed class VideoWindow : Window
         return Write(path, gif, false, true);
     }
 
-    private async Task<bool> Write(string path, bool gif, bool copy, bool replace)
+    internal async Task<bool> Write(string path, bool gif, bool copy, bool replace)
     {
         if (_playing) Stop(null);
+        _veils.Release(); // was gerade noch aufgezogen wird, gehört dazu
         _working = new();
         Lock(true);
         try
@@ -391,7 +396,8 @@ public sealed class VideoWindow : Window
             path = await _clip.Save(path, Wanted(gif), p => Dispatcher.BeginInvoke(() => _progress.Value = p), _working.Token, replace);
             _dirty = false;
             _part = _dir != null && (gif || _bar.Trimmed || _veils.All.Count > 0);
-            _whole |= _dir != null && !_part;
+            if (_dir != null && !_part) _whole = path;
+            else if (path.Equals(_whole, StringComparison.OrdinalIgnoreCase)) _whole = null; // eben überschrieben
             await Deliver.Saved(_clip, path, _title, _time, copy);
             return true;
         }
@@ -423,7 +429,9 @@ public sealed class VideoWindow : Window
         else Options();
     }
 
-    private bool _later, _part, _whole;
+    private bool _later, _part;
+    /// <summary>Wo das ganze, unveränderte Video schon gespeichert ist.</summary>
+    private string? _whole;
 
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
@@ -436,7 +444,7 @@ public sealed class VideoWindow : Window
         }
         if (!_dirty) return;
         Activate();
-        var a = Ui.Ask(this, L.T("Video speichern?", "Save the video?"), _dir != null && !_whole ? _part ? L.T("Diese Fassung ist noch nicht gespeichert, und das ganze Video auch nicht.", "This version isn't saved yet, and neither is the full video.") : L.T("Es ist noch nirgends gespeichert.", "It isn't saved anywhere yet.") : L.T("Die geänderte Fassung ist noch nicht gespeichert. Das ganze Video bleibt.", "The changed version isn't saved yet. The full video stays."),
+        var a = Ui.Ask(this, L.T("Video speichern?", "Save the video?"), _dir != null && _whole == null ? _part ? L.T("Diese Fassung ist noch nicht gespeichert, und das ganze Video auch nicht.", "This version isn't saved yet, and neither is the full video.") : L.T("Es ist noch nirgends gespeichert.", "It isn't saved anywhere yet.") : L.T("Die geänderte Fassung ist noch nicht gespeichert. Das ganze Video bleibt.", "The changed version isn't saved yet. The full video stays."),
             L.T("Speichern", "Save"), L.T("Nicht speichern", "Don't save"), L.T("Abbrechen", "Cancel"));
         if (a == 1) return;
         e.Cancel = true;

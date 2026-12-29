@@ -87,6 +87,41 @@ public sealed class VeilTests
         Assert.Equal(File.ReadAllBytes(f.File), File.ReadAllBytes(Path.Combine(dir, "c.mp4")));
     });
 
+    private static async Task<int> Still(Film f, double at, params Veil[] all)
+    {
+        var b = await Ffmpeg.Frame(f.File, at, veil: Veil.Still(all, f, at));
+        var v = Enumerable.Range(300, 24).Select(i => (int)Wpf.At(b, i, 200).G).ToList();
+        return v.Max() - v.Min();
+    }
+
+    /// <summary>Entscheidend ist das Bild, das wirklich kommt, nicht die Stelle auf der Leiste.</summary>
+    [Fact]
+    public Task StandbildKnappDavorUndGanzAmEnde() => With(async dir =>
+    {
+        var f = await Stripes(dir);
+        Assert.True(await Still(f, 2 - 1 / 30.0, new Veil(Box, 2, 3)) < 60);
+        Assert.True(await Still(f, 4, new Veil(Box, 0, 3.95)) < 60);
+        Assert.True(await Still(f, f.Length, new Veil(Box, f.Length, f.Length)) < 60);
+        Assert.True(await Still(f, 1.5, new Veil(Box, 2, 3)) > 120);
+        Assert.True(await Still(f, 3.5, new Veil(Box, 2, 3)) > 120);
+    });
+
+    /// <summary>Bildschirmaufnahmen vom Handy haben nur dann ein neues Bild, wenn sich etwas ändert.</summary>
+    [Fact]
+    public Task StehendesBildWirdMittendrinVerpixelt() => With(async dir =>
+    {
+        var s = await Stripes(dir);
+        var file = Path.Combine(dir, "vfr.mp4");
+        await Ffmpeg.Run(["-y", "-i", s.File, "-vf", "select='eq(n,0)+eq(n,30)+eq(n,90)+eq(n,119)'", "-fps_mode", "vfr", .. Ffmpeg.Encoder(null, "high"), file]);
+        var f = await Film.Open(file);
+        Assert.True(f.Fps < 5, $"{f.Fps}");
+        var got = await f.Save(Path.Combine(dir, "b.mp4"), new(false, 0, f.Length, "high", Veils: [new(Box, 2, 4)]));
+        foreach (var t in new[] { 0.5, 1.2, 1.4 }) Assert.True(await Sharp(got, t, 300, 200) > 120, $"{t}");
+        foreach (var t in new[] { 2, 2.4, 2.9, 3.5 }) Assert.True(await Sharp(got, t, 300, 200) < 60, $"{t}");
+        Assert.True(await Still(f, 2.4, new Veil(Box, 2, 4)) < 60);
+        Assert.True(await Still(f, 2.4, new Veil(Box, 0, 1)) > 120);
+    });
+
     [Theory]
     [InlineData(0, 0, 1, 1)]
     [InlineData(0.999, 0.999, 0.001, 0.001)]
@@ -179,6 +214,132 @@ public sealed class VeilTests
         Pull(l, new(100, 100), new(101, 101));
         Assert.Empty(l.All);
         Assert.True(l.Drawing);
+    });
+
+    [Fact]
+    public void EscMittenImZiehenMachtAllesRueckgaengig() => Wpf.Do(() =>
+    {
+        var (l, _) = Layer(5);
+        l.Drawing = true;
+        l.Press(new(100, 100));
+        l.Drag(new(200, 150));
+        l.Leave();
+        l.Drag(new(210, 160));
+        l.Release();
+        Assert.Empty(l.All);
+        l.Add(new(0.25, 0.25, 0.25, 0.25));
+        foreach (var stop in new Action[] { l.Leave, () => l.Drawing = true })
+        {
+            l.Drawing = false;
+            l.Press(new(150, 120));
+            l.Drag(new(200, 140));
+            stop();
+            l.Drag(new(220, 150)); // die Maus bewegt sich noch
+            l.Release();
+            Assert.Equal(new Rect(0.25, 0.25, 0.25, 0.25), Assert.Single(l.All).Area);
+        }
+        l.Drawing = false;
+        l.Press(new(150, 120));
+        l.Drag(new(200, 140));
+        l.Remove();
+        l.Drag(new(220, 150));
+        l.Release();
+        Assert.Empty(l.All);
+    });
+
+    private static void Window(Film f, string dir, string? take, Action<VideoWindow> test) => Wpf.Do(() =>
+    {
+        var old = App.Settings;
+        App.Settings = new() { Folder = dir, Notify = false, KeepHistory = false };
+        var w = new VideoWindow(f, "x", take) { ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000 };
+        try
+        {
+            w.Show();
+            LiveTests.Pump(() => w.IsLoaded);
+            w.Seek(0);
+            LiveTests.Pump(() => !w.Veils.Shown.IsEmpty); // das erste Bild ist da
+            test(w);
+        }
+        finally
+        {
+            App.Ending = true; // ohne Rückfrage
+            w.Close();
+            App.Ending = false;
+            LiveTests.Pump(() => false, 300);
+            App.Settings = old;
+        }
+    });
+
+    private static void Save(VideoWindow w, string to)
+    {
+        var run = w.Write(to, false, false, true);
+        LiveTests.Pump(() => run.IsCompleted, 60000);
+        Assert.True(run.Result);
+    }
+
+    [Fact]
+    public Task SpeichernMittenImAufziehenNimmtDieStelleMit() => With(async dir =>
+    {
+        var f = await Stripes(dir);
+        var to = Path.Combine(dir, "b.mp4");
+        Window(f, dir, null, w =>
+        {
+            w.Veils.Drawing = true;
+            w.Veils.Press(new(w.Veils.ActualWidth / 2 - 60, w.Veils.ActualHeight / 2 - 60));
+            w.Veils.Drag(new(w.Veils.ActualWidth / 2 + 60, w.Veils.ActualHeight / 2 + 60));
+            Save(w, to);
+            Assert.Single(w.Veils.All);
+            Assert.False(w.Unsaved);
+        });
+        Assert.True(await Sharp(to, 1, 308, 200) < 60);
+    });
+
+    [Fact]
+    public Task UeberschriebenesOriginalGiltNichtMehrAlsGespeichert() => With(async dir =>
+    {
+        var take = Directory.CreateDirectory(Path.Combine(dir, "aufnahme")).FullName;
+        var f = await Stripes(take);
+        string to = Path.Combine(dir, "b.mp4"), other = Path.Combine(dir, "c.mp4");
+        Window(f, dir, take, w =>
+        {
+            Save(w, to);
+            Assert.False(w.Unsaved);
+            w.Veils.Add(Box);
+            Assert.True(App.OnlyInMemory(w));
+            Save(w, other);
+            Assert.StartsWith("Gespeichert. Das Video ohne", w.Note);
+            Save(w, to.ToUpperInvariant());
+            Assert.StartsWith("Gespeichert. Das ganze Video ist weg", w.Note);
+            Assert.False(App.OnlyInMemory(w));
+            w.Veils.Remove();
+            Assert.True(w.Unsaved);
+            Assert.False(App.OnlyInMemory(w)); // die Aufnahme selbst liegt auf der Platte
+        });
+    });
+
+    [Fact]
+    public Task RahmenFolgenDerZeit() => With(async dir =>
+    {
+        var f = await Stripes(dir);
+        Window(f, dir, null, w =>
+        {
+            w.Veils.Add(Box);
+            w.Veils.Time(from: 2);
+            w.Veils.Leave();
+            int Lit()
+            {
+                LiveTests.Pump(() => false, 50);
+                var b = new System.Windows.Media.Imaging.RenderTargetBitmap((int)w.Veils.ActualWidth, (int)w.Veils.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+                b.Render(w.Veils);
+                var px = new byte[b.PixelWidth * b.PixelHeight * 4];
+                b.CopyPixels(px, b.PixelWidth * 4, 0);
+                return px.Count(x => x > 0);
+            }
+            w.Seek(3);
+            Assert.True(Lit() > 0);
+            w.Seek(1);
+            Assert.Equal(0, Lit());
+        });
     });
 
     [Fact]
