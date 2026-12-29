@@ -122,19 +122,27 @@ public static class Shooter
         Int32Rect Local(Int32Rect r) => new(r.X - all.X, r.Y - all.Y, r.Width, r.Height);
         BitmapSource image;
         BitmapSource? clean = null;
+        // Gleich mit dem Bild festhalten: bei HDR vergeht danach Zeit, in der Fenster wandern oder verschwinden
+        WindowInfo? active = null;
+        List<WindowInfo> open = [];
+        void Look() => (active, open) = (Grab.Describe(front), Grab.Windows());
         if (Hdr.Screens() is { Count: > 0 } bright)
         {
-            image = await Hdr.Correct(Grab.Pixels(all, false), all, bright);
-            if (cursor)
+            using var pointer = cursor ? Grab.Pointer.Now() : null;
+            image = Grab.Pixels(all, false);
+            Look();
+            image = await Hdr.Correct(image, all, bright);
+            if (pointer != null)
             {
                 if (around.Width > 0) clean = Grab.Crop(image, Local(around));
-                image = Grab.WithCursor(image, all);
+                image = Grab.WithCursor(image, all, pointer);
             }
         }
         else
         {
             if (cursor && around.Width > 0) clean = Grab.Pixels(around, false);
             image = Grab.Pixels(all, cursor);
+            Look();
         }
 
         Int32Rect rect;
@@ -142,7 +150,7 @@ public static class Shooter
         if (mode == Mode.Compare && Before?.Origin is { } same && Grab.Intersect(same, all).Equals(same)) rect = Local(same); // das Nachher nimmt genau dieselbe Stelle
         else if (mode == Mode.Last && s.LastRegion is [var x, var y, var w, var h] && Grab.Intersect(new(x, y, w, h), all) is { Width: > 0 } last)
             rect = Local(last);
-        else if (mode == Mode.Window && Grab.Describe(front) is { } f && Grab.Intersect(f.Rect, all).Width > 0)
+        else if (mode == Mode.Window && active is { } f && Grab.Intersect(f.Rect, all).Width > 0)
         {
             window = f;
             rect = Local(f.Rect);
@@ -152,13 +160,13 @@ public static class Shooter
         else
         {
             var hint = mode == Mode.Text ? L.T("Text erkennen", "Recognise text") : mode == Mode.Code ? L.T("QR-Code lesen", "Read QR code") : mode == Mode.Compare ? L.T("Vorher aufnehmen", "Capture before") : mode == Mode.Video ? L.T("Video aufnehmen", "Record a video") : mode == Mode.Scroll ? L.T("Was soll gescrollt werden?", "What should be scrolled?") : null;
-            if (await Overlay.Ask(image, all, Grab.Windows(), mode is Mode.PickWindow or Mode.Scroll ? Pick.Window : mode == Mode.Element ? Pick.Element : Pick.Region, hint) is not { } picked) return null;
+            if (await Overlay.Ask(image, all, open, mode is Mode.PickWindow or Mode.Scroll ? Pick.Window : mode == Mode.Element ? Pick.Element : Pick.Region, hint) is not { } picked) return null;
             rect = picked.Rect;
             window = picked.Window;
             if (mode == Mode.Scroll) return await Scrolled(new(rect.X + all.X, rect.Y + all.Y, rect.Width, rect.Height));
             if (mode == Mode.Video)
             {
-                Video.VideoBar.Begin(new(rect.X + all.X, rect.Y + all.Y, rect.Width, rect.Height), window?.Title is { Length: > 0 } name ? name : Grab.Describe(front)?.Title ?? "");
+                Video.VideoBar.Begin(new(rect.X + all.X, rect.Y + all.Y, rect.Width, rect.Height), window?.Title is { Length: > 0 } name ? name : active?.Title ?? "");
                 return null;
             }
             if (picked.Parts is { } parts && mode != Mode.Compare)
@@ -177,7 +185,7 @@ public static class Shooter
         // Nur wenn das Fenster ganz auf dem Bild ist, sonst bekäme die abgeschnittene Kante runde Ecken
         if (window is { Rounded: true } && s.RoundCorners && mode != Mode.Compare && rect.Width == window.Rect.Width && rect.Height == window.Rect.Height)
             cut = Grab.Rounded(cut, 8 * Grab.ScaleAt(window.Rect.X + rect.Width / 2, window.Rect.Y + rect.Height / 2));
-        var title = window?.Title is { Length: > 0 } t ? t : Grab.Describe(front)?.Title ?? "";
+        var title = window?.Title is { Length: > 0 } t ? t : active?.Title ?? "";
         return new Shot(cut, title) { Origin = new(rect.X + all.X, rect.Y + all.Y, rect.Width, rect.Height) };
     }
 }

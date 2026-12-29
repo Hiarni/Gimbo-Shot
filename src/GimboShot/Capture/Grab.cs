@@ -61,7 +61,8 @@ public static class Grab
 
     /// <summary>Mauszeiger nachträglich auf ein Bild des Schreibtischs.</summary>
     /// <param name="r">Wo das Bild liegt.</param>
-    public static BitmapSource WithCursor(BitmapSource img, Int32Rect r)
+    /// <param name="p">Wie er beim Auslösen aussah und stand.</param>
+    public static BitmapSource WithCursor(BitmapSource img, Int32Rect r, Pointer p)
     {
         var dc = Native.CreateCompatibleDC(0);
         var info = new Native.BITMAPINFO { Size = 40, Width = r.Width, Height = -r.Height, Planes = 1, BitCount = 32 };
@@ -71,7 +72,7 @@ public static class Grab
             if (bmp == 0) return img;
             img.CopyPixels(new Int32Rect(0, 0, r.Width, r.Height), bits, r.Width * 4 * r.Height, r.Width * 4);
             var old = Native.SelectObject(dc, bmp);
-            DrawCursor(dc, r);
+            p.Draw(dc, r);
             Native.GdiFlush();
             Native.SelectObject(dc, old);
             var b = BitmapSource.Create(r.Width, r.Height, 96, 96, PixelFormats.Bgr32, null, bits, r.Width * 4 * r.Height, r.Width * 4);
@@ -87,11 +88,37 @@ public static class Grab
 
     private static void DrawCursor(IntPtr dc, Int32Rect r)
     {
-        var ci = new Native.CURSORINFO { Size = Marshal.SizeOf<Native.CURSORINFO>() };
-        if (!Native.GetCursorInfo(ref ci) || (ci.Flags & 1) == 0 || !Native.GetIconInfo(ci.Cursor, out var ii)) return;
-        Native.DrawIconEx(dc, ci.Pos.X - ii.HotX - r.X, ci.Pos.Y - ii.HotY - r.Y, ci.Cursor, 0, 0, 0, 0, 3);
-        if (ii.Mask != 0) Native.DeleteObject(ii.Mask);
-        if (ii.Color != 0) Native.DeleteObject(ii.Color);
+        using var p = Pointer.Now();
+        p?.Draw(dc, r);
+    }
+
+    /// <summary>Mauszeiger zu einem Zeitpunkt.</summary>
+    public sealed class Pointer : IDisposable
+    {
+        private readonly IntPtr _icon;
+        private readonly int _x, _y;
+
+        private Pointer(IntPtr icon, int x, int y) => (_icon, _x, _y) = (icon, x, y);
+
+        /// <summary>null, wenn gerade keiner zu sehen ist.</summary>
+        public static Pointer? Now()
+        {
+            var ci = new Native.CURSORINFO { Size = Marshal.SizeOf<Native.CURSORINFO>() };
+            // Als Kopie: der Zeiger gehört einem anderen Programm, das ihn jederzeit wegwerfen darf
+            if (!Native.GetCursorInfo(ref ci) || (ci.Flags & 1) == 0 || Native.CopyIcon(ci.Cursor) is not (not 0 and var icon)) return null;
+            if (!Native.GetIconInfo(icon, out var ii))
+            {
+                Native.DestroyIcon(icon);
+                return null;
+            }
+            if (ii.Mask != 0) Native.DeleteObject(ii.Mask);
+            if (ii.Color != 0) Native.DeleteObject(ii.Color);
+            return new(icon, ci.Pos.X - ii.HotX, ci.Pos.Y - ii.HotY);
+        }
+
+        internal void Draw(IntPtr dc, Int32Rect r) => Native.DrawIconEx(dc, _x - r.X, _y - r.Y, _icon, 0, 0, 0, 0, 3);
+
+        public void Dispose() => Native.DestroyIcon(_icon);
     }
 
     /// <summary>Eigenständige Kopie eines Ausschnitts: der Rest des Bildschirms bleibt nicht im Speicher oder in einer Datei hängen.</summary>

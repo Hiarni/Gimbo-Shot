@@ -18,7 +18,7 @@ public static class Ffmpeg
         ? Path.Combine(home, "lokal")
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Gimbo Shot");
 
-    private static readonly SemaphoreSlim One = new(1);
+    internal static readonly SemaphoreSlim One = new(1);
     private static string? _exe, _hardware;
     private static bool _tested;
     private static volatile int _turn;

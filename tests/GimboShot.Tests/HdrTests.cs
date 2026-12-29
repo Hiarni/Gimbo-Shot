@@ -26,6 +26,26 @@ public sealed class HdrTests
     }
 
     [Fact]
+    public async Task WartetNichtAufDasErsteEntpacken()
+    {
+        var usual = Hdr.Patience;
+        await Ffmpeg.One.WaitAsync();
+        try
+        {
+            Hdr.Patience = TimeSpan.FromMilliseconds(300);
+            Ffmpeg.Forget();
+            var got = Hdr.Picture(new(0, new(0, 0, 10, 10), 1));
+            Assert.Same(got, await Task.WhenAny(got, Task.Delay(10000)));
+            Assert.Null(await got);
+        }
+        finally
+        {
+            Hdr.Patience = usual;
+            Ffmpeg.One.Release();
+        }
+    }
+
+    [Fact]
     public async Task VideoRechnetGleich()
     {
         // 256 Stufen bis zum Dreifachen von Weiß, das ganze Bild gleich hoch

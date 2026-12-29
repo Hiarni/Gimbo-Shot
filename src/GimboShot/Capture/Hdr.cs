@@ -81,12 +81,16 @@ public static class Hdr
         return image;
     }
 
+    /// <summary>Länger wartet niemand auf die Auswahl.</summary>
+    internal static TimeSpan Patience { get; set; } = TimeSpan.FromSeconds(6);
+
     internal static async Task<BitmapSource?> Picture(Screen s)
     {
         int w = s.Rect.Width, h = s.Rect.Height;
         try
         {
-            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+            using var limit = new CancellationTokenSource(Patience);
+            await Video.Ffmpeg.Ready().WaitAsync(limit.Token); // das erste Entpacken dauert länger; es läuft weiter und hilft der nächsten Aufnahme
             var px = await Video.Ffmpeg.Pipe(["-f", "lavfi", "-i", $"gfxcapture=hmonitor={(ulong)s.Monitor}:capture_cursor=0:display_border=0:output_fmt=16bit,hwdownload,format=rgbaf16le", "-frames:v", "1", "-f", "rawvideo", "pipe:1"], default, limit.Token);
             if (px.Length != (long)w * h * 8) throw new InvalidOperationException($"HDR: {px.Length} Byte statt {(long)w * h * 8}");
             var b = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, ToScreen(px, w, h, s.White), w * 4);
