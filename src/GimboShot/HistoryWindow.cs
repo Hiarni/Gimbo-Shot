@@ -299,7 +299,7 @@ public sealed class HistoryWindow : Window
         try
         {
             // Datei ganz lesen und gleich wieder loslassen: sonst ließe sie sich nicht löschen
-            using var ms = new MemoryStream(File.ReadAllBytes(file));
+            using var ms = new MemoryStream(ImageFiles.Readable(File.ReadAllBytes(file)));
             var real = BitmapDecoder.Create(ms, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0].PixelWidth;
             ms.Position = 0;
             var b = new BitmapImage();

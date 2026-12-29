@@ -335,7 +335,7 @@ public sealed class SettingsWindow : Window
                     S.Save();
                     Dispatcher.BeginInvoke(() => Open("save"));
                 })),
-            S.Format == "jpg" ? Ui.Row(null, L.T("JPG-Qualität", "JPG quality"), null, Ui.Range(30, 100, Math.Max(30, S.Quality), v => $"{v:0} %", v => S.Quality = (int)v)) : null);
+            S.Format is "jpg" or "webp" ? Ui.Row(null, S.Format == "jpg" ? L.T("JPG-Qualität", "JPG quality") : L.T("WebP-Qualität", "WebP quality"), S.Format == "webp" ? L.T("Mit 100 % ohne Verlust", "Lossless at 100 %") : null, Ui.Range(30, 100, Math.Max(30, S.Quality), v => $"{v:0} %", v => S.Quality = (int)v)) : null);
         yield return Ui.Group(L.T("Nach dem Speichern", "After saving"),
             Ui.Row("\uE71B", L.T("Pfad kopieren", "Copy the path"), L.T("Der Dateipfad liegt danach in der Zwischenablage", "The file path is then on the clipboard"), Sw(S.CopyPath, v => S.CopyPath = v)));
     }

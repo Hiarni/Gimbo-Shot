@@ -10,7 +10,7 @@ namespace GimboShot.Output;
 /// <summary>Dateinamen aus dem Muster und Bilder lesen und schreiben.</summary>
 public static partial class ImageFiles
 {
-    public static readonly string[] Formats = ["png", "jpg", "bmp", "gif", "tif"];
+    public static readonly string[] Formats = ["png", "jpg", "bmp", "gif", "tif", "webp"];
 
     // Platzhalter wie bei Greenshot: ${YYYY}, ${title} oder ${capturetime:d"yyyy-MM-dd"}
     [GeneratedRegex("""\$\{(?<name>[A-Za-z]+)(?::d"(?<format>[^"]*)")?\}""")]
@@ -97,6 +97,7 @@ public static partial class ImageFiles
 
     public static byte[] Encode(BitmapSource img, string format, int quality)
     {
+        if (format == "webp") return WebP(img, quality);
         BitmapEncoder e = format switch
         {
             "jpg" or "jpeg" => new JpegBitmapEncoder { QualityLevel = Math.Clamp(quality, 1, 100) },
@@ -111,6 +112,48 @@ public static partial class ImageFiles
         return ms.ToArray();
     }
 
+    /// <summary>Windows kann WebP nur lesen, geschrieben wird es vom eingebauten FFmpeg. 100 heißt ohne Verlust; Durchsichtiges bleibt.</summary>
+    private static byte[] WebP(BitmapSource img, int quality)
+    {
+        int w = img.PixelWidth, h = img.PixelHeight;
+        if (Math.Max(w, h) > 16383) throw new InvalidOperationException(L.T($"WebP geht nur bis 16383 Pixel je Seite, das Bild hat {w} × {h}. Speichere es als PNG.", $"WebP is limited to 16383 pixels per side, the image has {w} × {h}. Save it as PNG."));
+        var c = new FormatConvertedBitmap(img, PixelFormats.Bgra32, null, 0);
+        var px = new byte[w * 4 * h];
+        c.CopyPixels(px, w * 4, 0);
+        string[] how = quality >= 100 ? ["-lossless", "1"] : ["-quality", $"{Math.Clamp(quality, 1, 99)}"];
+        return Task.Run(() => Video.Ffmpeg.Pipe(["-f", "rawvideo", "-pixel_format", "bgra", "-video_size", $"{w}x{h}", "-i", "pipe:0", "-frames:v", "1", "-c:v", "libwebp", .. how, "-f", "image2pipe", "pipe:1"], px)).GetAwaiter().GetResult();
+    }
+
+    /// <summary>Tests tun so, als fehlte Windows der WebP-Leser (ältere Windows 10, N-Fassungen).</summary>
+    internal static bool? ReadsWebP { get; set; }
+
+    /// <summary>Bilddatei, die Windows sicher lesen kann: fehlt ihm der WebP-Leser, übersetzt das eingebaute FFmpeg.</summary>
+    internal static byte[] Readable(byte[] data)
+    {
+        if (data.Length < 16 || !data.AsSpan(0, 4).SequenceEqual("RIFF"u8) || !data.AsSpan(8, 4).SequenceEqual("WEBP"u8)) return data;
+        if (ReadsWebP ??= Known()) return data;
+        try
+        {
+            return Task.Run(() => Video.Ffmpeg.Pipe(["-f", "webp_pipe", "-i", "pipe:0", "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "pipe:1"], data)).GetAwaiter().GetResult();
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            throw new NotSupportedException(e.Message, e); // damit rechnet jeder, der ein Bild liest
+        }
+        bool Known()
+        {
+            try
+            {
+                using var ms = new MemoryStream(data);
+                return BitmapDecoder.Create(ms, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad).Frames[0].PixelWidth > 0;
+            }
+            catch (Exception e) when (e is NotSupportedException or FileFormatException or System.Runtime.InteropServices.COMException)
+            {
+                return false;
+            }
+        }
+    }
+
     /// <summary>Format nach der Endung, unbekannte werden PNG.</summary>
     public static string FormatOf(string path) => Path.GetExtension(path).TrimStart('.').ToLowerInvariant() switch
     {
@@ -118,6 +161,7 @@ public static partial class ImageFiles
         "bmp" => "bmp",
         "gif" => "gif",
         "tif" or "tiff" => "tif",
+        "webp" => "webp",
         _ => "png",
     };
 
@@ -146,7 +190,7 @@ public static partial class ImageFiles
     /// <summary>Bilddatei lesen, ohne sie gesperrt zu halten; immer 96 dpi, damit ein Pixel ein Pixel bleibt.</summary>
     public static BitmapSource Read(string path)
     {
-        using var ms = new MemoryStream(File.ReadAllBytes(path));
+        using var ms = new MemoryStream(Readable(File.ReadAllBytes(path)));
         return Read(ms);
     }
 

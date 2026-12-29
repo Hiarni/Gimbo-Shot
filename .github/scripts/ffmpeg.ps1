@@ -2,8 +2,8 @@
 
 $FfmpegRepo = 'GyanD/codexffmpeg'
 
-# Was die Videoaufnahme braucht; ohne diese Teile scheitert der Build. Encoder von Grafikkarten sind darin nur zugesagt, ob sie laufen, probiert das Programm.
-$FfmpegRequired = 'libx264', 'h264_nvenc', 'h264_qsv', 'h264_amf', 'aac', 'gif', 'gfxcapture', 'hwdownload', 'palettegen', 'paletteuse', 'tile'
+# Was Videoaufnahme und WebP brauchen; ohne diese Teile scheitert der Build. Encoder von Grafikkarten sind darin nur zugesagt, ob sie laufen, probiert das Programm.
+$FfmpegRequired = 'libx264', 'h264_nvenc', 'h264_qsv', 'h264_amf', 'aac', 'gif', 'gfxcapture', 'hwdownload', 'palettegen', 'paletteuse', 'tile', 'libwebp'
 # DLLs des shared-Builds, ohne die ffmpeg.exe nicht startet (Versionsnummer im Namen wechselt).
 $FfmpegDllPatterns = 'avcodec-*.dll','avformat-*.dll','avutil-*.dll','avfilter-*.dll','avdevice-*.dll','swscale-*.dll','swresample-*.dll'
 

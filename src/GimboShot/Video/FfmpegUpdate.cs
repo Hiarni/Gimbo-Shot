@@ -26,7 +26,7 @@ public static partial class FfmpegUpdate
     public static readonly TimeSpan LaterFor = TimeSpan.FromDays(7);
 
     /// <summary>Was die Videoaufnahme braucht; dieselbe Liste prüft der Bau (.github/scripts/ffmpeg.ps1).</summary>
-    internal static readonly string[] Needed = ["libx264", "h264_nvenc", "h264_qsv", "h264_amf", "aac", "gif", "gfxcapture", "hwdownload", "palettegen", "paletteuse", "tile", "gdigrab"];
+    internal static readonly string[] Needed = ["libx264", "h264_nvenc", "h264_qsv", "h264_amf", "aac", "gif", "gfxcapture", "hwdownload", "palettegen", "paletteuse", "tile", "libwebp", "gdigrab"];
 
     public static string Root => Path.Combine(Ffmpeg.LocalDir, "ffmpeg-update");
     internal static HttpClient Http { get; set; } = AppUpdate.CreateClient();

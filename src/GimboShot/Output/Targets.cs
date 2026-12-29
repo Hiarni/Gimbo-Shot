@@ -160,7 +160,7 @@ public static class Targets
     internal static SaveFileDialog SaveDialog(Shot shot, Window? owner)
     {
         var s = App.Settings;
-        var filter = "PNG|*.png|JPEG|*.jpg|BMP|*.bmp|GIF|*.gif|TIFF|*.tif"; // Reihenfolge wie ImageFiles.Formats
+        var filter = "PNG|*.png|JPEG|*.jpg|BMP|*.bmp|GIF|*.gif|TIFF|*.tif|WebP|*.webp"; // Reihenfolge wie ImageFiles.Formats
         if (owner is EditorWindow) filter += L.T("|Gimbo-Shot-Projekt (weiter bearbeitbar)|*", "|Gimbo Shot project (stays editable)|*") + Project.Extension;
         return new()
         {
