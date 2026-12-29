@@ -62,6 +62,86 @@ public sealed class BackupTests : IDisposable
             """);
         var s = Settings.Import(File, new() { HistoryDays = 0 });
         Assert.Equal((false, 0, 1000, "own", 30), (s.DeleteOldFiles, s.HistoryDays, s.HistoryMax, s.TrashMode, s.TrashDays));
+        s = Settings.Import(File, new() { AutoUpdate = false, FfmpegCheck = false, SearchText = false, KeepHistory = false });
+        Assert.False(s.AutoUpdate || s.FfmpegCheck || s.SearchText || s.KeepHistory); // hier abgeschaltet bleibt es
+    }
+
+    [Fact]
+    public void RueckfrageEntscheidetUndDerAlteStandBleibt()
+    {
+        Write("""
+            "Quality":55,"Apps":[{"Name":"Neu","Exe":"n.exe"}]
+            """);
+        var now = new Settings { Quality = 33 };
+        var dir = Path.Combine(_dir, "alt");
+        List<string>? told = null;
+        Assert.Null(Settings.Restore(File, now, dir, f => { told = f; return null; }));
+        Assert.Equal(["Neu: n.exe \"{0}\""], told);
+        Assert.False(Directory.Exists(dir));
+        Assert.DoesNotContain(Settings.Restore(File, now, dir, _ => false)!.Apps, a => a.Name == "Neu");
+        var s = Settings.Restore(File, now, dir, _ => true)!;
+        Assert.Contains(s.Apps, a => a.Name == "Neu");
+        Assert.Equal(55, s.Quality);
+        Assert.All(Directory.GetFiles(dir), f => Assert.Equal(33, Settings.Import(f, new()).Quality));
+        Assert.NotEmpty(Directory.GetFiles(dir));
+    }
+
+    [Fact]
+    public void ZuruecksetzenLaesstGesperrteEinstellungenInRuhe() => Wpf.Do(() =>
+    {
+        new Settings().Export(File);
+        var before = App.Settings;
+        List<string> asked = [];
+        try
+        {
+            using (new FileStream(File, FileMode.Open, FileAccess.Read, FileShare.None)) App.Settings = Settings.Load(File);
+            var now = App.Settings;
+            Ui.Answer = t => { asked.Add(t); return 0; };
+            new SettingsWindow().Reset();
+            Assert.Same(now, App.Settings);
+            Assert.Equal(["Nicht zurückgesetzt"], asked);
+        }
+        finally
+        {
+            Ui.Answer = null;
+            App.Settings = before;
+        }
+    });
+
+    [Fact]
+    public void EigeneSicherungGiltNichtAlsFremd()
+    {
+        var now = new Settings { Folder = @"\\nas\shots" };
+        now.Apps.Add(new() { Name = "A", Exe = @"%UserProfile%\Tools\x.exe", Args = $"--log {Home.Replace('\\', '/').ToUpperInvariant()}/log \"{{0}}\"" });
+        now.Presets.Add(new() { Name = "V", Folder = @"\\nas\blog" });
+        now.Export(File);
+        Assert.Empty(Settings.Import(File, now).Foreign(now));
+    }
+
+    [Fact]
+    public void NurGenanntesFaelltWeg()
+    {
+        Write("""
+            "Folder":"\\??\\UNC\\192.0.2.1\\x","Apps":[{"Name":"Neu","Exe":"n.exe"}],"Presets":[{"Name":"V","Folder":"\\\\nas\\shots","Targets":[null,"clip","app:Neu"]}]
+            """);
+        var now = new Settings { Folder = @"\\nas\shots" };
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var s = Settings.Import(File, now);
+        Assert.True(watch.ElapsedMilliseconds < 1000);
+        Assert.Equal(["Neu: n.exe \"{0}\"", @"\??\UNC\192.0.2.1\x"], s.Foreign(now));
+        s.Drop(now);
+        Assert.Equal((@"\\nas\shots", @"\\nas\shots"), (s.Folder, s.Presets[0].Folder));
+        Assert.Equal(["clip"], s.Presets[0].Targets);
+    }
+
+    [Fact]
+    public void SchriftKommtNieVonEinerAdresse()
+    {
+        Write("""
+            "Styles":{"Text":{"Kind":"Text","Font":"file://192.0.2.1/x/#Arial"},"Bubble":{"Kind":"Bubble","Font":"Comic Sans MS"}}
+            """);
+        var s = Settings.Import(File, new());
+        Assert.Equal(("Segoe UI", "Comic Sans MS"), (s.Styles["Text"].Font, s.Styles["Bubble"].Font));
     }
 
     [Fact]

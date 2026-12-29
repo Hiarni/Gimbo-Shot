@@ -88,7 +88,8 @@ public sealed class Shape
         const double far = 200000;
         (X, Y, W, H) = (Math.Clamp(X, -far, far), Math.Clamp(Y, -far, far), Math.Clamp(W, -far, far), Math.Clamp(H, -far, far));
         (TailX, TailY) = (Math.Clamp(TailX, -far, far), Math.Clamp(TailY, -far, far));
-        if (string.IsNullOrWhiteSpace(Font)) Font = "Segoe UI";
+        // Eine Schrift mit Adresse holte WPF von dort, auch aus dem Netz
+        if (string.IsNullOrWhiteSpace(Font) || Font.AsSpan().ContainsAny("#/\\:")) Font = "Segoe UI";
         Size = Math.Clamp(Size, 1, 2000);
         Thick = Math.Clamp(Thick, 0, 500);
         Amount = Math.Clamp(Amount, 1, 200);

@@ -67,7 +67,7 @@ public sealed class Preset
     {
         Name ??= "";
         Key ??= "";
-        Targets ??= [];
+        Targets = [.. (Targets ?? []).OfType<string>()];
         if (!Modes.Contains(Mode)) Mode = Mode.Region;
         if (!Effects.Contains(Effect)) Effect = "";
         if (Format != null && !Output.ImageFiles.Formats.Contains(Format)) Format = null;

@@ -699,18 +699,20 @@ public sealed class SettingsWindow : Window
         yield return Ui.Group("Start",
             Ui.Row("\uE7E8", L.T("Mit Windows starten", "Start with Windows"), L.T("Still im Infobereich, damit die Tasten immer gehen", "Quietly in the tray, so the keys always work"), Ui.Switch(Autostart.IsOn, v => Autostart.Set(v, minimized: true))));
         yield return Ui.Group(L.T("Einstellungen", "Settings"),
-            Ui.Row("\uE792", L.T("Einstellungen sichern", "Back up settings"), L.T("Tasten, Ziele, Vorlagen und alles andere in einer Datei. Aufnahmen gehören nicht dazu", "Keys, targets, presets and everything else in one file. Captures are not included"), Ui.Button(null, L.T("Sichern …", "Back up …"), BackUp)),
+            Ui.Row("\uE792", L.T("Einstellungen sichern", "Back up settings"), L.T("Tasten, Ziele, Vorlagen und mehr in einer Datei. Aufnahmen, Verlauf, Papierkorb und Updates gehören nicht dazu", "Keys, targets, presets and more in one file. Captures, history, recycle bin and updates are not included"), Ui.Button(null, L.T("Sichern …", "Back up …"), BackUp)),
             Ui.Row("\uE8E5", L.T("Einstellungen laden", "Load settings"), L.T("Aus einer gesicherten Datei, auch von einem anderen PC", "From a backup file, also from another PC"), Ui.Button(null, L.T("Laden …", "Load …"), LoadBackup)),
-            Ui.Row("\uE72C", L.T("Auf Standard zurücksetzen", "Reset to defaults"), L.T("Aufnahmen bleiben, wo sie sind", "Your captures stay where they are"), Ui.Button(null, L.T("Zurücksetzen …", "Reset …"), () =>
-            {
-                if (S.Unread)
-                {
-                    Ui.Ask(this, L.T("Nicht zurückgesetzt", "Not reset"), Settings.Locked, "OK");
-                    return;
-                }
-                if (Ui.Ask(this, L.T("Alles zurücksetzen?", "Reset everything?"), L.T("Tasten, Ziele, Ordner, Vorlagen und eigene Programme gehen auf den Anfangszustand. Verlauf und Papierkorb behalten ihre Bilder, die Fristen gehen auf 90 und 30 Tage.", "Keys, targets, folder, presets and your programs return to their initial state. History and recycle bin keep their images, the limits go back to 90 and 30 days."), L.T("Zurücksetzen", "Reset"), L.T("Abbrechen", "Cancel")) != 0) return;
-                Take(new());
-            })));
+            Ui.Row("\uE72C", L.T("Auf Standard zurücksetzen", "Reset to defaults"), L.T("Aufnahmen bleiben, wo sie sind", "Your captures stay where they are"), Ui.Button(null, L.T("Zurücksetzen …", "Reset …"), Reset)));
+    }
+
+    internal void Reset()
+    {
+        if (S.Unread)
+        {
+            Ui.Ask(this, L.T("Nicht zurückgesetzt", "Not reset"), Settings.Locked, "OK");
+            return;
+        }
+        if (Ui.Ask(this, L.T("Alles zurücksetzen?", "Reset everything?"), L.T("Tasten, Ziele, Ordner, Vorlagen und eigene Programme gehen auf den Anfangszustand. Verlauf und Papierkorb behalten ihre Bilder, die Fristen gehen auf 90 und 30 Tage.", "Keys, targets, folder, presets and your programs return to their initial state. History and recycle bin keep their images, the limits go back to 90 and 30 days."), L.T("Zurücksetzen", "Reset"), L.T("Abbrechen", "Cancel")) != 0) return;
+        Take(new());
     }
 
     /// <summary>Alle Einstellungen auf einmal austauschen.</summary>
@@ -746,27 +748,28 @@ public sealed class SettingsWindow : Window
         if (d.ShowDialog(this) == true) LoadBackup(d.FileName);
     }
 
+    private bool? Really(List<string> foreign)
+    {
+        string load = L.T("Laden", "Load"), stop = L.T("Abbrechen", "Cancel"), title = L.T("Diese Einstellungen laden?", "Load these settings?");
+        var text = L.T("Sie ersetzen die jetzigen; der Stand von jetzt bleibt als Datei im Programmordner. Verlauf, Papierkorb und Updates bleiben so eingestellt wie hier.", "They replace the current ones; the current state is kept as a file in the program folder. History, recycle bin and updates stay as set here.");
+        if (foreign.Count == 0) return Ui.Ask(this, title, text, load, stop) == 0 ? true : null;
+        return Ui.Dialog(this, title, Listed(text, foreign), L.T("Ohne diese laden", "Load without them"), L.T("Mit allem laden", "Load everything"), stop) switch { 0 => false, 1 => true, _ => null };
+    }
+
+    /// <summary>Eine fremde Datei könnte sonst ein Programm unterschieben, das bei jeder Aufnahme startet.</summary>
+    internal static FrameworkElement Listed(string text, List<string> foreign)
+    {
+        var list = Ui.Text(string.Join("\n", foreign));
+        list.Margin = new(10, 8, 10, 8);
+        return Ui.Down(Ui.Text(text), Ui.Text(L.T("\nDarin stehen Programme oder Ordner im Netz, die hier noch nicht eingerichtet sind. Übernimm sie nur, wenn du sie kennst:", "\nIt contains programs or network folders that aren't set up here yet. Only accept them if you know them:")),
+            new Border { CornerRadius = new(8), Margin = new(0, 8, 0, 0), Child = new ScrollViewer { MaxHeight = 180, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list } }.Res(Border.BackgroundProperty, "Field1"));
+    }
+
     internal void LoadBackup(string file)
     {
         try
         {
-            var s = Settings.Import(file, S);
-            string load = L.T("Laden", "Load"), stop = L.T("Abbrechen", "Cancel"), title = L.T("Diese Einstellungen laden?", "Load these settings?");
-            var text = L.T("Sie ersetzen alle jetzigen; der Stand von jetzt bleibt als Datei im Programmordner. Was von selbst gelöscht wird, bleibt so eingestellt wie hier.", "They replace all current ones; the current state is kept as a file in the program folder. What gets deleted automatically stays as set here.");
-            if (s.Foreign(S) is { Count: > 0 } foreign)
-            {
-                // Eine fremde Datei könnte so ein Programm unterschieben, das bei jeder Aufnahme startet
-                var list = Ui.Text(string.Join("\n", foreign));
-                list.Margin = new(10, 8, 10, 8);
-                var body = Ui.Down(Ui.Text(text), Ui.Text(L.T("\nDarin stehen Programme oder Ordner im Netz, die hier noch nicht eingerichtet sind. Übernimm sie nur, wenn du sie kennst:", "\nIt contains programs or network folders that aren't set up here yet. Only accept them if you know them:")),
-                    new Border { CornerRadius = new(8), Margin = new(0, 8, 0, 0), Child = new ScrollViewer { MaxHeight = 180, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list } }.Res(Border.BackgroundProperty, "Field1"));
-                var a = Ui.Answer?.Invoke(title) ?? Ui.Dialog(this, title, body, L.T("Ohne diese laden", "Load without them"), L.T("Mit allem laden", "Load everything"), stop);
-                if (a is not (0 or 1)) return;
-                if (a == 0) s.Drop(S);
-            }
-            else if (Ui.Ask(this, title, text, load, stop) != 0) return;
-            S.Keep(Settings.Dir, DateTime.Now);
-            Take(s);
+            if (Settings.Restore(file, S, Settings.Dir, Really) is { } s) Take(s);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
         {

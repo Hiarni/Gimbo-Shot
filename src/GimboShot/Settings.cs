@@ -290,9 +290,16 @@ public sealed class Settings
 
     internal static string Locked => L.T("Die Einstellungen waren beim Start gesperrt und sind noch nicht gelesen. Starte Gimbo Shot neu und versuch es dann noch einmal.", "The settings were locked at startup and haven't been read yet. Restart Gimbo Shot, then try again.");
 
-    private static bool Remote(string path) => path.Replace('/', '\\').StartsWith(@"\\");
+    // Auch \??\UNC\… und \\?\…: was nicht mit einem Laufwerk beginnt, könnte überall hinführen
+    private static bool Remote(string path) => path.StartsWith('\\') || path.StartsWith('/');
 
-    private bool Knows(ExternalApp a) => Apps.Any(x => (x.Name, x.Exe, x.Args) == (a.Name, a.Exe, a.Args));
+    /// <summary>Den eigenen Benutzerordner immer gleich geschrieben: Sichern und Laden ändern sonst Groß und klein oder Schrägstriche.</summary>
+    private static string Plainly(string t) => InHome.Replace(t.Replace("%USERPROFILE%", Home, StringComparison.OrdinalIgnoreCase), "%USERPROFILE%");
+
+    private bool Knows(ExternalApp a) => Apps.Any(x => x.Name == a.Name && Plainly(x.Exe) == Plainly(a.Exe) && Plainly(x.Args) == Plainly(a.Args));
+
+    /// <summary>Ordner im Netz, der hier noch nirgends eingestellt ist.</summary>
+    private bool Unknown(string folder) => Remote(folder) && folder != Folder && Presets.All(p => p.Folder != folder);
 
     /// <summary>Was geladene Einstellungen starten oder wohin sie ins Netz schreiben würden, ohne dass es hier schon so eingestellt ist.</summary>
     internal List<string> Foreign(Settings now)
@@ -302,7 +309,7 @@ public sealed class Settings
         return
         [
             .. Apps.Where(a => !now.Knows(a)).Select(a => Plain($"{a.Name}: {a.Exe} {a.Args}")),
-            .. Presets.Select(p => p.Folder).Append(Folder).OfType<string>().Where(f => Remote(f) && f != now.Folder && now.Presets.All(p => p.Folder != f)).Distinct().Select(Plain),
+            .. Presets.Select(p => p.Folder).Append(Folder).OfType<string>().Where(now.Unknown).Distinct().Select(Plain),
         ];
     }
 
@@ -312,12 +319,24 @@ public sealed class Settings
         Apps.RemoveAll(a => !now.Knows(a));
         bool Here(string target) => !target.StartsWith("app:") || Apps.Any(a => "app:" + a.Name == target);
         Targets.RemoveAll(t => !Here(t));
-        if (Remote(Folder)) Folder = now.Folder;
+        if (now.Unknown(Folder)) Folder = now.Folder;
         foreach (var p in Presets)
         {
             p.Targets.RemoveAll(t => !Here(t));
-            if (p.Folder is { } f && Remote(f) && now.Presets.All(x => x.Folder != f)) p.Folder = null;
+            if (p.Folder is { } f && now.Unknown(f)) p.Folder = null;
         }
+    }
+
+    /// <summary>Gesicherte Einstellungen nach Rückfrage; null: abgebrochen, nichts ist geändert.</summary>
+    /// <param name="dir">Dorthin kommt der jetzige Stand.</param>
+    /// <param name="ask">Bekommt, was <see cref="Foreign"/> nennt. true: alles laden, false: ohne das Genannte, null: abbrechen.</param>
+    internal static Settings? Restore(string file, Settings now, string dir, Func<List<string>, bool?> ask)
+    {
+        var s = Import(file, now);
+        if (ask(s.Foreign(now)) is not { } all) return null;
+        if (!all) s.Drop(now);
+        now.Keep(dir, DateTime.Now);
+        return s;
     }
 
     private const string Before = "settings.vor-wiederherstellung";
@@ -337,9 +356,9 @@ public sealed class Settings
     // Auch mit Schrägstrichen und mitten in einem Aufruf, aber nicht „C:\Users\Eva“ in „C:\Users\Evas“
     private static readonly Regex InHome = new(Regex.Escape(Home).Replace(@"\\", @"[\\/]") + @"(?![\p{L}\p{N}._-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    // Auch was von selbst gelöscht wird: davor steht sonst eine eigene Rückfrage mit Anzahl
+    // Auch Verlauf und Papierkorb: davor stehen sonst eigene Rückfragen mit Anzahl. Und wer nie ins Netz will, soll es nach dem Laden nicht wieder tun
     private static readonly string[] OnlyHere =
-        [nameof(DeleteOldFiles), nameof(HistoryDays), nameof(HistoryMax), nameof(TrashMode), nameof(TrashDays), nameof(LastRegion), nameof(History), nameof(Counter), nameof(EditorWidth), nameof(EditorHeight), nameof(EditorMaximized), nameof(FfmpegUpdate), nameof(FfmpegPrevious), nameof(FfmpegSkipped), nameof(FfmpegRolledBack), nameof(FfmpegLaterUntil), nameof(FfmpegTold)];
+        [nameof(KeepHistory), nameof(KeepUnsaved), nameof(SearchText), nameof(AutoUpdate), nameof(FfmpegCheck), nameof(DeleteOldFiles), nameof(HistoryDays), nameof(HistoryMax), nameof(TrashMode), nameof(TrashDays), nameof(LastRegion), nameof(History), nameof(Counter), nameof(EditorWidth), nameof(EditorHeight), nameof(EditorMaximized), nameof(FfmpegUpdate), nameof(FfmpegPrevious), nameof(FfmpegSkipped), nameof(FfmpegRolledBack), nameof(FfmpegLaterUntil), nameof(FfmpegTold)];
 
     private static void Texts(JsonNode? n, Func<string, string> turn)
     {
