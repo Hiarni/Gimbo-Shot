@@ -13,6 +13,7 @@ public static class Painter
 {
     public static Color Color(string hex)
     {
+        if (hex?.Contains(' ') == true) return Colors.Transparent; // „ContextColor“ mit Adresse: WPF lüde dazu ein Farbprofil, auch aus dem Netz
         try
         {
             return (Color)ColorConverter.ConvertFromString(hex);

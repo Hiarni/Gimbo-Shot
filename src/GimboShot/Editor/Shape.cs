@@ -77,20 +77,26 @@ public sealed class Shape
         foreach (var s in list)
         {
             if (s == null || !Enum.IsDefined(s.Kind) || s.Kind == Kind.Image && (s.Picture == null || !Doc.Pictures.ContainsKey(s.Picture)) || s.Kind == Kind.Free && s.Points is not { Count: > 0 }) continue;
-            const double far = 200000;
-            (s.X, s.Y, s.W, s.H) = (Math.Clamp(s.X, -far, far), Math.Clamp(s.Y, -far, far), Math.Clamp(s.W, -far, far), Math.Clamp(s.H, -far, far));
-            (s.TailX, s.TailY) = (Math.Clamp(s.TailX, -far, far), Math.Clamp(s.TailY, -far, far));
-            if (string.IsNullOrWhiteSpace(s.Font)) s.Font = "Segoe UI";
-            s.Size = Math.Clamp(s.Size, 1, 2000);
-            s.Thick = Math.Clamp(s.Thick, 0, 500);
-            s.Amount = Math.Clamp(s.Amount, 1, 200);
-            // Unbekannter Filter: im Zweifel verdecken
-            if (!Enum.IsDefined(s.Filter) || s.Kind == Kind.Obscure && s.Filter is not (Filter.Pixelate or Filter.Blur)) s.Filter = Filter.Pixelate;
-            s.Stroke ??= "#FFE5383B";
-            s.Fill ??= "#00FFFFFF";
-            good.Add(s);
+            good.Add(s.Checked());
         }
         return good;
+    }
+
+    /// <summary>Unmögliche Werte richten.</summary>
+    internal Shape Checked()
+    {
+        const double far = 200000;
+        (X, Y, W, H) = (Math.Clamp(X, -far, far), Math.Clamp(Y, -far, far), Math.Clamp(W, -far, far), Math.Clamp(H, -far, far));
+        (TailX, TailY) = (Math.Clamp(TailX, -far, far), Math.Clamp(TailY, -far, far));
+        if (string.IsNullOrWhiteSpace(Font)) Font = "Segoe UI";
+        Size = Math.Clamp(Size, 1, 2000);
+        Thick = Math.Clamp(Thick, 0, 500);
+        Amount = Math.Clamp(Amount, 1, 200);
+        // Unbekannter Filter: im Zweifel verdecken
+        if (!Enum.IsDefined(Filter) || Kind == Kind.Obscure && Filter is not (Filter.Pixelate or Filter.Blur)) Filter = Filter.Pixelate;
+        Stroke ??= "#FFE5383B";
+        Fill ??= "#00FFFFFF";
+        return this;
     }
 
     public Shape Clone() => JsonSerializer.Deserialize<Shape>(JsonSerializer.Serialize(this))!;

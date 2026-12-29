@@ -75,6 +75,8 @@ public sealed class Hotkeys : IDisposable
     public static bool Allowed(ModifierKeys mods, Key key) =>
         (mods & ~ModifierKeys.Shift) != 0 || key is Key.Snapshot or Key.Pause or Key.Scroll or (>= Key.F1 and <= Key.F24);
 
+    internal static bool Usable(string keys, out ModifierKeys mods, out Key key) => TryParse(keys, out mods, out key) && Allowed(mods, key);
+
     public void Set(IEnumerable<(string Keys, Action Run)> list)
     {
         Clear();
@@ -82,7 +84,7 @@ public sealed class Hotkeys : IDisposable
         var mine = new HashSet<(ModifierKeys, Key)>();
         foreach (var (keys, run) in list)
         {
-            if (!TryParse(keys, out var mods, out var key)) continue;
+            if (!Usable(keys, out var mods, out var key)) continue; // die Datei kann von Hand geändert sein
             if (!mine.Add((mods, key)))
             {
                 Twice.Add(keys);

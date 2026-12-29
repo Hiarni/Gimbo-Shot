@@ -1,8 +1,10 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using GimboShot.Editor;
 
 namespace GimboShot;
@@ -178,6 +180,8 @@ public sealed class Settings
     internal Settings Checked()
     {
         var d = new Settings();
+        foreach (var p in typeof(Settings).GetProperties())
+            if (p.PropertyType == typeof(string) && p.CanWrite && p.GetValue(this) == null) p.SetValue(this, p.GetValue(d));
         Targets = Targets == null ? d.Targets : [.. Targets.OfType<string>()];
         Apps = [.. (Apps ?? []).OfType<ExternalApp>().Where(a => a is { Name: not null, Exe: not null, Args: not null })];
         Presets = [.. (Presets ?? []).OfType<Preset>().Select(p => p.Checked())];
@@ -194,12 +198,11 @@ public sealed class Settings
         GifFps = Math.Clamp(GifFps, 1, 50);
         FfmpegUpdate = Name(FfmpegUpdate);
         FfmpegPrevious = Name(FfmpegPrevious);
-        FfmpegSkipped ??= "";
-        FfmpegRolledBack ??= "";
         static string Name(string? s) => s != null && Video.FfmpegUpdate.IsName(s) ? s : "";
-        Formats ??= d.Formats;
-        Styles ??= [];
-        RecentColors ??= [];
+        Styles = (Styles ?? []).Where(s => s.Value != null && Enum.IsDefined(s.Value.Kind)).ToDictionary(s => s.Key, s => s.Value.Checked());
+        RecentColors = [.. (RecentColors ?? []).OfType<string>()];
+        BackMargin = Math.Clamp(BackMargin, 0, 200);
+        BackRadius = Math.Clamp(BackRadius, 0, 60);
         if (string.IsNullOrWhiteSpace(Folder)) Folder = d.Folder;
         if (string.IsNullOrWhiteSpace(Pattern)) Pattern = d.Pattern;
         if (!Output.ImageFiles.Formats.Contains(Format)) Format = d.Format;
@@ -240,17 +243,26 @@ public sealed class Settings
     {
         var o = JsonSerializer.SerializeToNode(this, Json)!.AsObject();
         foreach (var n in OnlyHere) o.Remove(n);
-        Paths(o, p => p.StartsWith(Home + "\\", StringComparison.OrdinalIgnoreCase) ? "%USERPROFILE%" + p[Home.Length..] : p);
+        Texts(o, t => InHome.Replace(t, "%USERPROFILE%"));
         o.Insert(0, "App", Mark);
         var tmp = file + ".tmp";
-        File.WriteAllText(tmp, o.ToJsonString(Json));
-        File.Move(tmp, file, true);
+        try
+        {
+            File.WriteAllText(tmp, o.ToJsonString(Json));
+            File.Move(tmp, file, true);
+        }
+        catch
+        {
+            File.Delete(tmp);
+            throw;
+        }
     }
 
     /// <summary>Gesicherte Einstellungen, geprüft und vollständig; eine fremde oder kaputte Datei wird zur Ausnahme, geändert wird hier nichts.</summary>
     /// <param name="now">Was nur zu diesem PC gehört, bleibt von hier.</param>
     public static Settings Import(string file, Settings now)
     {
+        if (now.Unread) throw new InvalidOperationException(Locked);
         InvalidOperationException Wrong() => new(L.T("Das ist keine Sicherung von Gimbo Shot. Es wurde nichts geändert.", "This is not a Gimbo Shot backup. Nothing was changed."));
         try
         {
@@ -261,10 +273,13 @@ public sealed class Settings
                 o.Remove(n);
                 if (mine[n] is { } own) o[n] = own.DeepClone();
             }
-            Paths(o, p => p.StartsWith("%USERPROFILE%", StringComparison.OrdinalIgnoreCase) ? Home + p["%USERPROFILE%".Length..] : p);
+            Texts(o, t => t.Replace("%USERPROFILE%", Home, StringComparison.OrdinalIgnoreCase));
             var s = (o.Deserialize<Settings>(Json) ?? throw Wrong()).Checked();
-            // Laufwerk des anderen PCs gibt es hier nicht: dann der gewohnte Ordner
-            if (Path.GetPathRoot(s.Folder) is not { Length: > 0 } root || !Directory.Exists(root)) s.Folder = new Settings().Folder;
+            // Laufwerk des anderen PCs gibt es hier nicht: dann der gewohnte Ordner. Ein Pfad ins Netz wird nicht angerührt, schon das Nachsehen meldete diesen PC dort an
+            static bool Gone(string p) => !Remote(p) && (Path.GetPathRoot(p) is not { Length: > 0 } root || !Directory.Exists(root));
+            if (Gone(s.Folder)) s.Folder = new Settings().Folder;
+            foreach (var p in s.Presets)
+                if (p.Folder is { } f && Gone(f)) p.Folder = null;
             return s;
         }
         catch (Exception e) when (e is JsonException or ArgumentException or FormatException)
@@ -273,25 +288,69 @@ public sealed class Settings
         }
     }
 
-    /// <summary>Stand vor dem Laden, falls es ein Fehlgriff war.</summary>
-    public static string BeforeImport => Path.Combine(Dir, "settings.vor-wiederherstellung.json");
+    internal static string Locked => L.T("Die Einstellungen waren beim Start gesperrt und sind noch nicht gelesen. Starte Gimbo Shot neu und versuch es dann noch einmal.", "The settings were locked at startup and haven't been read yet. Restart Gimbo Shot, then try again.");
+
+    private static bool Remote(string path) => path.Replace('/', '\\').StartsWith(@"\\");
+
+    private bool Knows(ExternalApp a) => Apps.Any(x => (x.Name, x.Exe, x.Args) == (a.Name, a.Exe, a.Args));
+
+    /// <summary>Was geladene Einstellungen starten oder wohin sie ins Netz schreiben würden, ohne dass es hier schon so eingestellt ist.</summary>
+    internal List<string> Foreign(Settings now)
+    {
+        // Steuerzeichen könnten in der Rückfrage etwas verstecken
+        static string Plain(string t) => string.Concat(t.Select(c => char.IsControl(c) || char.GetUnicodeCategory(c) is UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator ? '\uFFFD' : c));
+        return
+        [
+            .. Apps.Where(a => !now.Knows(a)).Select(a => Plain($"{a.Name}: {a.Exe} {a.Args}")),
+            .. Presets.Select(p => p.Folder).Append(Folder).OfType<string>().Where(f => Remote(f) && f != now.Folder && now.Presets.All(p => p.Folder != f)).Distinct().Select(Plain),
+        ];
+    }
+
+    /// <summary>Dasselbe weglassen, der Rest gilt.</summary>
+    internal void Drop(Settings now)
+    {
+        Apps.RemoveAll(a => !now.Knows(a));
+        bool Here(string target) => !target.StartsWith("app:") || Apps.Any(a => "app:" + a.Name == target);
+        Targets.RemoveAll(t => !Here(t));
+        if (Remote(Folder)) Folder = now.Folder;
+        foreach (var p in Presets)
+        {
+            p.Targets.RemoveAll(t => !Here(t));
+            if (p.Folder is { } f && Remote(f) && now.Presets.All(x => x.Folder != f)) p.Folder = null;
+        }
+    }
+
+    private const string Before = "settings.vor-wiederherstellung";
+
+    /// <summary>Den jetzigen Stand aufheben, falls das Laden ein Fehlgriff ist; die letzten fünf bleiben.</summary>
+    /// <returns>Die Datei.</returns>
+    internal string Keep(string dir, DateTime time)
+    {
+        Directory.CreateDirectory(dir);
+        var file = Path.Combine(dir, $"{Before}-{time:yyyy-MM-dd-HHmmss-fff}.json");
+        Export(file);
+        foreach (var old in Directory.GetFiles(dir, Before + "-*.json").Order().SkipLast(5)) File.Delete(old);
+        return file;
+    }
 
     private static readonly string Home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+    // Auch mit Schrägstrichen und mitten in einem Aufruf, aber nicht „C:\Users\Eva“ in „C:\Users\Evas“
+    private static readonly Regex InHome = new(Regex.Escape(Home).Replace(@"\\", @"[\\/]") + @"(?![\p{L}\p{N}._-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    // Auch was von selbst gelöscht wird: davor steht sonst eine eigene Rückfrage mit Anzahl
     private static readonly string[] OnlyHere =
-        [nameof(LastRegion), nameof(History), nameof(Counter), nameof(EditorWidth), nameof(EditorHeight), nameof(EditorMaximized), nameof(FfmpegUpdate), nameof(FfmpegPrevious), nameof(FfmpegSkipped), nameof(FfmpegRolledBack), nameof(FfmpegLaterUntil), nameof(FfmpegTold)];
+        [nameof(DeleteOldFiles), nameof(HistoryDays), nameof(HistoryMax), nameof(TrashMode), nameof(TrashDays), nameof(LastRegion), nameof(History), nameof(Counter), nameof(EditorWidth), nameof(EditorHeight), nameof(EditorMaximized), nameof(FfmpegUpdate), nameof(FfmpegPrevious), nameof(FfmpegSkipped), nameof(FfmpegRolledBack), nameof(FfmpegLaterUntil), nameof(FfmpegTold)];
 
-    private static void Paths(JsonObject o, Func<string, string> turn)
+    private static void Texts(JsonNode? n, Func<string, string> turn)
     {
-        void One(JsonNode? n, string key)
-        {
-            if (n is JsonObject x && x[key] is JsonValue v && v.TryGetValue<string>(out var p)) x[key] = turn(p);
-        }
-        One(o, nameof(Folder));
-        if (o[nameof(Presets)] is JsonArray presets)
-            foreach (var p in presets) One(p, nameof(Preset.Folder));
-        if (o[nameof(Apps)] is JsonArray apps)
-            foreach (var a in apps) One(a, nameof(ExternalApp.Exe));
+        if (n is JsonObject o)
+            foreach (var key in o.Select(x => x.Key).ToList())
+                if (o[key] is JsonValue v && v.TryGetValue<string>(out var t)) o[key] = turn(t);
+                else Texts(o[key], turn);
+        if (n is JsonArray a)
+            for (var i = 0; i < a.Count; i++)
+                if (a[i] is JsonValue v && v.TryGetValue<string>(out var t)) a[i] = turn(t);
+                else Texts(a[i], turn);
     }
 
     public static string Hash(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
