@@ -122,6 +122,90 @@ public sealed class VeilTests
         Assert.True(await Still(f, 2.4, new Veil(Box, 0, 1)) > 120);
     });
 
+    /// <summary>Vom Handy: das letzte Bild steht noch, während der Ton weiterläuft.</summary>
+    [Fact]
+    public Task LetztesBildUnterLaengeremTon() => With(async dir =>
+    {
+        var s = await Stripes(dir);
+        var file = Path.Combine(dir, "ton.mp4");
+        await Ffmpeg.Run(["-y", "-i", s.File, "-f", "lavfi", "-i", "sine=d=5", "-vf", "select='eq(n,0)+eq(n,30)'", "-fps_mode", "vfr", .. Ffmpeg.Encoder(null, "high"), "-c:a", "aac", file]);
+        var f = await Film.Open(file);
+        Assert.InRange(f.Length, 4.9, 5.2);
+        foreach (var gif in new[] { false, true })
+        {
+            var got = await f.Save(Path.Combine(dir, gif ? "b.gif" : "b.mp4"), new(gif, 0, f.Length, "high", 9999, 15, [new(Box, 3, f.Length)]));
+            Assert.True(await Sharp(got, 2, 300, 200) > 120);
+            foreach (var t in new[] { 3.2, 4, 4.8 }) Assert.True(await Sharp(got, t, 300, 200) < 60, $"{gif} {t}");
+        }
+    });
+
+    /// <summary>„Ab hier“ und „Bis hier“ spät oder früh auf einem Bild: das ganze Bild ist verdeckt, so wie es die Vorschau zeigt.</summary>
+    [Theory]
+    [InlineData(5)]
+    [InlineData(10)]
+    [InlineData(15)]
+    [InlineData(24)]
+    public Task BeiWenigenBildernIstDasGanzeBildVerdeckt(int fps) => With(async dir =>
+    {
+        var s = await Stripes(dir);
+        var file = Path.Combine(dir, "langsam.mp4");
+        await Ffmpeg.Run(["-y", "-i", s.File, "-r", $"{fps}", .. Ffmpeg.Encoder(null, "high"), file]);
+        var f = await Film.Open(file);
+        double one = 1.0 / fps, from = 1 + one * 0.95, to = 3 + one * 0.05; // auf den Bildern, die bei 1 und 3 s beginnen
+        var got = await f.Save(Path.Combine(dir, "b.mp4"), new(false, 0, f.Length, "high", Veils: [new(Box, from, to)]));
+        foreach (var t in new[] { 1.001, 1 + one / 2, 3 + one / 2, 3 + one * 0.9 }) Assert.True(await Sharp(got, t, 300, 200) < 60, $"{t}");
+        foreach (var t in new[] { 0.5, 3.6 }) Assert.True(await Sharp(got, t, 300, 200) > 120, $"{t}");
+        Assert.True(await Still(f, from, new Veil(Box, from, to)) < 60);
+    });
+
+    [Fact]
+    public Task FensterUndEditorZeigenDieStelleVerpixelt() => With(async dir =>
+    {
+        var f = await Stripes(dir);
+        Window(f, dir, null, w =>
+        {
+            static int Wild(ImageSource? s)
+            {
+                var b = (System.Windows.Media.Imaging.BitmapSource)s!;
+                var v = Enumerable.Range(300, 24).Select(i => (int)Wpf.At(b, i, 200).G).ToList();
+                return v.Max() - v.Min();
+            }
+            w.Seek(1);
+            LiveTests.Pump(() => false, 500);
+            Assert.True(Wild(w.Seen) > 120);
+            w.Veils.Add(Box);
+            LiveTests.Pump(() => Wild(w.Seen) < 60, 10000);
+            Assert.True(Wild(w.Seen) < 60);
+            var run = w.Now();
+            LiveTests.Pump(() => run.IsCompleted);
+            Assert.True(Wild(run.Result.Image) < 60);
+        });
+    });
+
+    /// <summary>Gekürzt mitten in einem stehenden Bild: es beginnt mit dem, was dort zu sehen war, und ist genau so lang.</summary>
+    [Fact]
+    public Task StehendesBildBleibtBeimKuerzen() => With(async dir =>
+    {
+        // rot bis 2 s, grün bis 6 s, blau; nur drei Bilder und eines am Ende
+        var file = Path.Combine(dir, "vfr.mp4");
+        await Ffmpeg.Run(["-y", "-f", "lavfi", "-i", "color=red:s=320x240:r=30:d=2", "-f", "lavfi", "-i", "color=lime:s=320x240:r=30:d=4", "-f", "lavfi", "-i", "color=blue:s=320x240:r=30:d=2",
+            "-filter_complex", "[0][1][2]concat=n=3:v=1,select='eq(n,0)+eq(n,60)+eq(n,180)+eq(n,239)'", "-fps_mode", "vfr", "-pix_fmt", "yuv420p", .. Ffmpeg.Encoder(null, "high"), file]);
+        var f = await Film.Open(file);
+        static async Task Is(Color want, string file, double at)
+        {
+            var got = Wpf.At(await Ffmpeg.Frame(file, at), 50, 50);
+            Assert.True(Math.Abs(want.R - got.R) < 40 && Math.Abs(want.G - got.G) < 40 && Math.Abs(want.B - got.B) < 40, $"{Path.GetExtension(file)} {at}: {got}");
+        }
+        foreach (var gif in new[] { false, true })
+        {
+            var a = await f.Save(Path.Combine(dir, gif ? "a.gif" : "a.mp4"), new(gif, 3, 5, "high"));
+            Assert.InRange((await Film.Open(a)).Length, 1.9, 2.15);
+            foreach (var t in new[] { 0, 1, 1.8 }) await Is(Colors.Lime, a, t);
+            var b = await f.Save(Path.Combine(dir, gif ? "b.gif" : "b.mp4"), new(gif, 1, 7, "high"));
+            foreach (var (t, c) in new[] { (0.5, Colors.Red), (1.3, Colors.Lime), (4.7, Colors.Lime), (5.3, Colors.Blue) }) await Is(c, b, t);
+        }
+    });
+
     [Theory]
     [InlineData(0, 0, 1, 1)]
     [InlineData(0.999, 0.999, 0.001, 0.001)]
@@ -292,6 +376,21 @@ public sealed class VeilTests
             Assert.False(w.Unsaved);
         });
         Assert.True(await Sharp(to, 1, 308, 200) < 60);
+    });
+
+    [Fact]
+    public Task SpeichernMitGedrueckterMausSpieltNichtAb() => With(async dir =>
+    {
+        var f = await Stripes(dir);
+        Window(f, dir, null, w =>
+        {
+            w.Bar.Set(1, 3);
+            w.Seek(1.5);
+            w.Veils.Press(new(w.Veils.ActualWidth / 2, w.Veils.ActualHeight / 2));
+            Save(w, Path.Combine(dir, "b.mp4"));
+            LiveTests.Pump(() => false, 300);
+            Assert.Equal(1.5, w.Bar.At);
+        });
     });
 
     [Fact]

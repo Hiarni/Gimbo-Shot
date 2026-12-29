@@ -40,8 +40,9 @@ internal sealed class Player(Film film) : IDisposable
         var exe = await Ffmpeg.Ready();
         if (run.IsCancellationRequested) return;
         var fps = Math.Clamp(film.Fps, 1, 30);
-        string[] cut = ["-hide_banner", "-loglevel", "error", "-nostdin", "-ss", Ffmpeg.N(from), "-t", Ffmpeg.N(Math.Max(0.05, to - from)), "-i", film.File];
-        var video = _video = Ffmpeg.Launch(Ffmpeg.Start(exe, [.. cut, "-an", "-vf", Veil.Chain(Veils, film, from, Math.Max(from + 0.05, to)) + $"fps={Ffmpeg.N(fps)},scale={_w}:{_h}:out_range=pc,format=bgra", "-f", "rawvideo", "pipe:1"]));
+        string[] quiet = ["-hide_banner", "-loglevel", "error", "-nostdin"], cut = [.. quiet, "-ss", Ffmpeg.N(from), "-t", Ffmpeg.N(Math.Max(0.05, to - from)), "-i", film.File];
+        var (source, piece) = film.Piece(from, Math.Max(0.05, to - from));
+        var video = _video = Ffmpeg.Launch(Ffmpeg.Start(exe, [.. quiet, .. source, "-an", "-vf", piece + Veil.Chain(Veils, film, from, Math.Max(from + 0.05, to)) + $"fps={Ffmpeg.N(fps)},scale={_w}:{_h}:out_range=pc,format=bgra", "-f", "rawvideo", "pipe:1"]));
         _ = video.StandardError.ReadToEndAsync();
         _picture ??= new(_w, _h, 96, 96, PixelFormats.Bgr32, null);
         BufferedWaveProvider? sound = null;

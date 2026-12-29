@@ -279,11 +279,16 @@ public sealed class VideoWindow : Window
         catch (OperationCanceledException) { } // Fenster zu
     }
 
+    internal ImageSource? Seen => _still.Source;
+
+    /// <summary>Das Bild an dieser Stelle in voller Größe, mit allem Verpixelten.</summary>
+    internal async Task<Shot> Now() => new(await Ffmpeg.Frame(_clip.File, _bar.At, veil: Veil.Still(_veils.All, _clip, _bar.At)), _title);
+
     private async Task Still()
     {
         try
         {
-            new EditorWindow(new Shot(await Ffmpeg.Frame(_clip.File, _bar.At, veil: Veil.Still(_veils.All, _clip, _bar.At)), _title)).Show();
+            new EditorWindow(await Now()).Show();
         }
         catch (Exception e)
         {
@@ -388,8 +393,8 @@ public sealed class VideoWindow : Window
     internal async Task<bool> Write(string path, bool gif, bool copy, bool replace)
     {
         if (_playing) Stop(null);
+        _working = new(); // zuerst: ein Druck neben alle Stellen spielte sonst jetzt ab
         _veils.Release(); // was gerade noch aufgezogen wird, gehört dazu
-        _working = new();
         Lock(true);
         try
         {

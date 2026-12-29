@@ -48,6 +48,13 @@ public sealed partial record Film(string File, double Length, int Width, int Hei
             FpsLine().Match(info) is { Success: true } f ? D(f.Groups[1].Value) : 30, info.Contains("Audio:"));
     }
 
+    /// <summary>Filter für gleichmäßig viele Bilder, mindestens 29 je Sekunde: auch wo eines lange steht, gibt es dann an jeder Stelle eines.</summary>
+    internal string Steady => $"fps={Ffmpeg.N(Math.Max(Fps, 0.5) * Math.Ceiling(29 / Math.Max(Fps, 0.5)))},";
+
+    /// <summary>Ein Stück des Bildes: Angaben zur Quelle und Anfang der Filterkette. Beginnt mit dem, was dort zu sehen ist; FFmpegs eigenes „-ss“ nähme erst das nächste Bild.</summary>
+    internal (string[] Source, string Filter) Piece(double from, double length) =>
+        (["-noaccurate_seek", "-ss", Ffmpeg.N(from), "-i", File], $"{Steady}tpad=stop=-1:stop_mode=clone,trim=start=0:end={Ffmpeg.N(length)},");
+
     private bool Whole(Export e) => e.From <= 0.001 && e.To >= Length - 0.001;
 
     /// <summary>In die Datei schreiben; ungekürzt und als MP4 ist es eine einfache Kopie.</summary>
@@ -64,13 +71,17 @@ public sealed partial record Film(string File, double Length, int Width, int Hei
             if (!e.Gif && Whole(e) && veil.Length == 0 && Path.GetExtension(File).Equals(".mp4", StringComparison.OrdinalIgnoreCase)) await Copy(part, progress, stop);
             else
             {
-                string[] cut = ["-y", "-ss", Ffmpeg.N(e.From), "-t", Ffmpeg.N(length), "-i", File];
+                // Läuft der Ton länger als das Bild, bleibt dessen letztes stehen: auch das muss dann noch verpixelt werden
+                var whole = Whole(e) && !e.Gif && veil.Length == 0;
+                var (source, piece) = whole ? (["-i", File], "") : Piece(e.From, length);
+                veil = piece + veil;
+                string[] cut = ["-y", .. source], sound = whole ? [] : ["-ss", Ffmpeg.N(e.From), "-t", Ffmpeg.N(length), "-i", File];
                 void Tell(double s) => progress?.Invoke(Math.Clamp(s / length, 0, 1));
                 if (e.Gif) await Gif(cut, veil, e, part, Tell, stop);
                 else
                 {
                     // Der Encoder der Grafikkarte kann nicht jede Größe und ist manchmal gerade vergeben: dann rechnet der Prozessor
-                    Task Mp4(string? hardware) => Ffmpeg.Run([.. cut, "-map", "0:v:0", "-map", "0:a:0?", "-vf", veil + "crop=trunc(iw/2)*2:trunc(ih/2)*2", "-pix_fmt", "yuv420p", .. Ffmpeg.Encoder(hardware, e.Quality), "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", part], Tell, stop);
+                    Task Mp4(string? hardware) => Ffmpeg.Run([.. cut, .. sound, "-map", "0:v:0", "-map", whole ? "0:a:0?" : "1:a:0?", "-vf", veil + "crop=trunc(iw/2)*2:trunc(ih/2)*2", "-pix_fmt", "yuv420p", .. Ffmpeg.Encoder(hardware, e.Quality), "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", part], Tell, stop);
                     var card = Recorder.Fits(Width, Height) ? await Ffmpeg.Hardware() : null;
                     try
                     {

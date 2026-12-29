@@ -31,7 +31,8 @@ public sealed record Veil(Rect Area, double From, double To)
         var chain = new StringBuilder();
         var n = 0;
         var timed = false;
-        const double more = 0.055; // gut ein Bild Zugabe auf beiden Seiten, bei den mindestens 29 je Sekunde unten: lieber eines zu viel verdeckt
+        // Gut ein Bild Zugabe auf beiden Seiten: lieber eines zu viel verdeckt. Bei sehr wenigen Bildern je Sekunde ist die Zahl nur ein Durchschnitt
+        var more = Math.Clamp(1.5 / Math.Max(1, f.Fps), 0.055, 0.3);
         foreach (var v in all ?? [])
         {
             if (v.To + more < from || v.From - more > to) continue;
@@ -43,10 +44,10 @@ public sealed record Veil(Rect Area, double From, double To)
             timed |= when.Length > 0;
         }
         // Mit wechselnder Bildrate steht ein Bild vielleicht sekundenlang: ohne eigene Bilder dazwischen bliebe es bis zum nächsten lesbar
-        if (timed) chain.Insert(0, $"fps={Ffmpeg.N(Math.Max(f.Fps, 0.5) * Math.Ceiling(29 / Math.Max(f.Fps, 0.5)))},");
+        if (timed) chain.Insert(0, f.Steady);
         return chain.ToString();
     }
 
     /// <summary>Dasselbe für das eine Bild, das <see cref="Ffmpeg.Frame"/> an dieser Stelle holt.</summary>
-    internal static string Still(IEnumerable<Veil>? all, Film f, double at) => Chain(all, f, at, at + 0.02);
+    internal static string Still(IEnumerable<Veil>? all, Film f, double at) => Chain(all, f, at, Math.Max(at + 0.02, f.Length)); // bis zum Ende: beginnt das Bild erst nach dem Ton, kommt hier ein späteres
 }
