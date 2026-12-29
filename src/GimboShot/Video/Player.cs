@@ -21,6 +21,9 @@ internal sealed class Player(Film film) : IDisposable
     public event Action<ImageSource, double>? Shown;
     public event Action? Ended;
 
+    /// <summary>Verpixelte Stellen, so wie sie am Ende im Video sind.</summary>
+    public IReadOnlyList<Veil> Veils { get; set; } = [];
+
     /// <summary>Für Tests: so viele Millisekunden braucht jedes Bild länger.</summary>
     internal int Slow { get; init; }
 
@@ -38,7 +41,7 @@ internal sealed class Player(Film film) : IDisposable
         if (run.IsCancellationRequested) return;
         var fps = Math.Clamp(film.Fps, 1, 30);
         string[] cut = ["-hide_banner", "-loglevel", "error", "-nostdin", "-ss", Ffmpeg.N(from), "-t", Ffmpeg.N(Math.Max(0.05, to - from)), "-i", film.File];
-        var video = _video = Ffmpeg.Launch(Ffmpeg.Start(exe, [.. cut, "-an", "-vf", $"fps={Ffmpeg.N(fps)},scale={_w}:{_h}:out_range=pc,format=bgra", "-f", "rawvideo", "pipe:1"]));
+        var video = _video = Ffmpeg.Launch(Ffmpeg.Start(exe, [.. cut, "-an", "-vf", Veil.Chain(Veils, film, from, Math.Max(from + 0.05, to)) + $"fps={Ffmpeg.N(fps)},scale={_w}:{_h}:out_range=pc,format=bgra", "-f", "rawvideo", "pipe:1"]));
         _ = video.StandardError.ReadToEndAsync();
         _picture ??= new(_w, _h, 96, 96, PixelFormats.Bgr32, null);
         BufferedWaveProvider? sound = null;

@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace GimboShot.Video;
 
 /// <summary>Wie ein Video weitergegeben wird.</summary>
-public sealed record Export(bool Gif, double From, double To, string Quality, int GifWidth = 960, int GifFps = 15);
+public sealed record Export(bool Gif, double From, double To, string Quality, int GifWidth = 960, int GifFps = 15, IReadOnlyList<Veil>? Veils = null);
 
 /// <summary>Fertiges Video: Maße, Länge, Kürzen, GIF.</summary>
 public sealed partial record Film(string File, double Length, int Width, int Height, double Fps, bool HasSound)
@@ -60,16 +60,17 @@ public sealed partial record Film(string File, double Length, int Width, int Hei
         var length = Math.Max(0.05, e.To - e.From);
         try
         {
-            if (!e.Gif && Whole(e) && Path.GetExtension(File).Equals(".mp4", StringComparison.OrdinalIgnoreCase)) await Copy(part, progress, stop);
+            var veil = Veil.Chain(e.Veils, this, e.From, e.From + length);
+            if (!e.Gif && Whole(e) && veil.Length == 0 && Path.GetExtension(File).Equals(".mp4", StringComparison.OrdinalIgnoreCase)) await Copy(part, progress, stop);
             else
             {
                 string[] cut = ["-y", "-ss", Ffmpeg.N(e.From), "-t", Ffmpeg.N(length), "-i", File];
                 void Tell(double s) => progress?.Invoke(Math.Clamp(s / length, 0, 1));
-                if (e.Gif) await Gif(cut, e, part, Tell, stop);
+                if (e.Gif) await Gif(cut, veil, e, part, Tell, stop);
                 else
                 {
                     // Der Encoder der Grafikkarte kann nicht jede Größe und ist manchmal gerade vergeben: dann rechnet der Prozessor
-                    Task Mp4(string? hardware) => Ffmpeg.Run([.. cut, "-map", "0:v:0", "-map", "0:a:0?", "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2", "-pix_fmt", "yuv420p", .. Ffmpeg.Encoder(hardware, e.Quality), "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", part], Tell, stop);
+                    Task Mp4(string? hardware) => Ffmpeg.Run([.. cut, "-map", "0:v:0", "-map", "0:a:0?", "-vf", veil + "crop=trunc(iw/2)*2:trunc(ih/2)*2", "-pix_fmt", "yuv420p", .. Ffmpeg.Encoder(hardware, e.Quality), "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", part], Tell, stop);
                     var card = Recorder.Fits(Width, Height) ? await Ffmpeg.Hardware() : null;
                     try
                     {
@@ -101,10 +102,10 @@ public sealed partial record Film(string File, double Length, int Width, int Hei
     }
 
     /// <summary>In zwei Durchgängen: in einem hielte FFmpeg alle Bilder im Speicher, bis die Farben feststehen.</summary>
-    private static async Task Gif(string[] cut, Export e, string to, Action<double> tell, CancellationToken stop)
+    private static async Task Gif(string[] cut, string veil, Export e, string to, Action<double> tell, CancellationToken stop)
     {
         var colors = Path.Combine(Path.GetTempPath(), "gimboshot-" + Guid.NewGuid().ToString("N") + ".png");
-        var shape = $"fps={e.GifFps},scale='min({e.GifWidth},iw)':-1:flags=lanczos";
+        var shape = veil + $"fps={e.GifFps},scale='min({e.GifWidth},iw)':-1:flags=lanczos";
         try
         {
             await Ffmpeg.Run([.. cut, "-an", "-vf", shape + ",palettegen=stats_mode=full", "-frames:v", "1", "-update", "1", colors], stop: stop);

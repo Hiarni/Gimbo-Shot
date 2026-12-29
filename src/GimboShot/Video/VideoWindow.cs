@@ -21,6 +21,8 @@ public sealed class VideoWindow : Window
     private readonly TrimBar _bar;
     private readonly TextBlock _where = Ui.Text(""), _note = Ui.Text("");
     private readonly Button _play, _save;
+    private readonly VeilLayer _veils;
+    private readonly WrapPanel _veilRow = new() { Margin = new(14, 0, 14, 6) };
     private readonly Border _options = new();
     private readonly ProgressBar _progress = new() { Height = 4, Minimum = 0, Maximum = 1, BorderThickness = new(0), Visibility = Visibility.Hidden };
     private readonly List<FrameworkElement> _locks = [];
@@ -52,9 +54,17 @@ public sealed class VideoWindow : Window
         _bar.Changed += () =>
         {
             // Neues Video: solange das ganze nirgends liegt, ist jeder andere Ausschnitt wieder ungespeichert
-            _dirty = _dir == null || _whole ? _bar.Trimmed : true;
+            Touched();
             Options();
         };
+        _veils = new(_still, () => _bar.At, () => clip.Length);
+        _veils.Changed += () =>
+        {
+            Touched();
+            VeilsChanged();
+        };
+        _veils.Picked += VeilRow;
+        _veils.Tapped += Play;
         _play = Ui.Button("\uE768", null, Play, "Ghost");
         Button Small(string g, string name, string key, Action run)
         {
@@ -83,7 +93,7 @@ public sealed class VideoWindow : Window
         var copy = Ui.Button("\uE8C8", L.T("Kopieren", "Copy"), () => _ = Save(copy: true));
         copy.Margin = new(0, 0, 8, 0);
         Ui.Tip(copy, L.T("Speichert und legt die Datei in die Zwischenablage", "Saves and puts the file on the clipboard"), L.T("Strg+C", "Ctrl+C"));
-        _locks.AddRange([more, copy, _options, _bar]);
+        _locks.AddRange([more, copy, _options, _bar, _veilRow, _veils]);
         var foot = new DockPanel { Margin = new(18, 10, 18, 12) };
         foot.Children.Add(Ui.Across(copy, more, _save).At(Dock.Right));
         foot.Children.Add(_options);
@@ -91,10 +101,9 @@ public sealed class VideoWindow : Window
         var root = new DockPanel();
         root.Children.Add(new Border { BorderThickness = new(0, 1, 0, 0), Child = Ui.Down(_progress, foot) }.Res(Border.BorderBrushProperty, "Line1").At(Dock.Bottom));
         _bar.Margin = new(18, 10, 18, 0);
-        root.Children.Add(Ui.Down(_bar, controls).At(Dock.Bottom));
+        root.Children.Add(Ui.Down(_bar, controls, _veilRow).At(Dock.Bottom));
         _progress.Res(ForegroundProperty, "Accent1").Res(BackgroundProperty, "Field1");
-        var stage = new Grid { Margin = new(18, 14, 18, 0), ClipToBounds = true, Children = { _still } };
-        stage.MouseLeftButtonUp += (_, _) => Play();
+        var stage = new Grid { Margin = new(18, 14, 18, 0), ClipToBounds = true, Children = { _still, _veils } };
         root.Children.Add(new Border { Child = stage }.Res(Border.BackgroundProperty, "Side1"));
         Content = root;
 
@@ -122,6 +131,47 @@ public sealed class VideoWindow : Window
         };
         Options();
         Where();
+        VeilRow();
+    }
+
+    // ---- Verpixeln
+
+    private void Touched() => _dirty = _dir != null && !_whole || _bar.Trimmed || _veils.All.Count > 0;
+
+    private void VeilsChanged()
+    {
+        _player.Veils = [.. _veils.All];
+        VeilRow();
+        Options();
+        if (_playing) Stop(null);
+        Watch(ShowStill(_bar.At));
+    }
+
+    private void VeilRow()
+    {
+        _bar.Veils = [.. _veils.All.Select(v => (v.From, v.To, v == _veils.Chosen))];
+        _veilRow.Children.Clear();
+        void Add(string glyph, string name, string tip, string? key, Action run, string style = "Btn")
+        {
+            var b = Ui.Button(glyph, name, run, style);
+            b.Margin = new(0, 0, 8, 0);
+            Ui.Tip(b, tip, key);
+            _veilRow.Children.Add(b);
+        }
+        Add("\uE75A", L.T("Verpixeln", "Pixelate"), _veils.Drawing ? L.T("Bereich im Bild aufziehen; noch einmal klicken beendet es", "Drag an area in the picture; click again to stop") : L.T("Bereich im Bild unkenntlich machen", "Make an area of the picture unreadable"), "V", () => _veils.Drawing = !_veils.Drawing, _veils.Drawing ? "Primary" : "Btn");
+        string? text = null;
+        if (_veils.Chosen is { } v)
+        {
+            Add("\uE892", L.T("Ab hier", "From here"), L.T("Verpixelt ab der Stelle, die gerade zu sehen ist", "Pixelated from the moment shown now"), null, () => _veils.Time(from: _bar.At));
+            Add("\uE893", L.T("Bis hier", "Until here"), L.T("Verpixelt bis zu der Stelle, die gerade zu sehen ist", "Pixelated until the moment shown now"), null, () => _veils.Time(to: _bar.At));
+            Add("\uE74D", L.T("Entfernen", "Remove"), L.T("Diese Stelle nicht mehr verpixeln", "Stop pixelating this area"), L.T("Entf", "Del"), _veils.Remove);
+            text = v.From <= 0.001 && v.To >= _clip.Length - 0.001 ? L.T("Im ganzen Video", "Throughout the video") : Film.Time(v.From) + " – " + Film.Time(v.To);
+        }
+        else if (_veils.Drawing) text = L.T("Bereich im Bild aufziehen", "Drag an area in the picture");
+        if (text == null) return;
+        var t = Ui.Text(text);
+        t.VerticalAlignment = VerticalAlignment.Center;
+        _veilRow.Children.Add(t);
     }
 
     private static Settings S => App.Settings;
@@ -218,7 +268,7 @@ public sealed class VideoWindow : Window
         {
             if (run > 1) await Task.Delay(60); // beim Ziehen nicht für jede Zwischenstelle rechnen
             if (run != _stillRun) return;
-            var b = await Ffmpeg.Frame(_clip.File, Near(t), 1600, _gone.Token);
+            var b = await Ffmpeg.Frame(_clip.File, Near(t), 1600, _gone.Token, Veil.Chain(_veils.All, _clip, t, t));
             if (run == _stillRun) _still.Source = b;
         }
         catch (Exception e) when (e is InvalidOperationException or IOException)
@@ -232,7 +282,7 @@ public sealed class VideoWindow : Window
     {
         try
         {
-            new EditorWindow(new Shot(await Ffmpeg.Frame(_clip.File, Near(_bar.At)), _title)).Show();
+            new EditorWindow(new Shot(await Ffmpeg.Frame(_clip.File, Near(_bar.At), veil: Veil.Chain(_veils.All, _clip, _bar.At, _bar.At)), _title)).Show();
         }
         catch (Exception e)
         {
@@ -261,6 +311,9 @@ public sealed class VideoWindow : Window
             case Key.O when !ctrl: _bar.Set(to: _bar.At); break;
             case Key.R when !ctrl: _bar.Set(0, _clip.Length); break;
             case Key.B when !ctrl: Watch(Still()); break;
+            case Key.V when !ctrl: _veils.Drawing = !_veils.Drawing; break;
+            case Key.Delete when _veils.Chosen != null: _veils.Remove(); break;
+            case Key.Escape when _veils.Drawing || _veils.Chosen != null: _veils.Leave(); break;
             case Key.Home: Seek(_bar.From); break;
             case Key.End: Seek(_bar.To); break;
             case Key.Left or Key.Right when _bar.IsKeyboardFocusWithin || Keyboard.FocusedElement is Window or ScrollViewer:
@@ -302,11 +355,12 @@ public sealed class VideoWindow : Window
         _options.Child = row;
         var n = _bar.To - _bar.From;
         _note.Text = S.VideoGif && n > 30 ? L.T("So lange GIFs werden sehr groß", "GIFs this long get very large") : _bar.Trimmed ? L.T($"Gekürzt auf {Film.Time(n)}", $"Trimmed to {Film.Time(n)}") : "";
+        if (_veils.All.Count > 0 && !_dirty && (_dir == null || _whole)) _note.Text = L.T("Gespeichert. Das Video ohne Verpixelung gibt es auch noch", "Saved. The video without pixelation still exists too");
         // Ohne Nachfrage beim Schließen, aber gesagt: das Original gibt es nur, solange das Fenster offen ist
         if (_part && !_whole && !_dirty) _note.Text = L.T("Gespeichert. Das ganze Video ist weg, wenn du schließt", "Saved. The full video is gone once you close");
     }
 
-    private Export Wanted(bool gif) => new(gif, _bar.From, _bar.To, S.VideoQuality, S.GifWidth, S.GifFps);
+    private Export Wanted(bool gif) => new(gif, _bar.From, _bar.To, S.VideoQuality, S.GifWidth, S.GifFps, [.. _veils.All]);
 
     internal Task<bool> Save(bool copy = false) => _working != null ? Task.FromResult(false) : Write(Deliver.Name(_title, _time, S.VideoGif ? "gif" : "mp4"), S.VideoGif, copy, false);
 
@@ -339,7 +393,7 @@ public sealed class VideoWindow : Window
         {
             path = await _clip.Save(path, Wanted(gif), p => Dispatcher.BeginInvoke(() => _progress.Value = p), _working.Token, replace);
             _dirty = false;
-            _part = _dir != null && (gif || _bar.Trimmed);
+            _part = _dir != null && (gif || _bar.Trimmed || _veils.All.Count > 0);
             _whole |= _dir != null && !_part;
             await Deliver.Saved(_clip, path, _title, _time, copy);
             return true;
@@ -385,7 +439,7 @@ public sealed class VideoWindow : Window
         }
         if (!_dirty) return;
         Activate();
-        var a = Ui.Ask(this, L.T("Video speichern?", "Save the video?"), _dir != null && !_whole ? _part ? L.T("Dieser Ausschnitt ist noch nicht gespeichert, und das ganze Video auch nicht.", "This part isn't saved yet, and neither is the full video.") : L.T("Es ist noch nirgends gespeichert.", "It isn't saved anywhere yet.") : L.T("Die gekürzte Fassung ist noch nicht gespeichert. Das ganze Video bleibt.", "The trimmed version isn't saved yet. The full video stays."),
+        var a = Ui.Ask(this, L.T("Video speichern?", "Save the video?"), _dir != null && !_whole ? _part ? L.T("Diese Fassung ist noch nicht gespeichert, und das ganze Video auch nicht.", "This version isn't saved yet, and neither is the full video.") : L.T("Es ist noch nirgends gespeichert.", "It isn't saved anywhere yet.") : L.T("Die geänderte Fassung ist noch nicht gespeichert. Das ganze Video bleibt.", "The changed version isn't saved yet. The full video stays."),
             L.T("Speichern", "Save"), L.T("Nicht speichern", "Don't save"), L.T("Abbrechen", "Cancel"));
         if (a == 1) return;
         e.Cancel = true;
@@ -411,11 +465,12 @@ public sealed class VideoWindow : Window
 
     // Für Bilder und Tests
     internal TrimBar Bar => _bar;
+    internal VeilLayer Veils => _veils;
     internal bool Unsaved => _dirty;
     internal string Note => _note.Text;
-    internal void Picture(BitmapSource b)
+    internal void Picture(BitmapSource? b)
     {
-        _still.Source = b;
+        _still.Source = b ?? _still.Source;
         _dirty = false;
         Where();
     }
@@ -448,6 +503,11 @@ public sealed class TrimBar : FrameworkElement
     public double From => _from;
     public double To => _to;
     public bool Trimmed => _from > 0.001 || _to < _length - 0.001;
+
+    /// <summary>Wann etwas verpixelt ist: ein Streifen unten je Stelle.</summary>
+    public IReadOnlyList<(double From, double To, bool Chosen)> Veils { get => _veils; set { _veils = value; InvalidateVisual(); } }
+
+    private IReadOnlyList<(double From, double To, bool Chosen)> _veils = [];
 
     public double At { get => _at; set { _at = Math.Clamp(value, 0, _length); InvalidateVisual(); } }
 
@@ -552,6 +612,8 @@ public sealed class TrimBar : FrameworkElement
             dc.DrawRectangle(edge, null, new(left ? x + Grip - 4 : x, 1, 4, High - 2));
             dc.DrawRectangle(Brushes.White, null, new(x + Grip / 2 - 1, High / 2 - 8, 2, 16));
         }
+        foreach (var (from, to, chosen) in _veils)
+            dc.DrawRoundedRectangle(chosen ? edge : B("Text2"), new Pen(new SolidColorBrush(Color.FromArgb(0xA0, 0, 0, 0)), 1), new(X(from), High - 15, Math.Max(4, X(to) - X(from)), 7), 3.5, 3.5);
         var p = X(_at);
         dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(0x80, 0, 0, 0)), null, new(p - 2, 0, 4, High));
         dc.DrawRectangle(Brushes.White, null, new(p - 1, 0, 2, High));
