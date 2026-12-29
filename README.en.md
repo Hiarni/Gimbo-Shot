@@ -41,11 +41,13 @@ Right-click the tray icon, choose **Record video**, drag a region or click a win
 
 - **Pause and Done** sit in a small bar. It doesn't show in the video.
 - **Trim:** drag the start and end on the film strip, or set them with **I** and **O**.
+- **Show clicks:** every click gets a circle, and if you like, shortcuts such as **Ctrl + S** appear in the picture too. Typed text never does.
+- **Pixelate:** press **V** and drag over whatever nobody should read. *From here* and *Until here* limit it to that time.
 - **MP4 or GIF:** for GIFs you choose the width and frames per second.
 - **Still:** **B** opens the frame shown in the editor.
 - After a crash or power cut Gimbo Shot offers the recording again on the next start.
 
-<p align="center"><img src="docs/video.en.png" width="820" alt="Finished video with film strip, two handles for trimming and the choice between MP4 and GIF"></p>
+<p align="center"><img src="docs/video.en.png" width="820" alt="Finished video with a pixelated booking number, film strip with two handles for trimming and the choice between MP4 and GIF"></p>
 
 > FFmpeg is built in, there is nothing to download. It is unpacked with your first video and takes about 230 MB. When there is a newer version, Gimbo Shot asks, tests it before switching and keeps the current one as a way back. You find it under *Settings › Updates and info*.
 
@@ -127,24 +129,30 @@ While selecting: the arrow keys move pixel by pixel, **Shift** keeps a square, *
 
 <p align="center"><img src="docs/aufnahme.en.png" width="900" alt="Selecting a region with dimensions and magnifier"></p>
 
+**G** switches to a fixed size: 16:9, 4:3, 1:1 or exact pixels such as 1280 × 720. For exact pixels the frame follows the mouse and one click captures it. Choose which sizes are offered under *Settings › Capture*.
+
+<p align="center"><img src="docs/groesse.en.png" width="900" alt="Fixed frame of 1280 × 720 pixels, with the bar of sizes at the top"></p>
+
 ## Features
 
 | Area | What it does |
 |---|---|
-| **Capture** | Several displays, even with different scaling; delay, mouse pointer, single elements cut out, transparent rounded window corners |
-| **Video** | Region, window or screen at 15, 30 or 60 frames per second, PC sound and microphone, pause; on the graphics card if it can |
+| **Capture** | Several displays, even with different scaling and HDR; fixed sizes, delay, mouse pointer, single elements cut out, transparent rounded window corners |
+| **Video** | Region, window or screen at 15, 30 or 60 frames per second, PC sound and microphone, pause, clicks and shortcuts in the picture, pixelating; on the graphics card if it can |
 | **Presets** | Kind of capture, effect, folder and target on a key of its own |
 | **History** | Search by title, date and text in the image; time limits and recycle bin adjustable or off |
 | **Scrolling** | Long pages and chats in one image: click a window or a part of it, Gimbo Shot scrolls to the end, **Esc** stops earlier |
 | **Pinning** | A capture stays above all windows; the wheel changes its size, with **Ctrl** its opacity, double-click closes it |
 | **Targets** | Editor, file, clipboard, printer, email and your own programs such as Paint.NET; ask every time or set fixed targets, several at once if you like |
-| **Editor** | Rectangle, ellipse, line, arrow, freehand, text, speech bubble, counter, highlighter, magnifier, pixelate, blur |
+| **Editor** | Rectangle, ellipse, line, arrow, freehand, text, speech bubble, counter, highlighter, magnifier, pixelate, blur; guides snap to edges and centres, **Alt** suspends them |
+| **Drag out** | Drag pictures from the editor, the history and the tray card into a mail, chat or folder |
 | **Change the image** | Background with a colour gradient, Crop (also trims a plain border by itself), rotate, resize, drop shadow, torn edge, border, greyscale, invert |
 | **Keep working** | Save as a project and every element stays movable |
 | **Text recognition** | Text from a region to the clipboard, using the recognition built into Windows |
 | **QR codes** | Content to the clipboard, barcodes too; links only open when you click |
-| **Saving** | PNG, JPG, BMP, GIF, TIF; file name from date, window title and counter, subfolders included |
+| **Saving** | PNG, JPG, WebP, BMP, GIF, TIF; file name from date, window title and counter, subfolders included |
 | **Tray** | Left click: capture and recent pictures, right click: menu, middle click: a region right away |
+| **Settings** | Back up to a file and load again, also on another PC |
 
 <p align="center"><img src="docs/einstellungen.en.png" width="900" alt="Settings, tray card and the menu after a capture"></p>
 
@@ -154,9 +162,11 @@ Dark, light, warm or like Windows:
 
 ## Privacy
 
-Everything stays on your PC. Only the check for updates of Gimbo Shot and FFmpeg goes online, to GitHub. Pixelated parts are really gone in the saved image, whereas a project file (`.gimboshot`) contains the original. That goes for blacked-out parts too.
+Everything stays on your PC. Only the check for updates of Gimbo Shot and FFmpeg goes online, to GitHub. Pixelated parts are really gone in the saved image or video, whereas a project file (`.gimboshot`) contains the original. That goes for blacked-out parts too.
 
 For the search Gimbo Shot reads the text in your images and stores it unencrypted in `verlauf.json`. You can turn this off under *Settings › History*, which also deletes the text.
+
+Shortcuts in videos are off at first. When on, Gimbo Shot watches the keys only while recording and shows shortcuts only; none of it is stored.
 
 Settings, history and recycle bin are stored in `%APPDATA%\Gimbo Shot`, FFmpeg and running video recordings in `%LOCALAPPDATA%\Gimbo Shot`.
 

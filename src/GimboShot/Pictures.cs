@@ -53,6 +53,19 @@ internal static class Pictures
                 view.Begin();
                 view.MoveTo(566, 541, false, false);
                 Render(view, new(1600, 1000), To("aufnahme"), 1);
+                // Feste Größe: der Rahmen hängt an der Maus
+                var fix = new OverlayView(desk, new(0, 0, 1600, 1000), []) { Width = 1600, Height = 1000, Formats = Format.Read(Format.Usual), Screen = new(0, 0, 1600, 1000) };
+                fix.Choose(5);
+                fix.MoveTo(790, 520, false, false);
+                Render(fix, new(1600, 1000), To("groesse"), 1);
+                // Hilfslinien: der gelbe Hinweis rastet am roten Rahmen ein
+                ShootSlow(Editor(desk), To("hilfslinien"), w =>
+                {
+                    var s = w.Doc.Shapes[4];
+                    var from = new Point(s.X + 20, s.Y + 10);
+                    w.Surface.Press(from);
+                    w.Surface.MoveTo(new(from.X + 13, from.Y + 54));
+                });
                 // Element-Auswahl: drei gesammelt, eines unter der Maus
                 var pick = new OverlayView(desk, new(0, 0, 1600, 1000), []) { Width = 1600, Height = 1000, Mode = Pick.Element };
                 foreach (var r in Parts)
@@ -264,7 +277,7 @@ internal static class Pictures
             k = k * k * (3 - 2 * k);
             double x = 700 + 262 * k, y = 610 - 84 * k;
             if (i > 34) dc.DrawRoundedRectangle(null, new Pen(B("#F0A070"), 4), new(884, 508, 156, 42), 8, 8);
-            if (i is > 34 and < 42) dc.DrawEllipse(null, new Pen(B("#E5383B"), 3), new(x, y), (i - 34) * 5, (i - 34) * 5);
+            if (i is > 34 and < 38) dc.DrawEllipse(B("#4DE88A4A"), new Pen(B("#E88A4A"), 3.3), new(x, y), 23, 23); // wie im echten Video
             dc.PushTransform(new TranslateTransform(x, y));
             dc.DrawGeometry(Brushes.White, new Pen(Brushes.Black, 1.4), Geometry.Parse("M0,0 L0,24 L6,18.5 L10,28 L14.5,26 L10.5,17 L18,16.5 Z"));
         });
@@ -281,7 +294,13 @@ internal static class Pictures
                 w.Bar.Set(1.6, 10.2);
                 w.Bar.At = 7.7;
                 w.Picture(At(38));
-                for (var i = 0; i < 60; i++) Rest(20); // der Filmstreifen rechnet noch
+                if (!gif)
+                {
+                    w.Veils.Add(new(0.455, 0.281, 0.125, 0.04)); // die Buchungsnummer
+                    w.Veils.Time(from: 4);
+                }
+                for (var i = 0; i < 60; i++) Rest(20); // Filmstreifen und Bild rechnen noch
+                w.Picture(null);
             });
         }
         App.Settings.VideoGif = false;

@@ -41,11 +41,13 @@ Rechtsklick auf das Symbol im Infobereich, **Video aufnehmen**, Bereich aufziehe
 
 - **Pause und Fertig** stehen in einer kleinen Leiste. Auf dem Video ist sie nicht zu sehen.
 - **Kürzen:** Anfang und Ende am Filmstreifen ziehen, oder mit **I** und **O** setzen.
+- **Klicks zeigen:** Jeder Klick bekommt einen Kreis, auf Wunsch erscheinen auch Tastenkürzel wie **Strg + S** im Bild. Getippter Text nie.
+- **Verpixeln:** **V** drücken und im Bild aufziehen, was niemand lesen soll. Mit *Ab hier* und *Bis hier* gilt es nur für diese Zeit.
 - **MP4 oder GIF:** beim GIF stellst du Breite und Bilder pro Sekunde selbst ein.
 - **Standbild:** **B** öffnet das gezeigte Bild im Editor.
 - Nach einem Absturz oder Stromausfall bietet Gimbo Shot die Aufnahme beim nächsten Start wieder an.
 
-<p align="center"><img src="docs/video.png" width="820" alt="Fertiges Video mit Filmstreifen, zwei Griffen zum Kürzen und der Wahl zwischen MP4 und GIF"></p>
+<p align="center"><img src="docs/video.png" width="820" alt="Fertiges Video mit verpixelter Buchungsnummer, Filmstreifen mit zwei Griffen zum Kürzen und der Wahl zwischen MP4 und GIF"></p>
 
 > FFmpeg ist eingebaut, du musst nichts nachladen. Beim ersten Video wird es entpackt und belegt etwa 230 MB. Gibt es eine neuere Fassung, fragt Gimbo Shot, prüft sie vor dem Umstellen und behält die bisherige als Rückweg. Zu finden unter *Einstellungen › Updates und Info*.
 
@@ -127,24 +129,30 @@ Beim Auswählen: Pfeiltasten rücken pixelweise, **Umschalt** hält ein Quadrat,
 
 <p align="center"><img src="docs/aufnahme.png" width="900" alt="Bereich auswählen mit Maßen und Lupe"></p>
 
+**G** schaltet auf eine feste Größe um: 16:9, 4:3, 1:1 oder genaue Pixel wie 1280 × 720. Bei genauen Pixeln hängt der Rahmen an der Maus, ein Klick nimmt auf. Welche Größen zur Wahl stehen, bestimmst du unter *Einstellungen › Aufnahme*.
+
+<p align="center"><img src="docs/groesse.png" width="900" alt="Fester Rahmen mit 1280 × 720 Pixeln, oben die Leiste mit den Größen"></p>
+
 ## Funktionen
 
 | Bereich | Was es tut |
 |---|---|
-| **Aufnahme** | Mehrere Bildschirme, auch mit verschiedener Skalierung; Verzögerung, Mauszeiger, einzelne Elemente freistellen, runde Fensterecken durchsichtig |
-| **Video** | Bereich, Fenster oder Bildschirm mit 15, 30 oder 60 Bildern pro Sekunde, Ton vom PC und Mikrofon, Pause; über die Grafikkarte, wenn sie es kann |
+| **Aufnahme** | Mehrere Bildschirme, auch mit verschiedener Skalierung und HDR; feste Größen, Verzögerung, Mauszeiger, einzelne Elemente freistellen, runde Fensterecken durchsichtig |
+| **Video** | Bereich, Fenster oder Bildschirm mit 15, 30 oder 60 Bildern pro Sekunde, Ton vom PC und Mikrofon, Pause, Klicks und Kürzel im Bild, Verpixeln; über die Grafikkarte, wenn sie es kann |
 | **Vorlagen** | Aufnahmeart, Effekt, Ordner und Ziel auf einer eigenen Taste |
 | **Verlauf** | Suche nach Titel, Datum und Text im Bild; Fristen und Papierkorb einstellbar oder aus |
 | **Scrollend** | Lange Seiten und Chats in einem Bild: Fenster oder Teil anklicken, Gimbo Shot scrollt bis zum Ende, **Esc** hört früher auf |
 | **Anheften** | Eine Aufnahme bleibt über allen Fenstern liegen; Mausrad ändert die Größe, mit **Strg** die Deckkraft, Doppelklick schließt |
 | **Ziele** | Editor, Datei, Zwischenablage, Drucker, E-Mail und eigene Programme wie Paint.NET; jedes Mal fragen oder fest einstellen, auch mehrere zugleich |
-| **Editor** | Rechteck, Ellipse, Linie, Pfeil, Freihand, Text, Sprechblase, Zähler, Textmarker, Lupe, Verpixeln, Weichzeichnen |
+| **Editor** | Rechteck, Ellipse, Linie, Pfeil, Freihand, Text, Sprechblase, Zähler, Textmarker, Lupe, Verpixeln, Weichzeichnen; Hilfslinien rasten an Kanten und Mitten ein, **Alt** setzt sie aus |
+| **Hinausziehen** | Bilder aus Editor, Verlauf und der Karte im Infobereich mit der Maus in Mail, Chat oder Ordner ziehen |
 | **Bild ändern** | Hintergrund mit Farbverlauf, Zuschneiden (auch einfarbigen Rand von selbst), drehen, Größe, Schatten, abgerissener Rand, Rahmen, Graustufen, umkehren |
 | **Weiterarbeiten** | Als Projekt speichern, dann bleiben alle Elemente beweglich |
 | **Texterkennung** | Text aus einem Bereich in die Zwischenablage, mit der Erkennung von Windows |
 | **QR-Codes** | Inhalt in die Zwischenablage, auch von Strichcodes; Links öffnen sich nur auf Klick |
-| **Speichern** | PNG, JPG, BMP, GIF, TIF; Dateiname aus Datum, Fenstertitel und Zähler, auch in Unterordner |
+| **Speichern** | PNG, JPG, WebP, BMP, GIF, TIF; Dateiname aus Datum, Fenstertitel und Zähler, auch in Unterordner |
 | **Infobereich** | Linksklick: Aufnahme und letzte Bilder, Rechtsklick: Menü, Mittelklick: sofort ein Bereich |
+| **Einstellungen** | Als Datei sichern und wieder laden, auch auf einem anderen PC |
 
 <p align="center"><img src="docs/einstellungen.png" width="900" alt="Einstellungen, Karte im Infobereich und Auswahl nach der Aufnahme"></p>
 
@@ -154,9 +162,11 @@ Dunkel, Hell, Warm oder wie Windows:
 
 ## Datenschutz
 
-Alles bleibt auf deinem PC. Ins Internet geht nur die Suche nach Updates von Gimbo Shot und FFmpeg bei GitHub. Verpixeltes ist im gespeicherten Bild wirklich weg, in einer Projektdatei (`.gimboshot`) steckt dagegen das Original. Das gilt auch für Geschwärztes.
+Alles bleibt auf deinem PC. Ins Internet geht nur die Suche nach Updates von Gimbo Shot und FFmpeg bei GitHub. Verpixeltes ist im gespeicherten Bild oder Video wirklich weg, in einer Projektdatei (`.gimboshot`) steckt dagegen das Original. Das gilt auch für Geschwärztes.
 
 Für die Suche liest Gimbo Shot den Text auf deinen Bildern und merkt ihn sich unverschlüsselt in `verlauf.json`. Das lässt sich unter *Einstellungen › Verlauf* abschalten, der gelesene Text wird dabei gelöscht.
+
+Tastenkürzel im Video sind anfangs aus. Eingeschaltet achtet Gimbo Shot nur während der Aufnahme auf Tasten und zeigt nur Kürzel; gespeichert wird davon nichts.
 
 Einstellungen, Verlauf und Papierkorb liegen unter `%APPDATA%\Gimbo Shot`, FFmpeg und laufende Videoaufnahmen unter `%LOCALAPPDATA%\Gimbo Shot`.
 
