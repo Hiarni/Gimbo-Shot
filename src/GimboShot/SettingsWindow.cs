@@ -711,8 +711,8 @@ public sealed class SettingsWindow : Window
             Ui.Ask(this, L.T("Nicht zurückgesetzt", "Not reset"), Settings.Locked, "OK");
             return;
         }
-        if (Ui.Ask(this, L.T("Alles zurücksetzen?", "Reset everything?"), L.T("Tasten, Ziele, Ordner, Vorlagen und eigene Programme gehen auf den Anfangszustand. Verlauf und Papierkorb behalten ihre Bilder, die Fristen gehen auf 90 und 30 Tage.", "Keys, targets, folder, presets and your programs return to their initial state. History and recycle bin keep their images, the limits go back to 90 and 30 days."), L.T("Zurücksetzen", "Reset"), L.T("Abbrechen", "Cancel")) != 0) return;
-        Take(new());
+        if (Ui.Ask(this, L.T("Alles zurücksetzen?", "Reset everything?"), L.T("Tasten, Ziele, Ordner, Vorlagen und eigene Programme gehen auf den Anfangszustand. Verlauf und Papierkorb bleiben samt ihren Fristen, wie sie sind.", "Keys, targets, folder, presets and your programs return to their initial state. History and recycle bin stay as they are, including their limits."), L.T("Zurücksetzen", "Reset"), L.T("Abbrechen", "Cancel")) != 0) return;
+        Take(Settings.Fresh(S));
     }
 
     /// <summary>Alle Einstellungen auf einmal austauschen.</summary>

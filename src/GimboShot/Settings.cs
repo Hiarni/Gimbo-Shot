@@ -275,8 +275,8 @@ public sealed class Settings
             }
             Texts(o, t => t.Replace("%USERPROFILE%", Home, StringComparison.OrdinalIgnoreCase));
             var s = (o.Deserialize<Settings>(Json) ?? throw Wrong()).Checked();
-            // Laufwerk des anderen PCs gibt es hier nicht: dann der gewohnte Ordner. Ein Pfad ins Netz wird nicht angerührt, schon das Nachsehen meldete diesen PC dort an
-            static bool Gone(string p) => !Remote(p) && (Path.GetPathRoot(p) is not { Length: > 0 } root || !Directory.Exists(root));
+            // Laufwerk des anderen PCs gibt es hier nicht: dann der gewohnte Ordner. Ist er hier schon so eingestellt, fehlt nur gerade der Stick. Ein Pfad ins Netz wird nicht angerührt, schon das Nachsehen meldete diesen PC dort an
+            bool Gone(string p) => !Remote(p) && !now.Uses(p) && (Path.GetPathRoot(p) is not { Length: > 0 } root || !Directory.Exists(root));
             if (Gone(s.Folder)) s.Folder = new Settings().Folder;
             foreach (var p in s.Presets)
                 if (p.Folder is { } f && Gone(f)) p.Folder = null;
@@ -299,7 +299,16 @@ public sealed class Settings
     private bool Knows(ExternalApp a) => Apps.Any(x => x.Name == a.Name && Plainly(x.Exe) == Plainly(a.Exe) && Plainly(x.Args) == Plainly(a.Args));
 
     /// <summary>Ordner im Netz, der hier noch nirgends eingestellt ist.</summary>
-    private bool Unknown(string folder) => Remote(folder) && folder != Folder && Presets.All(p => p.Folder != folder);
+    private bool Unknown(string folder) => Remote(folder) && !Uses(folder);
+
+    private bool Uses(string folder) => Presets.Select(p => p.Folder).Append(Folder).Any(f => folder.Equals(f, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Alles auf Anfang, nur Verlauf und Papierkorb nicht: engere Grenzen löschten sonst Aufnahmen, die nirgends anders liegen.</summary>
+    internal static Settings Fresh(Settings now) => new()
+    {
+        KeepHistory = now.KeepHistory, KeepUnsaved = now.KeepUnsaved, SearchText = now.SearchText, HistoryDays = now.HistoryDays, HistoryMax = now.HistoryMax,
+        DeleteOldFiles = now.DeleteOldFiles, TrashMode = now.TrashMode, TrashDays = now.TrashDays,
+    };
 
     /// <summary>Was geladene Einstellungen starten oder wohin sie ins Netz schreiben würden, ohne dass es hier schon so eingestellt ist.</summary>
     internal List<string> Foreign(Settings now)

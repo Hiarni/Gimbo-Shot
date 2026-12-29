@@ -87,6 +87,27 @@ public sealed class BackupTests : IDisposable
     }
 
     [Fact]
+    public void FehlenderStickAendertDenOrdnerNicht()
+    {
+        var free = "ZYXWVUTSRQ".First(c => !Directory.Exists(c + @":\"));
+        var now = new Settings { Folder = free + @":\Shots" };
+        now.Presets.Add(new() { Name = "V", Folder = free + @":\Blog" });
+        now.Export(File);
+        var s = Settings.Import(File, now);
+        Assert.Equal((free + @":\Shots", free + @":\Blog"), (s.Folder, s.Presets[0].Folder));
+        s = Settings.Import(File, new()); // ein anderer PC
+        Assert.Equal((new Settings().Folder, null), (s.Folder, s.Presets[0].Folder));
+    }
+
+    [Fact]
+    public void ZuruecksetzenAendertVerlaufUndPapierkorbNicht()
+    {
+        var s = Settings.Fresh(new() { Quality = 12, KeepHistory = false, KeepUnsaved = false, SearchText = false, HistoryDays = 0, HistoryMax = 5000, DeleteOldFiles = false, TrashMode = "windows", TrashDays = 0 });
+        Assert.Equal(new Settings().Quality, s.Quality);
+        Assert.Equal((false, false, false, 0, 5000, false, "windows", 0), (s.KeepHistory, s.KeepUnsaved, s.SearchText, s.HistoryDays, s.HistoryMax, s.DeleteOldFiles, s.TrashMode, s.TrashDays));
+    }
+
+    [Fact]
     public void ZuruecksetzenLaesstGesperrteEinstellungenInRuhe() => Wpf.Do(() =>
     {
         new Settings().Export(File);
