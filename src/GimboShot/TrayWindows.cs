@@ -189,7 +189,8 @@ public sealed class Flyout : TrayPane
             Ui.Text(entry.Time.ToString("g"))));
         var b = new Button { Style = Ui.Style("MenuRow"), Content = d, Padding = new(10, 5, 10, 5) };
         var film = Video.Film.Is(file);
-        Ui.Tip(b, L.T("Öffnen; Rechtsklick für mehr", "Open; right-click for more"));
+        DragOut.From(b, () => [file]);
+        Ui.Tip(b, L.T("Öffnen oder in ein anderes Programm ziehen; Rechtsklick für mehr", "Open or drag into another program; right-click for more"));
         b.Click += (_, _) =>
         {
             CloseOnce();

@@ -76,6 +76,7 @@ public class EditorTests
     {
         var doc = White();
         doc.Shapes.Add(new Shape { Kind = Kind.Rect, X = 20, Y = 20, W = 30, H = 20 });
+        App.Settings = new() { SnapLines = false }; // hier zählt jeder Pixel, das Einrasten prüft FormatTests
         var s = On(doc, Tool.Select);
         Pull(s, 20, 30, 30, 35); // am Rand anfassen
         Assert.Equal(new Rect(30, 25, 30, 20), doc.Shapes[0].Box);
@@ -84,6 +85,7 @@ public class EditorTests
         doc.Undo();
         doc.Undo();
         Assert.Equal(new Rect(20, 20, 30, 20), doc.Shapes[0].Box);
+        App.Settings = new();
     });
 
     [Fact]

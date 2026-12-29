@@ -207,7 +207,7 @@ public static class Targets
 
     private static string TempDir => System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Gimbo Shot");
 
-    private static string Temp(Shot shot)
+    internal static string Temp(Shot shot)
     {
         var name = System.IO.Path.GetFileName(ImageFiles.Name(App.Settings.Pattern, shot.Title, shot.Time, App.Settings.Counter));
         var path = ImageFiles.Free(System.IO.Path.Combine(TempDir, name + "." + (shot.Format ?? App.Settings.Format)));

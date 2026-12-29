@@ -160,6 +160,7 @@ public sealed class SettingsWindow : Window
             Ui.Row("\uE737", L.T("Fenster-Taste", "Window key"), L.T("Nimmt gleich das aktive Fenster oder lässt eines aussuchen", "Captures the active window right away or lets you pick one"),
                 Ui.Segments([(false, L.T("Aktives", "Active")), (true, L.T("Aussuchen", "Pick"))], S.PickWindow, Save<bool>(v => S.PickWindow = v))),
             Ui.Row("\uE71E", L.T("Lupe beim Auswählen", "Magnifier while selecting"), L.T("Zeigt die Pixel unter der Maus, M schaltet sie um", "Shows the pixels under the mouse, M toggles it"), Sw(S.Magnifier, v => S.Magnifier = v)),
+            Ui.Row("\uE799", L.T("Feste Größen beim Auswählen", "Fixed sizes while selecting"), L.T("Seitenverhältnisse mit Doppelpunkt, Pixel mit x; leer blendet sie aus", "Ratios with a colon, pixels with x; empty hides them"), null, FormatsBox()),
             Ui.Row("\uE767", L.T("Auslösergeräusch", "Shutter sound"), null, Sw(S.Sound, v =>
             {
                 S.Sound = v;
@@ -639,8 +640,22 @@ public sealed class SettingsWindow : Window
             Fix("M", L.T("Lupe an oder aus", "Magnifier on or off")),
             Fix(L.T("Esc, Rechtsklick", "Esc, right-click"), L.T("Abbrechen", "Cancel")));
     }
+            Fix("G", L.T("Nächste feste Größe, mit Umschalt zurück", "Next fixed size, with Shift back")),
 
     // ---- Editor
+
+    private static TextBox FormatsBox()
+    {
+        var t = new TextBox { Text = S.Formats };
+        System.Windows.Automation.AutomationProperties.SetName(t, L.T("Feste Größen", "Fixed sizes"));
+        t.LostFocus += (_, _) =>
+        {
+            // So, wie es verstanden wurde: ein Tippfehler fällt gleich auf
+            t.Text = S.Formats = string.Join(", ", GimboShot.Capture.Format.Read(t.Text).Select(f => f.Name));
+            S.Save();
+        };
+        return t;
+    }
 
     private IEnumerable<UIElement> EditorPage()
     {
@@ -650,6 +665,7 @@ public sealed class SettingsWindow : Window
         yield return Ui.Group(L.T("Werkzeuge", "Tools"),
             Ui.Row("\uE777", L.T("Farben und Stärken zurücksetzen", "Reset colours and widths"), L.T("Der Editor merkt sich je Werkzeug, was du zuletzt eingestellt hast", "The editor remembers your last choice for each tool"), Ui.Button(null, L.T("Zurücksetzen", "Reset"), () =>
             {
+            Ui.Row("\uE80A", L.T("Hilfslinien", "Guides"), L.T("Elemente rasten an Kanten und Mitten ein, Alt setzt es aus", "Elements snap to edges and centres, Alt suspends it"), Sw(S.SnapLines, v => S.SnapLines = v)),
                 S.Styles.Clear();
                 S.RecentColors.Clear();
                 S.Save();

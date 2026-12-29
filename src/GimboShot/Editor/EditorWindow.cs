@@ -92,6 +92,15 @@ public sealed class EditorWindow : Window
         var copy = Ui.Button("\uE8C8", L.T("Kopieren", "Copy"), () => _ = Export("clip"));
         copy.Margin = new(8, 0, 8, 0);
         Ui.Tip(copy, L.T("Fertiges Bild in die Zwischenablage", "Finished image to clipboard"), L.T("Strg+Umschalt+C", "Ctrl+Shift+C"));
+        var pull = Ui.Button("\uE784", L.T("Hinausziehen", "Drag out"), () => _info.Text = L.T("In einen Chat, eine E-Mail oder einen Ordner ziehen", "Drag it into a chat, an email or a folder"));
+        pull.Cursor = Cursors.Hand;
+        pull.Margin = new(0, 0, 8, 0);
+        Ui.Tip(pull, L.T("Fertiges Bild als Datei in ein anderes Programm ziehen", "Drag the finished image into another program as a file"));
+        DragOut.From(pull, () => [Loose()], () =>
+        {
+            // Wie nach dem Kopieren; ein Projekt und eine Anleitung sind damit noch nicht gesichert
+            if (_projectPath == null && _back == null) Done(Doc.Revision);
+        });
         _undo = Act("\uE7A7", L.T("Rückgängig", "Undo"), L.T("Strg+Z", "Ctrl+Z"), Undo);
         _redo = Act("\uE7A6", L.T("Wiederholen", "Redo"), L.T("Strg+Y", "Ctrl+Y"), Redo);
         Button effects = null!, element = null!, more = null!;
@@ -102,7 +111,7 @@ public sealed class EditorWindow : Window
         var bar = new WrapPanel { Margin = new(12, 6, 12, 8) };
         foreach (var x in new UIElement[]
                  {
-                     save, copy,
+                     save, copy, pull,
                      Act("\uE792", L.T("Speichern unter", "Save as"), L.T("Strg+Umschalt+S", "Ctrl+Shift+S"), () => _ = Export("saveas")),
                      Act("\uE749", L.T("Drucken", "Print"), L.T("Strg+P", "Ctrl+P"), () => _ = Export("print")),
                      Act("\uE715", L.T("Per E-Mail", "By email"), L.T("Strg+E", "Ctrl+E"), () => _ = Export("mail")),
@@ -195,6 +204,12 @@ public sealed class EditorWindow : Window
             m.IsOpen = true;
         };
         Drop += OnDrop;
+        PreviewDragOver += (_, e) =>
+        {
+            if (!DragOut.Within(this)) return;
+            e.Effects = DragDropEffects.None; // das eigene Bild landet nicht noch einmal in sich selbst
+            e.Handled = true;
+        };
         DpiChanged += (_, _) => SetZoom(_zoom);
         Loaded += (_, _) =>
         {
@@ -799,6 +814,19 @@ public sealed class EditorWindow : Window
         return true;
     }
 
+    private string? _loose;
+    private int _looseOf = -1;
+
+    /// <summary>Datei zum Hinausziehen: die gespeicherte, wenn sie diesen Stand zeigt, sonst eine Zwischendatei.</summary>
+    internal string Loose()
+    {
+        EndText();
+        if (_fileRevision == Doc.Revision && File.Exists(_shot.Path)) return _shot.Path;
+        if (_looseOf == Doc.Revision && File.Exists(_loose)) return _loose;
+        (_loose, _looseOf) = (Targets.Temp(new Shot(Doc.Flatten(), _shot.Title) { Format = _shot.Format }), Doc.Revision);
+        return _loose;
+    }
+
     private async void Cut()
     {
         var chosen = _surface.Selected.ToArray();
@@ -899,7 +927,7 @@ public sealed class EditorWindow : Window
 
     private void OnDrop(object sender, DragEventArgs e)
     {
-        if (e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
+        if (DragOut.Within(this) || e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
         foreach (var f in files.Where(File.Exists))
             if (f.EndsWith(Project.Extension, StringComparison.OrdinalIgnoreCase)) App.Open(f);
             else InsertFile(f);
@@ -979,6 +1007,7 @@ public sealed class EditorWindow : Window
     private void OnKey(object sender, KeyEventArgs e)
     {
         var focus = Keyboard.FocusedElement;
+        if (_surface.Dragging && e.Key == Key.System) e.Handled = true; // Alt setzt das Einrasten aus und soll kein Menü öffnen
         if (focus is TextBox || _surface.Dragging) return; // beim Schreiben gehören die Tasten dem Text, beim Ziehen der Maus
         bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0, shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
         if ((Keyboard.Modifiers & ModifierKeys.Alt) != 0) return;

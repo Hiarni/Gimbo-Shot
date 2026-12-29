@@ -227,6 +227,31 @@ public sealed class HistoryWindow : Window
 
     // ---- Karten
 
+    /// <summary>Zieht die Aufnahme hinaus, oder alle gewählten, wenn sie dazugehört.</summary>
+    private void Draggable(ListBoxItem i)
+    {
+        // Ein Druck auf eine von mehreren gewählten höbe die Auswahl sonst schon vor dem Ziehen auf
+        var wait = false;
+        i.PreviewMouseLeftButtonDown += (_, a) =>
+        {
+            wait = i.IsSelected && _list.SelectedItems.Count > 1 && Keyboard.Modifiers == ModifierKeys.None && a.ClickCount == 1;
+            a.Handled = wait;
+        };
+        i.PreviewMouseLeftButtonUp += (_, _) =>
+        {
+            if (!wait) return;
+            wait = false;
+            _list.UnselectAll();
+            i.IsSelected = true;
+            i.Focus();
+        };
+        DragOut.From(i, () =>
+        {
+            wait = false;
+            return i.IsSelected ? [.. Chosen<Entry>().Select(e => e.Path)] : [((Entry)i.Tag).Path];
+        });
+    }
+
     private ListBoxItem Card(object x, string query)
     {
         var e = x as Entry ?? ((Trashed)x).Entry;
@@ -238,6 +263,7 @@ public sealed class HistoryWindow : Window
         var body = Ui.Down(new Grid { Children = { pic, badge } }, name, One(when));
         if (query.Length > 0 && Library.Snippet(e, query) is { } s) body.Children.Add(One(L.T($"„{s}“", $"“{s}”")));
         var i = new ListBoxItem { Tag = x, Style = Ui.Style("Tile"), Width = 214, Margin = new(4), Padding = new(9), Content = body, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Top };
+        if (x is Entry) Draggable(i);
         System.Windows.Automation.AutomationProperties.SetName(i, e.Name + ", " + when);
         i.PreviewMouseRightButtonDown += (_, _) =>
         {

@@ -51,6 +51,8 @@ public sealed class Settings
     public bool PickWindow { get; set; }
     public bool RoundCorners { get; set; } = true;
     public bool Magnifier { get; set; } = true;
+    /// <summary>Feste Größen und Seitenverhältnisse zur Auswahl; leer blendet sie aus.</summary>
+    public string Formats { get; set; } = Capture.Format.Usual;
     public bool Sound { get; set; }
     public int[]? LastRegion { get; set; }
 
@@ -106,6 +108,8 @@ public sealed class Settings
     public double EditorWidth { get; set; } = 1180;
     public double EditorHeight { get; set; } = 780;
     public bool EditorMaximized { get; set; }
+    /// <summary>Elemente rasten an Kanten und Mitten ein.</summary>
+    public bool SnapLines { get; set; } = true;
     /// <summary>Zuletzt benutzte Farben, Stärken und Schriften je Werkzeug.</summary>
     public Dictionary<string, Shape> Styles { get; set; } = [];
     public string BackLook { get; set; } = "copper";
@@ -193,6 +197,7 @@ public sealed class Settings
         RecentColors ??= [];
         if (string.IsNullOrWhiteSpace(Folder)) Folder = d.Folder;
         if (string.IsNullOrWhiteSpace(Pattern)) Pattern = d.Pattern;
+        Formats ??= d.Formats;
         if (!Output.ImageFiles.Formats.Contains(Format)) Format = d.Format;
         Quality = Math.Clamp(Quality, 1, 100);
         DelaySeconds = Math.Clamp(DelaySeconds, 0, 30);

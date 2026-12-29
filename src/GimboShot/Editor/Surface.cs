@@ -20,6 +20,8 @@ public sealed class Surface : FrameworkElement
     private Rect _marquee;
     private Tool _tool = Tool.Select;
     private double _zoom = 1;
+    private Vector _moved;
+    private readonly List<(bool Upright, double At)> _guides = [];
 
     public Doc Doc { get; private set; } = null!;
     public List<Shape> Selected { get; } = [];
@@ -245,6 +247,8 @@ public sealed class Surface : FrameworkElement
                 else if (add) Pick([.. Selected, hit]);
                 else if (!Selected.Contains(hit)) Pick(hit);
                 _drag = Drag.Move;
+                _moved = default;
+                _box = Selected.Count > 0 ? Selected.Select(s => s.Box).Aggregate(Rect.Union) : Rect.Empty;
             }
         }
         else
@@ -283,17 +287,22 @@ public sealed class Surface : FrameworkElement
                 FitFree(_active);
                 break;
             case Drag.Create:
-                Stretch(_active!, p, shift);
+                Stretch(_active!, shift || _active!.IsLine || _active.Kind == Kind.Counter || (p - _start).Length < 10 / _zoom ? p : Snap(p, true, true), shift);
                 break;
             case Drag.Move:
                 if ((p - _start).Length < 3 / _zoom && !_marked) return;
                 Touch();
-                foreach (var s in Selected) s.Move(p.X - _last.X, p.Y - _last.Y);
+                var to = p - _start;
+                if (!_box.IsEmpty) to += Snap(Rect.Offset(_box, to));
+                foreach (var s in Selected) s.Move(to.X - _moved.X, to.Y - _moved.Y);
+                _moved = to;
                 break;
             case Drag.Handle:
                 if ((p - _start).Length < 2 / _zoom && !_marked) return;
                 Touch();
-                MoveHandle(_active!, p, shift);
+                // Wo das Verhältnis fest ist, zöge das Einrasten einer Seite die andere mit
+                var fix = _active!.IsLine || _handle == 8 || _handle % 2 == 0 && (_active.Kind is Kind.Counter or Kind.Image) != shift;
+                MoveHandle(_active, fix ? p : Snap(p, _handle is not (1 or 5), _handle is not (3 or 7)), shift);
                 break;
             case Drag.Marquee:
                 _marquee = new(_start, p);
@@ -373,6 +382,55 @@ public sealed class Surface : FrameworkElement
         (s.TailX, s.TailY) = (tx - s.X, ty - s.Y); // die Spitze zeigt weiter auf dieselbe Stelle
     }
 
+    // ---- Hilfslinien
+
+    /// <summary>Kanten und Mitten, an denen etwas einrasten kann: die des Bildes und aller Elemente, die gerade nicht bewegt werden.</summary>
+    private (List<double> X, List<double> Y) Edges()
+    {
+        List<double> x = [0, Doc.Width / 2.0, Doc.Width], y = [0, Doc.Height / 2.0, Doc.Height];
+        foreach (var s in Doc.Shapes.Where(s => !Selected.Contains(s) && (_drag == Drag.Move || s != _active)))
+        {
+            var b = s.Box;
+            x.AddRange([b.Left, b.Left + b.Width / 2, b.Right]);
+            y.AddRange([b.Top, b.Top + b.Height / 2, b.Bottom]);
+        }
+        return (x, y);
+    }
+
+    private bool Snaps => App.Settings.SnapLines && (Keyboard.Modifiers & ModifierKeys.Alt) == 0;
+
+    /// <summary>Wie weit bis zur nächsten Linie; die Linien, die danach berührt werden, sind zu sehen.</summary>
+    private double Nearest(List<double> lines, bool upright, params double[] mine)
+    {
+        double best = 0, least = 6 / _zoom;
+        foreach (var l in lines)
+            foreach (var m in mine)
+                if (Math.Abs(l - m) < least) (best, least) = (l - m, Math.Abs(l - m));
+        if (least < 6 / _zoom)
+            foreach (var l in lines.Distinct())
+                if (mine.Any(m => Math.Abs(l - m - best) < 0.01)) _guides.Add((upright, l));
+        return best;
+    }
+
+    private Vector Snap(Rect r)
+    {
+        _guides.Clear();
+        if (!Snaps) return default;
+        var (x, y) = Edges();
+        return new(Nearest(x, true, r.Left, r.Left + r.Width / 2, r.Right), Nearest(y, false, r.Top, r.Top + r.Height / 2, r.Bottom));
+    }
+
+    private Point Snap(Point p, bool sideways, bool upDown)
+    {
+        _guides.Clear();
+        if (!Snaps) return p;
+        var (x, y) = Edges();
+        return new(p.X + (sideways ? Nearest(x, true, p.X) : 0), p.Y + (upDown ? Nearest(y, false, p.Y) : 0));
+    }
+
+    /// <summary>Für Tests.</summary>
+    internal IReadOnlyList<(bool Upright, double At)> Guides => _guides;
+
     private Rect? CropTo(Point p, bool shift)
     {
         var full = new Rect(0, 0, Doc.Width, Doc.Height);
@@ -401,6 +459,7 @@ public sealed class Surface : FrameworkElement
     {
         var drag = _drag;
         _drag = Drag.None;
+        _guides.Clear();
         if (IsMouseCaptured) ReleaseMouseCapture();
         _raw = null;
         switch (drag)
@@ -485,6 +544,12 @@ public sealed class Surface : FrameworkElement
             if (Selected.Count > 1 || s == Editing) continue;
             foreach (var h in Handles(s)) dc.DrawEllipse(Brushes.White, new Pen(accent, 1.6 * u), h, 4.5 * u, 4.5 * u);
         }
+        foreach (var (upright, at) in _guides)
+        {
+            Point a = upright ? new(at, 0) : new(0, at), b = upright ? new(at, full.Height) : new(full.Width, at);
+            dc.DrawLine(new Pen(Halo, 3 * u), a, b);
+            dc.DrawLine(dashed, a, b);
+        }
         if (_drag == Drag.Marquee) dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(0x22, 0xE8, 0x8A, 0x4A)), dashed, _marquee);
         for (var i = 0; i < _words.Length; i++)
         {
@@ -505,6 +570,9 @@ public sealed class Surface : FrameworkElement
         dc.DrawGeometry(dim, null, new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(full), new RectangleGeometry(c)));
         dc.DrawRectangle(null, new Pen(accent, 1.5 * u), c);
     }
+
+    /// <summary>Heller Saum, damit die Linie auch auf Kupfer zu sehen ist.</summary>
+    private static readonly Brush Halo = new SolidColorBrush(Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF));
 
     /// <summary>Schachbrett hinter durchsichtigen Stellen.</summary>
     private static readonly DrawingBrush Checker = MakeChecker();

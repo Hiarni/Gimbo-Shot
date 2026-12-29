@@ -33,7 +33,7 @@ public sealed class Overlay : Window
         Background = Brushes.Black;
         Title = "Gimbo Shot";
         Cursor = Cursors.Cross;
-        _view = new OverlayView(image, all, windows) { Mode = mode, Hint = hint, Magnifier = App.Settings.Magnifier, Width = all.Width, Height = all.Height, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        _view = new OverlayView(image, all, windows) { Mode = mode, Hint = hint, Magnifier = App.Settings.Magnifier, Formats = Format.Read(App.Settings.Formats), Width = all.Width, Height = all.Height, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
         Content = _view;
         SourceInitialized += (_, _) =>
         {
@@ -64,15 +64,28 @@ public sealed class Overlay : Window
             else if (_view.Mode == Pick.Window) Finish();
             else
             {
-                _view.Begin();
+                if (_view.Format is not { Exact: true }) _view.Begin();
                 CaptureMouse();
             }
         };
         MouseLeftButtonUp += (_, _) =>
         {
             Track();
+            var here = IsMouseCaptured; // sonst kam der Druck noch vor der Auswahl
             ReleaseMouseCapture();
-            if (_view.Mode != Pick.Region || !_view.Dragging) return;
+            if (_view.Mode != Pick.Region || !here) return;
+            if (_view.Chip >= 0 && !_view.Drawn)
+            {
+                _view.Cancel();
+                _view.Choose(_view.Chip);
+                return;
+            }
+            if (_view.Format is { Exact: true })
+            {
+                Finish();
+                return;
+            }
+            if (!_view.Dragging) return;
             if (_view.Selection is { Width: > 2, Height: > 2 }) Finish();
             else _view.Cancel(); // nur ein Klick: weiter aussuchen
         };
@@ -150,6 +163,7 @@ public sealed class Overlay : Window
                 Switch(_view.Mode == Pick.Region ? Pick.Window : _view.Mode == Pick.Window ? Pick.Element : Pick.Region);
                 break;
             case Key.E when !_view.Dragging: Switch(Pick.Element); break;
+            case Key.G when !_view.Dragging && _view.Mode == Pick.Region: _view.NextFormat((Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? -1 : 1); break;
             case Key.A when _view.Raw is { } raw && _view.Target is { } win:
                 var at = Native.Mouse;
                 _view.Mark(only: true);
@@ -172,7 +186,7 @@ public sealed class Overlay : Window
                 Stop(new(new(m.X - _all.X, m.Y - _all.Y, m.Width, m.Height), null));
                 break;
             case Key.Enter:
-                if (_view.Mode != Pick.Region || _view.Dragging) Finish();
+                if (_view.Mode != Pick.Region || _view.Dragging || _view.Format is { Exact: true }) Finish();
                 else _view.Begin();
                 break;
             default: e.Handled = false; break;
@@ -266,6 +280,44 @@ public sealed class OverlayView : Grid
     }
 
     public string? Hint { get; init; }
+
+    // ---- Feste Größe
+
+    public IReadOnlyList<Format> Formats { get; init; } = [];
+
+    /// <summary>Für Bilder: so groß soll der Bildschirm sein.</summary>
+    internal Int32Rect? Screen { get; init; }
+    private Int32Rect Here => Screen ?? Grab.MonitorAt(_x + _all.X, _y + _all.Y);
+
+    /// <summary>null heißt frei.</summary>
+    public Format? Format { get; private set; }
+    /// <summary>Feld unter der Maus: 0 ist „Frei“, sonst die Größe davor; -1 daneben.</summary>
+    public int Chip { get; private set; } = -1;
+    /// <summary>Seit dem Drücken wurde wirklich gezogen.</summary>
+    public bool Drawn => Dragging && (Math.Abs(_x - _sx) > 2 || Math.Abs(_y - _sy) > 2);
+
+    public void Choose(int chip)
+    {
+        Format = chip > 0 && chip <= Formats.Count ? Formats[chip - 1] : null;
+        _layer.InvalidateVisual();
+    }
+
+    public void NextFormat(int by)
+    {
+        var now = Format == null ? 0 : Formats.ToList().IndexOf(Format) + 1;
+        Choose((now + by + Formats.Count + 1) % (Formats.Count + 1));
+    }
+
+    private readonly List<Rect> _chips = [];
+
+    /// <summary>Der feste Rahmen hängt mittig an der Maus und bleibt auf ihrem Bildschirm, wenn er dort hineinpasst.</summary>
+    private Int32Rect Fixed(Format f)
+    {
+        var m = Here;
+        var room = m.Width >= f.W && m.Height >= f.H ? new Int32Rect(m.X - _all.X, m.Y - _all.Y, m.Width, m.Height) : new(0, 0, _all.Width, _all.Height);
+        int x = Math.Max(room.X, Math.Min(_x - f.W / 2, room.X + room.Width - f.W)), y = Math.Max(room.Y, Math.Min(_y - f.H / 2, room.Y + room.Height - f.H));
+        return Grab.Intersect(new(x, y, f.W, f.H), new(0, 0, _all.Width, _all.Height));
+    }
     public bool Dragging { get; private set; }
     public WindowInfo? Target { get; private set; }
 
@@ -410,6 +462,7 @@ public sealed class OverlayView : Grid
         {
             var full = new Int32Rect(0, 0, _all.Width, _all.Height);
             if (_mode == Pick.Element) return Element?.Rect ?? default;
+            if (_mode == Pick.Region && Format is { Exact: true } f) return Chip >= 0 ? default : Fixed(f);
             if (_mode == Pick.Region)
                 return Dragging ? Grab.Intersect(new(Math.Min(_sx, _x), Math.Min(_sy, _y), Math.Abs(_x - _sx) + 1, Math.Abs(_y - _sy) + 1), full) : default;
             var parts = Parts();
@@ -442,6 +495,12 @@ public sealed class OverlayView : Grid
             _sx += x - _x;
             _sy += y - _y;
         }
+        else if (Dragging && Format is { Exact: false } f)
+        {
+            var (w, h) = f.Fit(Math.Abs(x - _sx) + 1, Math.Abs(y - _sy) + 1, x < _sx ? _sx + 1 : _all.Width - _sx, y < _sy ? _sy + 1 : _all.Height - _sy);
+            x = Math.Clamp(_sx + (x < _sx ? 1 - w : w - 1), 0, _all.Width - 1);
+            y = Math.Clamp(_sy + (y < _sy ? 1 - h : h - 1), 0, _all.Height - 1);
+        }
         else if (Dragging && square)
         {
             // Nur so weit, wie auf beiden Seiten Platz ist: sonst läge die Ecke außerhalb des Bildes
@@ -452,6 +511,7 @@ public sealed class OverlayView : Grid
         _x = x;
         _y = y;
         Target = _windows.FirstOrDefault(w => Inside(w.Rect, x + _all.X, y + _all.Y));
+        if (!Dragging) Chip = _mode == Pick.Region ? _chips.FindIndex(c => c.Contains(x, y)) : -1;
         _layer.InvalidateVisual();
     }
 
@@ -482,9 +542,9 @@ public sealed class OverlayView : Grid
                 dc.DrawRectangle(Dim, null, new(r, t, w - r, b - t));
                 var line = Math.Max(1, Math.Round(1.5 * s));
                 dc.DrawRectangle(null, new Pen(Accent, line), new(l - line / 2, t - line / 2, sel.Width + line, sel.Height + line));
-                Label(dc, $"{sel.Width} × {sel.Height}", l, t, b, s);
+                Label(dc, $"{sel.Width} × {sel.Height}" + (v._mode == Pick.Region && v.Format is { Exact: false } f ? "  ·  " + f.Name : ""), l, t, b, s);
             }
-            if (v._mode == Pick.Region)
+            if (v._mode == Pick.Region && (v.Chip < 0 || v.Drawn))
             {
                 dc.DrawRectangle(CrossDark, null, new(0, v._y + 1, w, 1));
                 dc.DrawRectangle(CrossDark, null, new(v._x + 1, 0, 1, h));
@@ -492,7 +552,9 @@ public sealed class OverlayView : Grid
                 dc.DrawRectangle(Cross, null, new(v._x, 0, 1, h));
                 if (v._magnifier) Lens(dc, s);
             }
-            if (!v.Dragging) Help(dc, s);
+            if (v._mode != Pick.Region || v.Dragging || v.Formats.Count == 0) v._chips.Clear();
+            else Chips(dc, s);
+            if (!v.Dragging) Help(dc, s, v._chips.Count > 0 ? 40 * s : 0);
         }
 
         private static readonly Brush Chosen = Frozen(Color.FromArgb(0x30, 0xF0, 0xA0, 0x70));
@@ -537,7 +599,7 @@ public sealed class OverlayView : Grid
         {
             const int n = 21; // gezeigte Pixel je Richtung, ungerade: der mittlere ist der unter der Maus
             double cell = Math.Round(7 * s), size = cell * n, gap = 24 * s;
-            var m = Grab.MonitorAt(v._x + v._all.X, v._y + v._all.Y);
+            var m = v.Here;
             double x = v._x + gap, y = v._y + gap, foot = 26 * s;
             if (x + size > m.X - v._all.X + m.Width) x = v._x - gap - size;
             if (y + size + foot > m.Y - v._all.Y + m.Height) y = v._y - gap - size - foot;
@@ -563,20 +625,45 @@ public sealed class OverlayView : Grid
             dc.DrawRoundedRectangle(null, new Pen(Cross, 1), box, 10 * s, 10 * s);
         }
 
-        /// <summary>Kurze Tastenhilfe oben auf dem Bildschirm mit der Maus; weicht aus, wenn die Maus dort ist.</summary>
-        private void Help(DrawingContext dc, double s)
+        /// <summary>Feste Größen zum Anklicken. Sie weichen nicht aus; zieht man über ihnen auf, verschwinden sie.</summary>
+        private void Chips(DrawingContext dc, double s)
         {
-            var m = Grab.MonitorAt(v._x + v._all.X, v._y + v._all.Y);
+            v._chips.Clear();
+            var m = v.Here;
+            var names = v.Formats.Select(f => f.Name).Prepend(L.T("Frei", "Free")).ToList();
+            var now = v.Format == null ? 0 : v.Formats.ToList().IndexOf(v.Format) + 1;
+            var text = names.Select((n, i) => Text(n, 12.5 * s, i == now ? Brushes.Black : Brushes.White)).ToList();
+            double gap = 4 * s, h = text[0].Height + 9 * s, w = text.Sum(t => t.Width + 20 * s) + gap * (text.Count + 1);
+            double x = m.X - v._all.X + (m.Width - w) / 2, y = m.Y - v._all.Y + 14 * s;
+            dc.DrawRoundedRectangle(Panel, null, new(x, y, w, h + 2 * gap), 9 * s, 9 * s);
+            x += gap;
+            for (var i = 0; i < text.Count; i++)
+            {
+                var r = new Rect(x, y + gap, text[i].Width + 20 * s, h);
+                if (i == now) dc.DrawRoundedRectangle(Accent, null, r, 6 * s, 6 * s);
+                else if (i == v.Chip) dc.DrawRoundedRectangle(Chosen, null, r, 6 * s, 6 * s);
+                dc.DrawText(text[i], new(r.X + 10 * s, r.Y + 4 * s));
+                v._chips.Add(r);
+                x = r.Right + gap;
+            }
+        }
+
+        /// <summary>Kurze Tastenhilfe oben auf dem Bildschirm mit der Maus; weicht aus, wenn die Maus dort ist.</summary>
+        private void Help(DrawingContext dc, double s, double below)
+        {
+            var m = v.Here;
             var t = v._mode == Pick.Element
                 ? v.Marked.Count > 0
                     ? L.T($"{v.Marked.Count} gewählt  ·  Strg+Klick: mehr oder weniger  ·  A: alle gleichartigen  ·  Enter: fertig  ·  Rechtsklick: neu", $"{v.Marked.Count} selected  ·  Ctrl+click: add or remove  ·  A: all alike  ·  Enter: done  ·  Right-click: clear")
                     : L.T("Element anklicken  ·  Strg+Klick: mehrere  ·  A: alle gleichartigen  ·  Bild auf/ab: größer, kleiner  ·  Leertaste: Bereich  ·  Esc", "Click an element  ·  Ctrl+click: several  ·  A: all alike  ·  Page up/down: larger, smaller  ·  Space: region  ·  Esc")
                 : v._mode == Pick.Window
                 ? L.T("Fenster anklicken  ·  Bild ab/auf: Teile davon  ·  Leertaste: Elemente  ·  F: Bildschirm  ·  Esc", "Click a window  ·  Page down/up: parts of it  ·  Space: elements  ·  F: screen  ·  Esc")
-                : L.T("Bereich aufziehen  ·  Leertaste: Fenster  ·  E: Elemente  ·  F: Bildschirm  ·  M: Lupe  ·  C: Farbe  ·  Esc", "Drag a region  ·  Space: window  ·  E: elements  ·  F: screen  ·  M: magnifier  ·  C: colour  ·  Esc");
+                : (v.Format is { Exact: true } ? L.T("Rahmen anklicken", "Click to take the frame") : L.T("Bereich aufziehen", "Drag a region"))
+                    + (v.Formats.Count > 0 ? L.T("  ·  G: feste Größe", "  ·  G: fixed size") : "")
+                    + L.T("  ·  Leertaste: Fenster  ·  E: Elemente  ·  F: Bildschirm  ·  M: Lupe  ·  C: Farbe  ·  Esc", "  ·  Space: window  ·  E: elements  ·  F: screen  ·  M: magnifier  ·  C: colour  ·  Esc");
             var f = Text(v.Hint is null ? t : v.Hint + "  ·  " + t, 12.5 * s, Brushes.White);
             f.MaxTextWidth = Math.Max(200, m.Width - 80 * s);
-            double bw = f.Width + 28 * s, bh = f.Height + 14 * s, x = m.X - v._all.X + (m.Width - bw) / 2, y = m.Y - v._all.Y + 24 * s;
+            double bw = f.Width + 28 * s, bh = f.Height + 14 * s, x = m.X - v._all.X + (m.Width - bw) / 2, y = m.Y - v._all.Y + 24 * s + below;
             if (v._y < y + bh + 40 * s) y = m.Y - v._all.Y + m.Height - bh - 72 * s;
             dc.DrawRoundedRectangle(Panel, null, new(x, y, bw, bh), bh / 2, bh / 2);
             dc.DrawText(f, new(x + 14 * s, y + 7 * s));
