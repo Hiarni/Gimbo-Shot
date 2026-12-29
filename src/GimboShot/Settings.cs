@@ -86,6 +86,10 @@ public sealed class Settings
     public bool VideoSound { get; set; } = true;
     public bool VideoMicrophone { get; set; }
     public bool VideoCursor { get; set; } = true;
+    /// <summary>Klicks bekommen einen Kreis.</summary>
+    public bool VideoClicks { get; set; } = true;
+    /// <summary>Tastenkürzel einblenden, nie getippten Text.</summary>
+    public bool VideoKeys { get; set; }
     public int VideoCountdown { get; set; } = 3;
     public string VideoThen { get; set; } = "view"; // view, save
     public bool VideoGif { get; set; }

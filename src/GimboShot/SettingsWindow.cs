@@ -181,7 +181,9 @@ public sealed class SettingsWindow : Window
                 Ui.Segments([(15, "15"), (30, "30"), (60, "60")], S.VideoFps, Save<int>(v => S.VideoFps = v))),
             Ui.Row("\uE9E9", L.T("Qualität", "Quality"), L.T("Höher heißt schärfer, aber größere Dateien", "Higher means sharper but larger files"),
                 Ui.Segments([("small", L.T("Klein", "Small")), ("normal", L.T("Normal", "Normal")), ("high", L.T("Hoch", "High"))], S.VideoQuality, Save<string>(v => S.VideoQuality = v))),
-            Ui.Row("\uE8B0", L.T("Mauszeiger mit aufnehmen", "Include the mouse pointer"), null, Sw(S.VideoCursor, v => S.VideoCursor = v)));
+            Ui.Row("\uE8B0", L.T("Mauszeiger mit aufnehmen", "Include the mouse pointer"), null, Sw(S.VideoCursor, v => S.VideoCursor = v)),
+            Ui.Row("\uE815", L.T("Klicks zeigen", "Show clicks"), L.T("Ein Kreis an der Maus, links kupfern und rechts blau", "A circle at the mouse, left in copper and right in blue"), Sw(S.VideoClicks, v => S.VideoClicks = v)),
+            Ui.Row("\uE765", L.T("Tastenkürzel zeigen", "Show keyboard shortcuts"), L.T("Unten im Bild, z. B. Strg + S. Getippter Text erscheint nie", "At the bottom, e.g. Ctrl + S. Typed text never appears"), Sw(S.VideoKeys, v => S.VideoKeys = v)));
         yield return Ui.Group(L.T("Ton", "Sound"),
             Ui.Row("\uE767", L.T("Ton vom PC", "PC sound"), L.T("Alles, was gerade aus den Lautsprechern kommt", "Everything the speakers are playing"), Sw(S.VideoSound, v => S.VideoSound = v)),
             Ui.Row("\uE720", L.T("Mikrofon", "Microphone"), L.T("Das Standardgerät für Gespräche in Windows", "The Windows default device for calls"), Sw(S.VideoMicrophone, v => S.VideoMicrophone = v)));

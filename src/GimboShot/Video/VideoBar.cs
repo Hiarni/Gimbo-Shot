@@ -23,6 +23,7 @@ public sealed class VideoBar : TrayPane
     private readonly Button _pause, _done, _drop;
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private Frame? _frame;
+    private Marks? _marks;
     private State _state;
 
     public VideoBar(Int32Rect area, string title) : base(392)
@@ -63,6 +64,7 @@ public sealed class VideoBar : TrayPane
             _state = State.Over;
             _tick.Stop();
             _frame?.Close();
+            _marks?.Close();
         };
         ShowState();
     }
@@ -134,6 +136,11 @@ public sealed class VideoBar : TrayPane
             }
             if (Over) return;
             _frame.Say(null);
+            if (App.Settings is { VideoClicks: true } or { VideoKeys: true })
+            {
+                _marks = new(_take.Area, App.Settings.VideoClicks, App.Settings.VideoKeys);
+                _marks.Show();
+            }
             await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ContextIdle); // die Zahl erst wirklich weg
             await Task.Delay(60);
             if (!Over) await Go();
@@ -155,6 +162,7 @@ public sealed class VideoBar : TrayPane
             return;
         }
         _state = State.Running;
+        _marks?.Watch(true);
         _tick.Start();
         ShowState();
         if (_rec.Missing is { } m) Toast.Show(null, L.T($"{m} fehlt auf dem Video", $"No {m} in the video"), L.T("Windows gibt es gerade nicht frei. Das Bild wird aufgenommen.", "Windows isn't providing it right now. The picture is being recorded."), null, error: true);
@@ -204,6 +212,7 @@ public sealed class VideoBar : TrayPane
             {
                 _state = State.Preparing;
                 _tick.Stop();
+                _marks?.Watch(false);
                 ShowState();
                 await _rec.Pause();
                 if (Over)
@@ -240,6 +249,7 @@ public sealed class VideoBar : TrayPane
         _tick.Stop();
         ShowState();
         _frame?.Hide();
+        _marks?.Close();
         try
         {
             var clip = await Film.Open(await _rec.Finish());

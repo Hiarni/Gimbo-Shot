@@ -525,6 +525,46 @@ public class VideoTests
         Assert.Equal(before, Takes);
     });
 
+    /// <summary>Kreis und Kürzel müssen im fertigen Video wirklich zu sehen sein, der rote Rahmen und die Leiste nicht.</summary>
+    [LiveFact(Quiet = true)]
+    public void KlickUndKuerzelSindImVideo() => Bar(area =>
+    {
+        App.Settings.VideoKeys = true;
+        App.Settings.VideoThen = "save";
+        App.Settings.KeepHistory = false;
+        var dir = App.Settings.Folder = Directory.CreateTempSubdirectory("gimboshot").FullName;
+        try
+        {
+            var b = VideoBar.Begin(area, "Test");
+            Idle(() => State(b) == "Running", 15000);
+            Assert.Equal("Running", State(b));
+            var m = (Marks)typeof(VideoBar).GetField("_marks", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(b)!;
+            Idle(() => false, 700);
+            m.Key("Strg + S");
+            for (var i = 0; i < 4; i++)
+            {
+                m.Click(area.X + 60, area.Y + 60, false);
+                Idle(() => false, 350);
+            }
+            VideoBar.Toggle();
+            Idle(() => !b.IsVisible, 20000);
+            var film = Task.Run(() => Film.Open(Directory.GetFiles(dir, "*.mp4").Single())).Result;
+            bool ring = false, sign = false;
+            for (var t = 0.0; t < film.Length - 0.1; t += 0.1)
+            {
+                var f = Task.Run(() => Ffmpeg.Frame(film.File, t)).Result;
+                ring |= Wpf.At(f, 60, 60) is { R: > 40, G: < 245 };
+                sign |= Enumerable.Range(0, f.PixelWidth).Any(x => Wpf.At(f, x, f.PixelHeight - 40) is { R: < 90, G: < 90, B: < 90 });
+            }
+            Assert.True(ring, "kein Kreis");
+            Assert.True(sign, "kein Kürzel");
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    });
+
     [LiveFact(Quiet = true)]
     public void LeisteBisZumFertigenVideo() => Bar(area =>
     {
