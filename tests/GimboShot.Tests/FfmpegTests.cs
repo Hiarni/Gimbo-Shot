@@ -325,6 +325,22 @@ public class FfmpegTests
         }
     });
 
+    /// <summary>Wer im Oberflächen-Thread auf ein WebP wartet, hält diesen Thread an: die Nachfrage bei FFmpeg muss trotzdem fertig werden.</summary>
+    [Fact]
+    public void NachfrageKommtOhneDenOberflaechenThreadAus()
+    {
+        string exe;
+        try { exe = Task.Run(Ffmpeg.Ready).GetAwaiter().GetResult(); }
+        catch (InvalidOperationException) when (Environment.GetEnvironmentVariable("CI") != "true") { return; }
+        Wpf.Do(() =>
+        {
+            SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+            var says = Ffmpeg.Text(exe, "-version");
+            Assert.True(says.Wait(20000));
+            Assert.StartsWith("ffmpeg version", says.Result);
+        });
+    }
+
     [Fact]
     public void KaputtesUpdateWeichtDemEingebauten() => Wpf.Do(() =>
     {

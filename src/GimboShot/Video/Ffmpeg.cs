@@ -244,8 +244,9 @@ public static class Ffmpeg
         _ = p.StandardError.ReadToEndAsync(CancellationToken.None);
         try
         {
-            var t = await p.StandardOutput.ReadToEndAsync(stop);
-            await p.WaitForExitAsync(stop);
+            // Ready hält dabei die Sperre: ohne ConfigureAwait käme es nicht weiter, solange der Oberflächen-Thread auf ein WebP wartet
+            var t = await p.StandardOutput.ReadToEndAsync(stop).ConfigureAwait(false);
+            await p.WaitForExitAsync(stop).ConfigureAwait(false);
             return t;
         }
         catch (OperationCanceledException)
