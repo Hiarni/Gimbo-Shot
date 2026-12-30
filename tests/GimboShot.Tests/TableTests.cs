@@ -102,15 +102,21 @@ public class TableTests
         var (old, put, lib, answer) = (App.Settings, Targets.Put, App.Library, Ui.Answer);
         var copied = new List<DataObject>();
         var asked = new List<string>();
+        // Auch vorher: WPF zählt Fenster ab dem Erzeugen, und andere Tests lassen nie gezeigte Editoren zurück
+        void Clear()
+        {
+            foreach (var w in Application.Current.Windows.OfType<Window>().Where(w => w is Toast or EditorWindow or TargetMenu).ToList()) w.Close();
+        }
         try
         {
             App.Settings = new() { KeepHistory = false, AskOnClose = false };
+            Clear();
             Targets.Put = copied.Add;
             run(copied, asked);
         }
         finally
         {
-            foreach (var w in Application.Current.Windows.OfType<Window>().Where(w => w is Toast or EditorWindow or TargetMenu).ToList()) w.Close();
+            Clear();
             (App.Settings, Targets.Put, App.Library, Ui.Answer) = (old, put, lib, answer);
         }
     });

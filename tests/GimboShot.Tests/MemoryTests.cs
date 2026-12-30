@@ -109,6 +109,8 @@ public class MemoryTests
             // Mit der Tastatur; ohne Fokus auf dem echten Fenster nimmt die Liste trotzdem den Weg über die Karten
             void Press(Key k)
             {
+                // Nimmt ein anderes Programm dem Testfenster den Fokus, finge die Liste jedes Mal von vorn an; ginge er innerhalb des Fensters verloren, fiele es weiter auf
+                if (Keyboard.PrimaryDevice.ActiveSource == null) (list.SelectedItem as TileItem ?? items[0]).Focus();
                 (Keyboard.FocusedElement as TileItem ?? (UIElement)list).RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(list), 0, k) { RoutedEvent = Keyboard.KeyDownEvent });
                 LiveTests.Pump(() => false, 60);
             }
