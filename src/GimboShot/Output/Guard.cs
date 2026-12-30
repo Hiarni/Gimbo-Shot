@@ -32,10 +32,10 @@ internal static class Guard
         var one = found.Count == 1;
         var text = what + (mail ? L.T(one ? " ist lesbar. Trotzdem per E-Mail senden?" : " sind lesbar. Trotzdem per E-Mail senden?", one ? " is readable. Send it by email anyway?" : " are readable. Send them by email anyway?")
             : L.T(one ? " ist lesbar. Trotzdem kopieren?" : " sind lesbar. Trotzdem kopieren?", one ? " is readable. Copy it anyway?" : " are readable. Copy anyway?"));
-        switch (Ui.Ask(owner is { IsLoaded: true } ? owner : null, title, text, L.T("Schwärzen", "Black out"), mail ? L.T("Trotzdem senden", "Send anyway") : L.T("Trotzdem kopieren", "Copy anyway"), L.T("Abbrechen", "Cancel")))
+        switch (Ui.Ask(Open(owner) ? owner : null, title, text, L.T("Schwärzen", "Black out"), mail ? L.T("Trotzdem senden", "Send anyway") : L.T("Trotzdem kopieren", "Copy anyway"), L.T("Abbrechen", "Cancel")))
         {
             case 0:
-                if (editor is { IsLoaded: true } && (editor.Doc.Image == picture && editor.Doc.Revision == revision ? found : await Again(editor)) is var here && editor.IsLoaded)
+                if (editor != null && Open(editor) && (editor.Doc.Image == picture && editor.Doc.Revision == revision ? found : await Again(editor)) is var here && Open(editor))
                 {
                     if (here.Count > 0) editor.Cover(here);
                     if (here.Count < found.Count) Ui.Ask(editor, here.Count == 0 ? L.T("Nichts geschwärzt", "Nothing blacked out") : L.T("Nicht alles geschwärzt", "Not everything blacked out"), L.T("Das Bild wurde inzwischen geändert, und nicht jede Stelle ist darauf noch zu finden. Bitte sieh selbst nach.", "The picture has changed in the meantime, and not every place can still be found on it. Please check for yourself."), "OK");
@@ -53,6 +53,9 @@ internal static class Guard
                 return Answer.Stop;
         }
     }
+
+    /// <summary>„IsLoaded“ stimmt nach dem Schließen noch eine Weile, diese Liste nicht.</summary>
+    private static bool Open(Window? w) => w != null && Application.Current.Windows.OfType<Window>().Contains(w);
 
     /// <summary>Zweifach genügt für Ziffern und ist bei einem ganzen Bildschirm mehrmals so schnell; neben der Oberfläche, denn kopiert wird ständig.</summary>
     private static async Task<List<Finding>> Find(System.Windows.Media.Imaging.BitmapSource image) =>

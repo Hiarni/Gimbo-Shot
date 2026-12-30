@@ -32,6 +32,14 @@ public class TableTests
     public void EngeZeileBleibtZweiZellen() => Assert.Equal("Zelt|42\nHotel|190\nHaus|9\nFerienwohnung|150",
         Flat(Tables.From(Lay("Zelt@0 / 42@210", "Hotel@0 / 190@210", "Haus@0 / 9@210", "Ferienwohnung@78 / 150@222"))));
 
+    /// <summary>Kästen sind je nach Ober- und Unterlängen verschieden hoch.</summary>
+    [Fact]
+    public void EinHoeheresWortMachtKeineUeberschrift()
+    {
+        Word[] tall = [new("Ferienwohnung", new(78, 87, 130, 26)), new("150", new(222, 90, 30, 20))];
+        Assert.EndsWith("\nFerienwohnung|150", Flat(Tables.From([.. Lay("Zelt@0 / 42@210", "Hotel@0 / 190@210", "Haus@0 / 9@210"), tall])));
+    }
+
     [Fact]
     public void GrosseUeberschriftBleibtGanz()
     {
@@ -173,32 +181,56 @@ public class TableTests
 
     /// <summary>Beim Lesen zugeschnitten: geschwärzt wird, wo die Nummer jetzt steht, nicht wo sie war.</summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)] // und beim zweiten Lesen ist der Editor weg: ein neuer zeigt das Bild geschwärzt
-    public void SchwaerzenNachDemZuschneiden(bool closed) => Aside((copied, _) =>
+    [InlineData(0)]
+    [InlineData(1)] // der Editor ist schon beim ersten Lesen zu: ein neuer zeigt das Bild geschwärzt
+    [InlineData(2)] // erst beim zweiten Lesen
+    public void SchwaerzenNachDemZuschneiden(int closed) => Aside((copied, _) =>
     {
         var shot = new Shot(Draw(620, (20, 40, "Rechnung vom Freitag"), (20, 200, "Konto AT61 1904 3002 3457 3201")), "x");
         var w = new EditorWindow(shot) { ShowActivated = false };
         w.Show();
         LiveTests.Pump(() => w.IsLoaded);
+        void Shut()
+        {
+            App.Ending = true; // ohne Rückfrage
+            w.Close();
+            App.Ending = false;
+        }
         Ui.Answer = _ =>
         {
-            if (closed)
-                w.Dispatcher.BeginInvoke(() =>
-                {
-                    App.Ending = true; // ohne Rückfrage
-                    w.Close();
-                    App.Ending = false;
-                });
+            if (closed == 2) w.Dispatcher.BeginInvoke(Shut);
             return 0;
         };
         var run = Targets.Run("clip", new Shot(w.Doc.Flatten(), "x"), w);
         w.Doc.Crop(new(0, 150, w.Doc.Width, w.Doc.Height - 150)); // schneller als das Lesen
+        if (closed == 1) Shut();
         LiveTests.Pump(() => run.IsCompleted, 20000);
         Assert.Empty(copied);
-        if (closed) w = Assert.Single(Application.Current.Windows.OfType<EditorWindow>());
+        if (closed > 0) w = Assert.Single(Application.Current.Windows.OfType<EditorWindow>());
         var text = string.Join(' ', Wait(Reader.Lines(w.Doc.Flatten())).SelectMany(l => l).Select(x => x.Text));
         Assert.True(text.Contains("Kon") && !text.Contains("3457") && !text.Contains("AT61"), text);
+    });
+
+    /// <summary>Die Stelle ist inzwischen weggeschnitten: das wird gesagt, statt still nichts zu tun.</summary>
+    [Fact]
+    public void NichtsMehrZuSchwaerzenWirdGesagt() => Aside((copied, _) =>
+    {
+        var w = new EditorWindow(new Shot(Draw(620, (20, 40, "Rechnung vom Freitag"), (20, 200, "Konto AT61 1904 3002 3457 3201")), "x")) { ShowActivated = false };
+        w.Show();
+        LiveTests.Pump(() => w.IsLoaded);
+        var asked = new List<string>();
+        Ui.Answer = title =>
+        {
+            asked.Add(title);
+            return 0;
+        };
+        var run = Targets.Run("clip", new Shot(w.Doc.Flatten(), "x"), w);
+        w.Doc.Crop(new(0, 0, w.Doc.Width, 120));
+        LiveTests.Pump(() => run.IsCompleted, 20000);
+        Assert.Empty(copied);
+        Assert.Empty(w.Doc.Shapes);
+        Assert.Equal(2, asked.Count);
+        Assert.Contains("Nichts geschwärzt", asked[1]);
     });
 
     [Theory]

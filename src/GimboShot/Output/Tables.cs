@@ -21,8 +21,8 @@ public static class Tables
         var high = Middle(words.Select(w => w.Box.Height));
         var rows = Rows(words, high);
 
-        // In größerer Schrift ist auch der gewöhnliche Wortabstand größer
-        double Tall(List<Word> r) => Math.Max(high, Middle(r.Select(w => w.Box.Height)));
+        // In größerer Schrift ist auch der gewöhnliche Wortabstand größer. Der untere Mittelwert: ein einzelnes höheres Wort macht noch keine Überschrift
+        double Tall(List<Word> r) => Math.Max(high, r.Select(w => w.Box.Height).Order().ElementAt((r.Count - 1) / 2));
 
         // Überschriften ohne Lücke gehen über mehrere Spalten und sagen nichts über deren Grenzen
         var wide = rows.Where(r => r.Zip(r.Skip(1), (a, b) => b.Box.Left - a.Box.Right).Any(g => g > Tall(r))).ToList();
