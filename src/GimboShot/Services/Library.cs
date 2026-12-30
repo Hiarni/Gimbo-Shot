@@ -25,6 +25,9 @@ public sealed class Entry
     /// <summary>Aus dem Papierkorb zurückgeholt: ab da zählt die Frist neu.</summary>
     public DateTime? Restored { get; set; }
 
+    /// <summary>Mit Stern: das Aufräumen lässt sie stehen.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool Favorite { get; set; }
+
     [JsonIgnore] public DateTime Since => Restored is { } r && r > Time ? r : Time;
     [JsonIgnore] public string Name => Own && Title.Length > 0 ? Title : System.IO.Path.GetFileName(Path);
 }
@@ -215,10 +218,11 @@ public sealed class Library
 
     // ---- Aufnehmen
 
-    public Entry Add(string path, string title, DateTime time, int width, int height, bool own = false)
+    public Entry Add(string path, string title, DateTime time, int width, int height, bool own = false, bool favorite = false)
     {
+        favorite |= _data.Entries.Any(e => e.Favorite && Same(e.Path, path)); // dieselbe Datei, neu gespeichert
         _data.Entries.RemoveAll(e => Same(e.Path, path));
-        var n = new Entry { Path = path, Title = title, Time = time, Width = width, Height = height, Own = own, Text = Unread(path), Size = own ? null : SizeOf(path) };
+        var n = new Entry { Favorite = favorite, Path = path, Title = title, Time = time, Width = width, Height = height, Own = own, Text = Unread(path), Size = own ? null : SizeOf(path) };
         var at = _data.Entries.FindIndex(e => e.Time <= time);
         _data.Entries.Insert(at < 0 ? _data.Entries.Count : at, n);
         Save();
@@ -329,6 +333,13 @@ public sealed class Library
         if (!TryDelete(path)) _data.Doomed.Add(Path.GetFileName(path)); // sonst käme sie beim nächsten Start als wiedergefunden zurück
     }
 
+    /// <summary>Stern setzen oder wegnehmen.</summary>
+    public void Star(IEnumerable<Entry> list, bool on)
+    {
+        foreach (var e in list) e.Favorite = on;
+        Save();
+    }
+
     // ---- Suchen
 
     /// <summary>Alle Wörter müssen vorkommen, in Titel, Dateiname, Datum oder im Text auf dem Bild; Groß und klein und Akzente sind egal.</summary>
@@ -436,6 +447,7 @@ public sealed class Library
             {
                 if (_stopping || still?.Invoke() == false) break; // der Rest bleibt, wie er war
                 if (!_data.Entries.Contains(e)) continue; // inzwischen aus dem Verlauf genommen: die Datei soll bleiben
+                if (still != null && e.Favorite) continue; // beim Aufräumen inzwischen mit Stern versehen
                 // Einzeln und gleich eingetragen: wird das Programm mittendrin beendet, kennt die Liste schon alles Verschobene
                 var away = Away(e.Path);
                 if (away && unwritten) Write();
@@ -599,7 +611,7 @@ public sealed class Library
     public Task<List<Entry>> Expired(int days, DateTime now)
     {
         if (days <= 0) return Task.FromResult<List<Entry>>([]);
-        var old = _data.Entries.Where(e => !e.Own && e.Since < now.AddDays(-days)).ToList();
+        var old = _data.Entries.Where(e => !e.Own && !e.Favorite && e.Since < now.AddDays(-days)).ToList();
         return Aside(old.Select(e => e.Path), () => old.Where(e => File.Exists(e.Path) && File.GetLastWriteTime(e.Path) < now.AddDays(-days) && (e.Size == null || e.Size == SizeOf(e.Path))).ToList());
     }
 
@@ -636,7 +648,7 @@ public sealed class Library
         }
         // Was gerade nicht erreichbar oder gesperrt ist, soll das Aufräumen später noch finden
         bool Old(Entry e) => s.HistoryDays > 0 && e.Since < limit && (e.Own || !s.DeleteOldFiles);
-        var gone = _data.Entries.OrderByDescending(e => e.Since).Where((e, i) => Old(e) || i >= s.HistoryMax).ToList();
+        var gone = _data.Entries.Where(e => !e.Favorite).OrderByDescending(e => e.Since).Where((e, i) => Old(e) || i >= s.HistoryMax).ToList();
         var trash = s.TrashDays > 0 ? _data.Trash.Where(t => t.Deleted < now.AddDays(-s.TrashDays)).ToList() : [];
         if (gone.Count > 0) Forget(gone);
         if (trash.Count > 0) Purge(trash);

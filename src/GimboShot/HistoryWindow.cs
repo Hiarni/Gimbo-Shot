@@ -21,6 +21,10 @@ public sealed class HistoryWindow : Window
     private readonly DispatcherTimer _typing = new() { Interval = TimeSpan.FromMilliseconds(180) };
     private List<object> _all = [];
     private bool _trash;
+    private Kind _kind;
+    private readonly Border _kinds = new() { HorizontalAlignment = HorizontalAlignment.Left, Margin = new(20, 0, 16, 10) };
+
+    private enum Kind { All, Pictures, Films, Favorites }
 
     private static Library Lib => App.Library;
 
@@ -82,6 +86,7 @@ public sealed class HistoryWindow : Window
             if (e.Key == Key.Enter) OpenChosen();
             else if (e.Key == Key.Delete) DeleteChosen();
             else if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control && !_trash) CopyChosen();
+            else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.None && !_trash) StarChosen();
             else e.Handled = false;
         };
         PreviewKeyDown += (_, e) =>
@@ -100,7 +105,7 @@ public sealed class HistoryWindow : Window
         foot.Children.Add(_actions.At(Dock.Right));
         foot.Children.Add(_info);
         var root = new DockPanel();
-        root.Children.Add(top.At(Dock.Top));
+        root.Children.Add(Ui.Down(top, _kinds).At(Dock.Top));
         root.Children.Add(new Border { BorderThickness = new(0, 1, 0, 0), Child = foot }.Res(Border.BorderBrushProperty, "Line1").At(Dock.Bottom));
         root.Children.Add(new Border { BorderThickness = new(0, 1, 0, 0), Child = new Grid { Children = { _list, _empty } } }.Res(Border.BorderBrushProperty, "Line1").Res(Border.BackgroundProperty, "Side1"));
         Content = root;
@@ -146,6 +151,13 @@ public sealed class HistoryWindow : Window
         _tabs.Child = n > 0 || _trash || App.Settings.TrashMode == "own"
             ? Ui.Segments([(false, L.T("Aufnahmen", "Captures")), (true, L.T("Papierkorb", "Recycle bin") + (n > 0 ? $" ({n})" : ""))], _trash, v => Dispatcher.BeginInvoke(() => Go(v)))
             : null;
+        var stars = Lib.Entries.Count(e => e.Favorite);
+        _kinds.Visibility = _trash ? Visibility.Collapsed : Visibility.Visible;
+        _kinds.Child = Ui.Segments([(Kind.All, L.T("Alle", "All")), (Kind.Pictures, L.T("Bilder", "Images")), (Kind.Films, "Videos"), (Kind.Favorites, L.T("Favoriten", "Favourites") + (stars > 0 ? $" ({stars})" : ""))], _kind, v => Dispatcher.BeginInvoke(() =>
+        {
+            _kind = v;
+            Fill();
+        }));
     }
 
     private void Fill(bool keep = false)
@@ -160,10 +172,11 @@ public sealed class HistoryWindow : Window
             var hit = Library.Search(Lib.Trash.Select(t => t.Entry), q).ToHashSet();
             _all = [.. Lib.Trash.Where(t => hit.Contains(t.Entry)).OrderByDescending(t => t.Deleted)];
         }
-        else _all = [.. Library.Search(Lib.Entries, q)];
+        else _all = [.. Library.Search(Lib.Entries, q).Where(e => _kind switch { Kind.Pictures => !Video.Film.Is(e.Path), Kind.Films => Video.Film.Is(e.Path), Kind.Favorites => e.Favorite, _ => true })];
         if (keep && _all.SequenceEqual(before))
         {
-            ShowActions(); // nur Text dazugekommen: die Bilder nicht neu laden
+            ShowActions(); // nur Text oder ein Stern dazugekommen: die Bilder nicht neu laden
+            foreach (TileItem i in _list.Items) Mark(i);
             return;
         }
         var focus = keep && _list.IsKeyboardFocusWithin ? Math.Max(0, _list.SelectedIndex) : -1;
@@ -202,6 +215,8 @@ public sealed class HistoryWindow : Window
         _empty.Visibility = _all.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (_all.Count > 0) return;
         var (glyph, title, text) = q.Length > 0 ? ("\uE721", L.T("Nichts gefunden", "Nothing found"), L.T("Probier ein kürzeres oder anderes Wort.", "Try a shorter or different word."))
+            : !_trash && _kind == Kind.Favorites ? ("\uE734", L.T("Noch keine Favoriten", "No favourites yet"), L.T("Aufnahme anklicken und F drücken. Das Aufräumen löscht sie dann nie.", "Click a capture and press F. Automatic cleanup then never deletes it."))
+            : !_trash && _kind != Kind.All && Lib.Entries.Count > 0 ? (_kind == Kind.Films ? "\uE714" : "\uE91B", _kind == Kind.Films ? L.T("Keine Videos im Verlauf", "No videos in the history") : L.T("Keine Bilder im Verlauf", "No images in the history"), "")
             : _trash ? ("\uE74D", L.T("Der Papierkorb ist leer", "The recycle bin is empty"), "")
             : !App.Settings.KeepHistory ? ("\uE81C", L.T("Der Verlauf ist abgeschaltet", "History is turned off"), L.T("Einschalten kannst du ihn unter Einstellungen › Verlauf.", "Turn it on under Settings › History."))
             : ("\uE81C", L.T("Noch keine Aufnahmen", "No captures yet"), L.T("Was du speicherst, erscheint hier.", "Whatever you save appears here."));
@@ -255,7 +270,7 @@ public sealed class HistoryWindow : Window
         var e = x as Entry ?? ((Trashed)x).Entry;
         var i = new TileItem(gone => Body(x, e, query, gone)) { Tag = x, Style = Ui.Style("Tile"), Width = 214, Margin = new(4), Padding = new(9), HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Top };
         if (x is Entry) Draggable(i);
-        System.Windows.Automation.AutomationProperties.SetName(i, e.Name + ", " + When(x));
+        Mark(i);
         i.PreviewMouseRightButtonDown += (_, _) =>
         {
             if (!i.IsSelected)
@@ -269,6 +284,14 @@ public sealed class HistoryWindow : Window
         return i;
     }
 
+    /// <summary>Stern auf der Karte und im Namen für Bildschirmleser.</summary>
+    private static void Mark(TileItem i)
+    {
+        var on = i.Tag is Entry { Favorite: true };
+        System.Windows.Automation.AutomationProperties.SetName(i, (i.Tag as Entry ?? ((Trashed)i.Tag).Entry).Name + ", " + When(i.Tag) + (on ? L.T(", Favorit", ", favourite") : ""));
+        if (i.Content is StackPanel { Children: [Grid { Children: [_, _, var star] }, ..] }) star.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private static string When(object x) => x is Trashed d ? Rest(d) : Day(((Entry)x).Time) + (((Entry)x).Own ? L.T("  ·  nicht gespeichert", "  ·  not saved") : "");
 
     private StackPanel Body(object x, Entry e, string query, CancellationToken gone)
@@ -277,7 +300,8 @@ public sealed class HistoryWindow : Window
         var pic = new Border { Height = 124, CornerRadius = new(7), ClipToBounds = true }.Res(Border.BackgroundProperty, "Field1");
         var name = new TextBlock { Text = e.Name, Style = Ui.Style("Title"), FontSize = 12.5, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new(0, 8, 0, 0) };
         var badge = new Border();
-        var body = Ui.Down(new Grid { Children = { pic, badge } }, name, One(When(x)));
+        var star = new Border { Width = 26, Height = 26, CornerRadius = new(13), Child = Ui.Glyph("\uE735", 12).With(g => g.Foreground = Brushes.White), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new(6), Visibility = x is Entry { Favorite: true } ? Visibility.Visible : Visibility.Collapsed }.Res(Border.BackgroundProperty, "Accent1");
+        var body = Ui.Down(new Grid { Children = { pic, badge, star } }, name, One(When(x)));
         if (query.Length > 0 && Library.Snippet(e, query) is { } s) body.Children.Add(One(L.T($"„{s}“", $"“{s}”")));
         if (Video.Film.Is(file))
         {
@@ -408,9 +432,16 @@ public sealed class HistoryWindow : Window
             if (Chosen<Entry>() is [{ Text.Length: > 0 } e]) list.Add(("\uE8D2", L.T("Text kopieren", "Copy text"), null, async () => await Targets.SetClipboard(new DataObject(DataFormats.UnicodeText, e.Text.ReplaceLineEndings()))));
             if (Chosen<Entry>() is [{ Own: false } f]) list.Add(("\uE838", L.T("Im Ordner zeigen", "Show in folder"), null, () => App.Reveal(f.Path)));
         }
+        list.Add(Chosen<Entry>().All(e => e.Favorite) ? ("\uE8D9", L.T("Kein Favorit mehr", "Remove favourite"), "F", StarChosen) : ("\uE734", L.T("Favorit", "Favourite"), "F", StarChosen));
         list.Add(("\uE711", L.T("Nur aus dem Verlauf", "Only from history"), null, ForgetChosen));
         list.Add(("\uE74D", L.T("Löschen", "Delete"), L.T("Entf", "Del"), DeleteChosen));
         return [.. list];
+    }
+
+    private void StarChosen()
+    {
+        var list = Chosen<Entry>();
+        if (list.Count > 0) Lib.Star(list, !list.All(e => e.Favorite));
     }
 
     private void ForgetChosen()
@@ -501,6 +532,11 @@ public sealed class HistoryWindow : Window
 
     /// <summary>Für Bilder und Tests.</summary>
     internal ListBox List => _list;
+    internal void Show(string kind)
+    {
+        _kind = Enum.Parse<Kind>(kind);
+        Go(false);
+    }
     internal void Find(string text)
     {
         _search.Text = text;

@@ -81,6 +81,67 @@ public class LibraryTests
     });
 
     [Fact]
+    public void FavoritenBleibenBeimAufraeumen() => With((dir, lib) =>
+    {
+        var old = Put(dir, lib, "alt.png", 500);
+        var copy = Put(dir, lib, "kopie.png", 400, own: true);
+        Put(dir, lib, "weg.png", 300);
+        lib.Star([old, copy], true);
+        for (var i = 0; i < 3; i++) Put(dir, lib, $"neu{i}.png", i);
+        Assert.Equal(["weg.png"], lib.Expired(90, Now).Result.Select(e => e.Name));
+        lib.Clean(new Settings { HistoryDays = 90, DeleteOldFiles = true, HistoryMax = 2 }, Now).Wait();
+        Assert.Equal(["neu0.png", "neu1.png", "Titel kopie.png", "alt.png"], lib.Entries.Select(e => e.Name)); // Favoriten zählen bei der Höchstzahl nicht mit
+        Assert.True(File.Exists(old.Path) && File.Exists(copy.Path));
+        Assert.Equal(2, Again(dir).Entries.Count(e => e.Favorite));
+
+        // Unter demselben Namen neu gespeichert bleibt er Favorit; von Hand löschen und zurückholen auch
+        old = lib.Add(old.Path, "neu gespeichert", Now, 10, 10);
+        Assert.True(old.Favorite);
+        lib.Delete([old], "own").Wait();
+        Assert.True(lib.Restore(Assert.Single(lib.Trash, t => t.Entry == old)).Result && old.Favorite);
+        lib.Star([old, copy], false);
+        lib.Clean(new Settings { HistoryDays = 90, HistoryMax = 2 }, Now).Wait();
+        Assert.False(File.Exists(copy.Path));
+        Assert.DoesNotContain("Favorite", File.ReadAllText(Path.Combine(dir, "daten", "verlauf.json")));
+    });
+
+    [Fact]
+    public void FilterUndSternImFenster() => With((dir, lib) =>
+    {
+        var had = App.Library;
+        App.Library = lib;
+        try
+        {
+            foreach (var n in new[] { "a.png", "b.mp4", "c.jpg", "d.gif" }) Put(dir, lib, n, 1);
+            var w = new HistoryWindow { Left = -4000, WindowStartupLocation = System.Windows.WindowStartupLocation.Manual, ShowActivated = false };
+            string[] Names() => [.. w.List.Items.Cast<System.Windows.Controls.ListBoxItem>().Select(i => Path.GetFileName(((Entry)i.Tag).Path)).Order()];
+            w.Show();
+            w.Show("Films");
+            Assert.Equal(["b.mp4"], Names());
+            w.Show("Pictures");
+            Assert.Equal(["a.png", "c.jpg", "d.gif"], Names());
+            w.Show("Favorites");
+            Assert.Empty(Names());
+            w.Show("All");
+            LiveTests.Pump(() => false, 200);
+            var card = w.List.Items.Cast<TileItem>().First(i => ((Entry)i.Tag).Path.EndsWith("c.jpg"));
+            card.IsSelected = true;
+            card.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, System.Windows.PresentationSource.FromVisual(card), 0, System.Windows.Input.Key.F) { RoutedEvent = System.Windows.Input.Keyboard.KeyDownEvent });
+            LiveTests.Pump(() => false, 200);
+            Assert.EndsWith("c.jpg", Assert.Single(lib.Entries, e => e.Favorite).Path);
+            Assert.Same(card, w.List.Items.Cast<TileItem>().First(i => i.Tag == card.Tag)); // nur der Stern kommt dazu, die Karte bleibt
+            Assert.True(card.Content is System.Windows.Controls.StackPanel { Children: [System.Windows.Controls.Grid { Children: [_, _, { Visibility: System.Windows.Visibility.Visible }] }, ..] });
+            w.Show("Favorites");
+            Assert.Equal(["c.jpg"], Names());
+            w.Close();
+        }
+        finally
+        {
+            App.Library = had;
+        }
+    });
+
+    [Fact]
     public void PapierkorbHinUndZurueck() => With((dir, lib) =>
     {
         var e = Put(dir, lib, "a.png", 1);

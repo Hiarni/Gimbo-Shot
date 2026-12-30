@@ -384,7 +384,7 @@ public sealed class SettingsWindow : Window
                 S.KeepHistory = v;
                 Again("history");
             })),
-            !S.KeepHistory ? null : Ui.Row("\uE787", L.T("Einträge behalten", "Keep entries"), L.T("Danach verschwinden sie aus dem Verlauf, gespeicherte Bilder bleiben im Ordner", "After that they leave the history, saved images stay in their folder"), Days(S.HistoryDays, 90, L.T("Immer", "Forever"), async v =>
+            !S.KeepHistory ? null : Ui.Row("\uE787", L.T("Einträge behalten", "Keep entries"), L.T("Danach verschwinden sie aus dem Verlauf, gespeicherte Bilder bleiben im Ordner. Favoriten bleiben immer", "After that they leave the history, saved images stay in their folder. Favourites always stay"), Days(S.HistoryDays, 90, L.T("Immer", "Forever"), async v =>
             {
                 // Das Ja galt für die alte Frist: trifft die neue mehr Dateien, schaltet sich das Löschen ab und fragt beim Einschalten neu
                 var more = v > 0 && S.DeleteOldFiles ? (await lib.Expired(v, DateTime.Now)).Count - (await lib.Expired(S.HistoryDays, DateTime.Now)).Count : 0;
@@ -392,7 +392,7 @@ public sealed class SettingsWindow : Window
                 if (v == 0 || more > 0) S.DeleteOldFiles = false;
                 S.HistoryDays = v;
             })),
-            !S.KeepHistory ? null : Ui.Row("\uE8FD", L.T("Höchstens", "At most"), L.T("Die ältesten Einträge fallen heraus", "The oldest entries drop out"), Ui.Number(10, 5000, S.HistoryMax, L.T("Einträge", "entries"), v => S.HistoryMax = v)),
+            !S.KeepHistory ? null : Ui.Row("\uE8FD", L.T("Höchstens", "At most"), L.T("Die ältesten Einträge fallen heraus, Favoriten zählen nicht mit", "The oldest entries drop out, favourites don't count"), Ui.Number(10, 5000, S.HistoryMax, L.T("Einträge", "entries"), v => S.HistoryMax = v)),
             !S.KeepHistory ? null : Ui.Row("\uE721", L.T("Text im Bild durchsuchbar", "Search text in images"), lib.NoReader ? L.T("In Windows ist keine Texterkennung installiert", "Windows has no text recognition installed") : L.T("Gelesen wird nur auf deinem PC. Aus löscht den gelesenen Text", "Read on your PC only. Turning it off deletes the text"), Sw(S.SearchText, v =>
             {
                 S.SearchText = v;

@@ -231,10 +231,11 @@ public partial class App : Application
     public static void Remember(Shot shot, string path)
     {
         var s = Settings;
+        var favorite = shot.Kept?.Entry.Favorite == true;
         _ = Library.Release(shot);
         if (s.KeepHistory)
         {
-            Library.Add(path, shot.Title, shot.Time, shot.Image.PixelWidth, shot.Image.PixelHeight);
+            Library.Add(path, shot.Title, shot.Time, shot.Image.PixelWidth, shot.Image.PixelHeight, favorite: favorite);
             ReadSoon();
         }
         s.Save();
