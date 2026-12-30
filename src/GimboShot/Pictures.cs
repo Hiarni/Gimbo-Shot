@@ -197,7 +197,9 @@ internal static class Pictures
         lib.Delete(lib.Entries.TakeLast(2), "own");
         var read = lib.ReadTexts();
         while (!read.IsCompleted) Settle();
+        lib.Star([lib.Entries[1]], true);
         ShootSlow(new HistoryWindow { Width = 960, Height = 640 }, to("verlauf"));
+        ShootSlow(new HistoryWindow { Width = 620, Height = 520 }, to("verlauf-gewaehlt"), w => ((System.Windows.Controls.ListBoxItem)w.List.Items[1]!).IsSelected = true); // schmalstes Fenster: die Knöpfe müssen Platz haben
         ShootSlow(new HistoryWindow { Width = 960, Height = 640 }, to("verlauf-suche"), w => w.Find(L.T("Regenjacke", "Rain jacket")));
         ShootSlow(new HistoryWindow(true) { Width = 960, Height = 440 }, to("papierkorb"), w => ((System.Windows.Controls.ListBoxItem)w.List.Items[0]!).IsSelected = true);
 
