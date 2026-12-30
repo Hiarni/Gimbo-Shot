@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Net;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows;
 
 namespace GimboShot.Output;
@@ -27,10 +29,15 @@ public static class Tables
         var table = rows.Select(r =>
         {
             var cells = Enumerable.Range(0, edges.Count + 1).Select(_ => new StringBuilder()).ToArray();
-            var title = !wide.Contains(r);
+            // Jede Zeile hat ihre Lücke woanders in dem freien Streifen: ein langer Name reicht weiter hinüber als ein kurzer
+            var gaps = r.Zip(r.Skip(1), (a, b) => (From: a.Box.Right, To: b.Box.Left)).Where(g => g.To - g.From >= high * 0.6).ToList();
+            var mine = edges.Select(e => gaps.Where(g => g.From < e.To && g.To > e.From).OrderByDescending(g => g.To - g.From).Select(g => ((double, double)?)g).FirstOrDefault()).ToList();
+            var title = mine.All(g => g == null); // durchgehender Text: ganz in die Spalte, in der er beginnt
+            var split = edges.Select((e, i) => mine[i] is var (f, t) ? (f + t) / 2 : (e.From + e.To) / 2).ToList();
             foreach (var w in r)
             {
-                var c = cells[edges.Count(e => e < (title ? r[0] : w).Box.Left + (title ? r[0] : w).Box.Width / 2)];
+                var at = (title ? r[0] : w).Box;
+                var c = cells[split.Count(x => x < at.Left + at.Width / 2)];
                 if (c.Length > 0) c.Append(' ');
                 c.Append(w.Text.Trim('|', '¦'));
             }
@@ -54,12 +61,12 @@ public static class Tables
         static double Mid(Word w) => w.Box.Top + w.Box.Height / 2;
     }
 
-    /// <summary>Mitten der freien Streifen. Bei langen Tabellen darf jede zehnte Zeile hineinragen.</summary>
-    private static List<double> Edges(List<List<Word>> rows, double least)
+    /// <summary>Die freien Streifen. Bei langen Tabellen darf jede zehnte Zeile hineinragen.</summary>
+    private static List<(double From, double To)> Edges(List<List<Word>> rows, double least)
     {
         var steps = rows.SelectMany(r => r).SelectMany(w => new[] { (X: w.Box.Left, Step: 1), (X: w.Box.Right, Step: -1) }).OrderBy(s => s.X).ThenByDescending(s => s.Step).ToList();
         int over = 0, allowed = rows.Count / 10;
-        var edges = new List<double>();
+        var edges = new List<(double From, double To)>();
         double? free = null; // beginnt links erst nach dem ersten Wort
         foreach (var (x, step) in steps)
         {
@@ -68,7 +75,7 @@ public static class Tables
             if (before > allowed && over <= allowed) free = x;
             else if (before <= allowed && over > allowed)
             {
-                if (free is { } f && x - f >= least) edges.Add((f + x) / 2);
+                if (free is { } f && x - f >= least) edges.Add((f, x));
                 free = null;
             }
         }
@@ -84,13 +91,15 @@ public static class Tables
         return d;
     }
 
-    internal static string Html(string[][] table)
+    /// <param name="region">Wie Excel Zahlen liest; sonst die Einstellung von Windows.</param>
+    internal static string Html(string[][] table, CultureInfo? region = null)
     {
+        var number = Number((region ?? CultureInfo.CurrentCulture).NumberFormat);
         var body = new StringBuilder("<table>");
         foreach (var r in table)
         {
             body.Append("<tr>");
-            foreach (var c in r) body.Append(Literal(c) ? "<td style=\"mso-number-format:'\\@'\">" : "<td>").Append(WebUtility.HtmlEncode(c)).Append("</td>");
+            foreach (var c in r) body.Append(Literal(c, number) ? "<td style=\"mso-number-format:'\\@'\">" : "<td>").Append(WebUtility.HtmlEncode(c)).Append("</td>");
             body.Append("</tr>");
         }
         body.Append("</table>");
@@ -100,6 +109,13 @@ public static class Tables
         return string.Format(head, start, to + close.Length, from, to) + open + body + close;
     }
 
-    /// <summary>Soll Text bleiben: Excel machte aus 0049 sonst 49, aus langen Nummern 1,2E+15 und aus „=…“ eine Formel.</summary>
-    private static bool Literal(string s) => s.Length > 1 && (s[0] == '=' || s[0] is '+' or '@' || s[0] == '0' && s.All(char.IsDigit) || s.Count(char.IsDigit) > 15 && !s.Any(char.IsLetter));
+    /// <summary>Eindeutig eine Zahl oder ein Betrag, so geschrieben wie hier üblich.</summary>
+    private static Regex Number(NumberFormatInfo f)
+    {
+        string dot = Regex.Escape(f.NumberDecimalSeparator), group = string.IsNullOrWhiteSpace(f.NumberGroupSeparator) ? @"\s" : Regex.Escape(f.NumberGroupSeparator);
+        return new($@"^[€$£]?\s?-?(?:0|[1-9]\d*|[1-9]\d{{0,2}}(?:{group}\d{{3}})+)(?:{dot}\d+)?\s?[€$£%]?$", RegexOptions.CultureInvariant);
+    }
+
+    /// <summary>Soll Text bleiben: Excel machte aus 0049 sonst 49, aus 1-2 ein Datum, aus 12E5 eine Million, aus langen Nummern 1,2E+15 und aus „=…“ eine Formel.</summary>
+    private static bool Literal(string s, Regex number) => s.Length > 0 && (s[0] is '=' or '+' or '-' or '@' || s.Any(char.IsDigit)) && (!number.IsMatch(s) || s.Count(char.IsDigit) > 15);
 }

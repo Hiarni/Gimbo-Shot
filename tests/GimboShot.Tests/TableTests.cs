@@ -29,6 +29,27 @@ public class TableTests
         Flat(Tables.From(Lay("Unterkunft im Vergleich für den Sommer@0", "Hütte@0 / 96@200", "Hotel@0 / 190@190"))));
 
     [Fact]
+    public void EngeZeileBleibtZweiZellen() => Assert.Equal("Zelt|42\nHotel|190\nHaus|9\nFerienwohnung|150",
+        Flat(Tables.From(Lay("Zelt@0 / 42@210", "Hotel@0 / 190@210", "Haus@0 / 9@210", "Ferienwohnung@78 / 150@222"))));
+
+    [Theory]
+    [InlineData("12,50", "de-AT", false)]
+    [InlineData("-5", "de-AT", false)]
+    [InlineData("1.234,56 €", "de-DE", false)]
+    [InlineData("96 €", "de-AT", false)]
+    [InlineData("0", "de-AT", false)]
+    [InlineData("Hütte", "de-AT", false)]
+    [InlineData("12.50", "en-US", false)]
+    [InlineData("1.2", "de-DE", true)] // wäre der 1. Februar
+    [InlineData("1-2", "de-AT", true)]
+    [InlineData("3/4", "en-US", true)]
+    [InlineData("12E5", "de-AT", true)]
+    [InlineData("-Rabatt", "de-AT", true)]
+    [InlineData("28.12.2026", "de-AT", true)]
+    [InlineData("0049", "de-AT", true)]
+    public void ExcelVerfaelschtNichts(string cell, string region, bool text) => Assert.Equal(text, Tables.Html([[cell]], System.Globalization.CultureInfo.GetCultureInfo(region)).Contains("mso-number-format"));
+
+    [Fact]
     public void FliesstextIstKeineTabelle() => Assert.Null(Tables.From(Lay("Zug bis zur Endstation danach@0", "zehn Minuten zu Fuß und dann@0", "links bis zum See hinunter@0")));
 
     [Fact]
@@ -37,7 +58,7 @@ public class TableTests
     [Fact]
     public void HtmlMitRichtigenStellen()
     {
-        var html = Tables.Html([["Größe <m>", "0049"], ["=1+1", "12,50"], ["1234 5678 9012 3456", "-3"]]);
+        var html = Tables.Html([["Größe <m>", "0049"], ["=1+1", "12,50"], ["1234 5678 9012 3456", "-3"]], System.Globalization.CultureInfo.GetCultureInfo("de-AT"));
         var bytes = Encoding.UTF8.GetBytes(html);
         int N(string name) => int.Parse(html[(html.IndexOf(name + ":") + name.Length + 1)..][..10]);
         string Part(int from, int to) => Encoding.UTF8.GetString(bytes[from..to]);
@@ -141,6 +162,23 @@ public class TableTests
         Ui.Answer = _ => throw new InvalidOperationException("nochmals gefragt");
         Assert.True(Wait(Targets.Run("clip", new Shot(w.Doc.Flatten(), "x"), w)));
         Assert.Single(copied);
+    });
+
+    /// <summary>Beim Lesen zugeschnitten: geschwärzt wird, wo die Nummer jetzt steht, nicht wo sie war.</summary>
+    [Fact]
+    public void SchwaerzenNachDemZuschneiden() => Aside((copied, _) =>
+    {
+        var shot = new Shot(Draw(620, (20, 40, "Rechnung vom Freitag"), (20, 200, "Konto AT61 1904 3002 3457 3201")), "x");
+        var w = new EditorWindow(shot) { ShowActivated = false };
+        w.Show();
+        LiveTests.Pump(() => w.IsLoaded);
+        Ui.Answer = _ => 0;
+        var run = Targets.Run("clip", new Shot(w.Doc.Flatten(), "x"), w);
+        w.Doc.Crop(new(0, 150, w.Doc.Width, w.Doc.Height - 150)); // schneller als das Lesen
+        LiveTests.Pump(() => run.IsCompleted, 20000);
+        Assert.Empty(copied);
+        var text = string.Join(' ', Wait(Reader.Lines(w.Doc.Flatten())).SelectMany(l => l).Select(x => x.Text));
+        Assert.True(text.Contains("Kon") && !text.Contains("3457") && !text.Contains("AT61"), text);
     });
 
     [Theory]

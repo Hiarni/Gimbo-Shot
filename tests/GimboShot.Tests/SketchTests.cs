@@ -85,6 +85,37 @@ public class SketchTests
         Assert.True(Wpf.At(Seen(s), 290, 285).G > 240);
     });
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr h, uint which);
+
+    /// <summary>Beim Aufnehmen des ganzen Bildschirms liegt die Leiste im Bereich: verdeckt, ginge der Stift nie wieder aus.</summary>
+    [Fact]
+    public void LeisteBleibtUeberDerZeichenflaeche() => Wpf.Do(() =>
+    {
+        var old = TrayPane.Offscreen;
+        TrayPane.Offscreen = true;
+        var bar = new VideoBar(new(-20000, -20000, 800, 600), "");
+        try
+        {
+            bar.Show();
+            LiveTests.Pump(() => bar.IsLoaded);
+            for (var i = 0; i < 2; i++)
+            {
+                bar.ShowForPicture(TimeSpan.FromSeconds(5), pen: true);
+                LiveTests.Pump(() => bar.Sketched!.IsLoaded);
+                LiveTests.Pump(() => false, 200);
+                var (over, h) = (false, new WindowInteropHelper(bar.Sketched!).Handle);
+                while ((h = GetWindow(h, 3 /* GW_HWNDPREV: das darüber */)) != 0) over |= h == new WindowInteropHelper(bar).Handle;
+                Assert.True(over, "die Leiste liegt unter der Zeichenfläche");
+                bar.Draw(false);
+            }
+        }
+        finally
+        {
+            bar.CloseOnce();
+            TrayPane.Offscreen = old;
+        }
+    });
+
     [Fact]
     public void KlicksGehenNurOhneStiftHindurch() => With(s =>
     {

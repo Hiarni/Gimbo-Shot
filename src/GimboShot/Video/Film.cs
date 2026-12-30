@@ -173,7 +173,7 @@ public sealed partial record Film(string File, double Length, int Width, int Hei
             {
                 var p = await Piece(from, length, veils, stop, rate, zoom).ConfigureAwait(false);
                 source.AddRange(p.Source);
-                graph.Append($"[{n++}:v:0]{p.Filter}setsar=1[v{k}];");
+                graph.Append($"[{n++}:v:0]{p.Filter.Replace("[veil", $"[p{k}veil")}setsar=1[v{k}];"); // Namen dürfen sich nicht wiederholen, sonst deckte die Verpixelung eines Stücks ein anderes
                 ends.Append($"[v{k}]");
                 from = p.From;
             }

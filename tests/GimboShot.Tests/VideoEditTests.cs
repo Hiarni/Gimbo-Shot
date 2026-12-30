@@ -64,6 +64,33 @@ public class VideoEditTests
         Assert.Empty(Directory.GetFiles(dir, ".*"));
     });
 
+    /// <summary>Verpixeltes bleibt es in jedem Stück, und nur dort und dann, wo es soll.</summary>
+    [Theory]
+    [InlineData("b.mp4")]
+    [InlineData("b.gif")]
+    public Task VerpixeltUeberSchnitteHinweg(string name) => With(async dir =>
+    {
+        var src = Path.Combine(dir, "a.mp4");
+        await Ffmpeg.Run(["-y", "-f", "lavfi", "-i", "color=black:s=640x400:r=30:d=6,geq=lum='if(mod(floor(X/2),2),235,16)':cb=128:cr=128", "-pix_fmt", "yuv420p", .. Ffmpeg.Encoder(null, "high"), src]);
+        var f = await Film.Open(src);
+        List<Veil> veils = [new(new(0, 0, 0.4, 0.4), 0, 6), new(new(0.6, 0.6, 0.4, 0.4), 2.5, 3.5)];
+        var got = await Film.Open(await f.Save(Path.Combine(dir, name), new(name.EndsWith("gif"), 0, 6, "high", 640, 15, veils, [new(1, 2), new(4, 5)])));
+        Assert.InRange(got.Length, 3.95, 4.15);
+        async Task<bool> Clear(double at, int x, int y)
+        {
+            var b = await got.Frame(at);
+            var v = Enumerable.Range(x, 24).Select(i => (int)Wpf.At(b, i, y).G).ToList();
+            return v.Max() - v.Min() > 60;
+        }
+        foreach (var at in new[] { 0.5, 1.2, 1.95, 2.8, 3.5 })
+        {
+            var second = at + (at >= 3 ? 2 : at >= 1 ? 1 : 0); // Zeit im Original
+            Assert.False(await Clear(at, 60, 60), $"erste Stelle bei {at}");
+            Assert.True(await Clear(at, 400, 60), $"daneben bei {at}");
+            Assert.True(await Clear(at, 500, 320) == second is < 2.4 or > 3.6, $"zweite Stelle bei {at}");
+        }
+    });
+
     [Fact]
     public Task AllesAusgeschnitten() => With(async dir =>
     {
@@ -245,7 +272,17 @@ public class VideoEditTests
             w.Seek(1);
             w.CutTime(false);
             Assert.Equal(new Cut(0, 1), w.Cuts[0]);
-            w.RemoveChosen();
+            // Ganz am Rand bleibt es ein Stück, statt unbemerkt zu verschwinden
+            w.Seek(4);
+            w.CutTime(true);
+            Assert.Equal(new Cut(3, 4), w.Cuts[0]);
+            w.Seek(0);
+            w.CutTime(false);
+            Assert.Equal(new Cut(0, 1), w.Cuts[0]);
+            w.PlayForTest();
+            Assert.True(w.Playing);
+            w.Whole(); // sonst liefe es ohne das alte Stück weiter
+            Assert.False(w.Playing);
             Assert.Empty(w.Cuts);
             Assert.False(w.Unsaved);
             // Auf der Zeitleiste anklicken und am Rand ziehen

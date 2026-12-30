@@ -12,19 +12,18 @@ internal static class Guard
     public static async Task<Answer> Ask(Shot shot, bool mail, Window? owner)
     {
         if (App.Settings.WarnBefore == "off" || App.Settings.WarnBefore == "mail" && !mail || !Reader.Available) return Answer.Go;
-        List<Finding> all;
+        List<Finding> found;
+        var editor = owner as EditorWindow;
+        var (picture, revision) = (editor?.Doc.Image, editor?.Doc.Revision);
         try
         {
-            // Zweifach genügt für Ziffern und ist bei einem ganzen Bildschirm mehrmals so schnell; neben der Oberfläche, denn kopiert wird ständig
-            var image = shot.Image;
-            all = Secrets.In(image.IsFrozen ? await Task.Run(() => Reader.Lines(image, 2)) : await Reader.Lines(image, 2));
+            found = await Find(shot.Image);
         }
         catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException or OutOfMemoryException)
         {
             App.Log(e); // am Lesen soll das Weitergeben nicht scheitern
             return Answer.Go;
         }
-        var found = all.Where(Secrets.Grave).ToList();
         if (found.Count == 0) return Answer.Go;
         await Capture.Overlay.Gone();
         var kinds = found.Select(f => f.Kind).Distinct().ToList();
@@ -36,15 +35,45 @@ internal static class Guard
         switch (Ui.Ask(owner is { IsLoaded: true } ? owner : null, title, text, L.T("Schwärzen", "Black out"), mail ? L.T("Trotzdem senden", "Send anyway") : L.T("Trotzdem kopieren", "Copy anyway"), L.T("Abbrechen", "Cancel")))
         {
             case 0:
-                var w = owner as EditorWindow;
-                if (w == null) (w = new EditorWindow(shot)).Show();
-                w.Cover(found);
+                if (editor is not { IsLoaded: true }) // auch wenn er inzwischen geschlossen wurde
+                {
+                    editor = new EditorWindow(shot);
+                    editor.Show();
+                    editor.Cover(found);
+                }
+                else if (editor.Doc.Image != picture || editor.Doc.Revision != revision) await Again(editor);
+                else editor.Cover(found);
                 return Answer.Cover;
             case 1:
                 return Answer.Go;
             default:
                 return Answer.Stop;
         }
+    }
+
+    /// <summary>Zweifach genügt für Ziffern und ist bei einem ganzen Bildschirm mehrmals so schnell; neben der Oberfläche, denn kopiert wird ständig.</summary>
+    private static async Task<List<Finding>> Find(System.Windows.Media.Imaging.BitmapSource image) =>
+        [.. Secrets.In(image.IsFrozen ? await Task.Run(() => Reader.Lines(image, 2)) : await Reader.Lines(image, 2)).Where(Secrets.Grave)];
+
+    /// <summary>Während des Lesens wurde weitergearbeitet, etwa zugeschnitten: die alten Stellen lägen daneben und täuschten Sicherheit vor.</summary>
+    private static async Task Again(EditorWindow w)
+    {
+        List<Finding> found = [];
+        w.IsEnabled = false;
+        try
+        {
+            found = await Find(w.Doc.Flatten());
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException or OutOfMemoryException)
+        {
+            App.Log(e);
+        }
+        finally
+        {
+            w.IsEnabled = true;
+        }
+        if (found.Count > 0) w.Cover(found);
+        else Ui.Ask(w, L.T("Nichts geschwärzt", "Nothing blacked out"), L.T("Das Bild wurde inzwischen geändert, die Stelle ist darauf nicht mehr zu finden. Bitte sieh selbst nach.", "The picture has changed in the meantime and the place can't be found on it any more. Please check for yourself."), "OK");
     }
 
     /// <summary>Anfang und Ende genügen zum Wiedererkennen; die Meldung selbst soll nichts verraten.</summary>

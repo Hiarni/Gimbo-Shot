@@ -203,7 +203,9 @@ public sealed class VideoWindow : Window
     {
         if (_cut is not { } c) return;
         var (at, length) = (_bar.At, c.To - c.From);
-        Put(start ? new(at, c.To > at + 0.05 ? c.To : Math.Min(_clip.Length, at + length)) : new(c.From < at - 0.05 ? c.From : Math.Max(0, at - length), at));
+        var last = Math.Max(0, _clip.Length - length); // am Rand bleibt es so lang, wie es war: ein leeres Stück höbe den Schnitt unbemerkt auf
+        if (start) Put(c.To > at + 0.05 ? c with { From = at } : new(Math.Min(at, last), Math.Min(at, last) + length));
+        else Put(c.From < at - 0.05 ? c with { To = at } : new(Math.Max(0, at - length), Math.Max(0, at - length) + length));
     }
 
     /// <summary>Das Ausgewählte wieder weg: der Schnitt oder der Zoom an dieser Stelle.</summary>
@@ -245,8 +247,9 @@ public sealed class VideoWindow : Window
         Watch(ShowStill(_bar.At)); // herangeholt braucht es mehr Bildpunkte
     }
 
-    private void Whole()
+    internal void Whole()
     {
+        if (_playing) Stop(null); // liefe sonst ohne die alten Stücke weiter
         _cuts.Clear();
         _cut = null;
         Tools();
@@ -641,6 +644,8 @@ public sealed class VideoWindow : Window
     internal IReadOnlyList<Cut> Cuts => _cuts;
     internal IReadOnlyList<Click> Clicks => _clicks;
     internal bool ZoomActive => Zooming;
+    internal bool Playing => _playing;
+    internal void PlayForTest() => Play();
     internal Transform Moved => _still.RenderTransform;
     internal string Row => string.Join(" | ", _veilRow.Children.OfType<FrameworkElement>().Select(e => e is TextBlock t ? t.Text : System.Windows.Automation.AutomationProperties.GetName(e)));
     internal void KnowClicks(IEnumerable<Click> all)

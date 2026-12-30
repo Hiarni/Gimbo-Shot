@@ -32,9 +32,9 @@ internal sealed class Sketch : Window
         _thick = Math.Clamp(Math.Min(area.Width, area.Height) * 0.005, 3, 9);
         _sheet = new() { Width = area.Width, Height = area.Height, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, ClipToBounds = true };
         Content = _sheet;
-        void Fit()
+        void Fit(uint order)
         {
-            Native.SetWindowPos(new WindowInteropHelper(this).Handle, -1, area.X, area.Y, area.Width, area.Height, 0x0010 | 0x0040);
+            Native.SetWindowPos(new WindowInteropHelper(this).Handle, -1, area.X, area.Y, area.Width, area.Height, 0x0010 | 0x0040 | order);
             var k = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformToDevice.M11 ?? 1;
             _sheet.LayoutTransform = new ScaleTransform(1 / k, 1 / k); // eine Einheit = ein Pixel
         }
@@ -43,9 +43,9 @@ internal sealed class Sketch : Window
             var h = new WindowInteropHelper(this).Handle;
             Native.SetWindowLong(h, -20, Native.GetWindowLong(h, -20) | 0x08000000 | 0x80 /* NOACTIVATE, TOOLWINDOW: das Programm darunter behält die Tastatur */);
             Through();
-            Fit();
+            Fit(0);
         };
-        Loaded += (_, _) => Fit();
+        Loaded += (_, _) => Fit(0x0004 /* NOZORDER */); // kommt erst nach Show(): da liegt die Leiste schon darüber, und nur über sie geht der Stift wieder aus
         MouseLeftButtonDown += (_, e) =>
         {
             Press(e.GetPosition(_sheet));
