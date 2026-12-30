@@ -69,13 +69,14 @@ public class ProofTests
     });
 
     /// <summary>Hält die erste Datei fest, die unter dem Ordner auftaucht, so wie ein Virenscanner.</summary>
-    private static Task Scan(string root, string name, int ms) => Task.Factory.StartNew(() =>
+    private static Task Scan(string root, string name, int ms, ManualResetEventSlim holds) => Task.Factory.StartNew(() =>
     {
         for (var end = DateTime.UtcNow.AddSeconds(20); DateTime.UtcNow < end; Thread.Sleep(1))
             try
             {
                 if (Directory.EnumerateFiles(root, name, SearchOption.AllDirectories).FirstOrDefault(f => f.Contains(".tmp-")) is not { } f) continue;
                 using var s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.Read);
+                holds.Set();
                 Thread.Sleep(ms);
                 return;
             }
@@ -83,17 +84,46 @@ public class ProofTests
         Assert.Fail("nichts zum Festhalten gefunden");
     }, TaskCreationOptions.LongRunning);
 
+    /// <summary>Paket, dessen Rest erst zu lesen ist, wenn der Scanner die Datei davor hält: auf einem langsamen Rechner käme er sonst zu spät.</summary>
+    private sealed class Slow(string root, string name, ManualResetEventSlim holds) : MemoryStream
+    {
+        public long Rest = long.MaxValue;
+
+        public override int Read(Span<byte> to)
+        {
+            Await();
+            return base.Read(to);
+        }
+
+        public override int Read(byte[] to, int at, int count)
+        {
+            Await();
+            return base.Read(to, at, count);
+        }
+
+        // Genau bei Rest endet noch die Datei davor. Das Inhaltsverzeichnis steht auch hinten, wird aber gelesen, bevor es die Datei gibt
+        private void Await()
+        {
+            if (Position > Rest && Directory.EnumerateFiles(root, name, SearchOption.AllDirectories).Any()) holds.Wait(20000);
+        }
+    }
+
     [Fact]
     public async Task VirenscannerHaeltDasEntpackenNichtAuf()
     {
         var root = Directory.CreateTempSubdirectory("gimboshot").FullName;
         try
         {
-            var ms = new MemoryStream();
+            using var holds = new ManualResetEventSlim();
+            var ms = new Slow(root, "ffmpeg.exe", holds);
             using (var z = new ZipArchive(ms, ZipArchiveMode.Create, true))
-                foreach (var (n, t) in new[] { ("version.txt", "9.1"), ("ffmpeg.exe", "eins"), ("z.dll", new string('x', 40_000_000)) }) // das Große am Ende lässt dem Scanner Zeit
-                    using (var w = new StreamWriter(z.CreateEntry(n, CompressionLevel.Fastest).Open())) w.Write(t);
-            var scan = Scan(root, "ffmpeg.exe", 1500);
+                foreach (var (n, t) in new[] { ("version.txt", "9.1"), ("ffmpeg.exe", "eins"), ("z.dll", "zwei") })
+                {
+                    if (n == "z.dll") ms.Rest = ms.Length;
+                    using var w = new StreamWriter(z.CreateEntry(n, CompressionLevel.Fastest).Open());
+                    w.Write(t);
+                }
+            var scan = Scan(root, "ffmpeg.exe", 1500, holds);
             var clock = Stopwatch.StartNew();
             var dir = await Task.Run(() => Ffmpeg.Unpack(ms, root));
             Assert.True(clock.ElapsedMilliseconds > 1000, "der Scanner kam zu spät, der Test sagt nichts");
