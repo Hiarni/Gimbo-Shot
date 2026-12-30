@@ -274,6 +274,13 @@ public static class Ui
     public static int Dialog(Window? owner, string title, FrameworkElement body, params string[] buttons)
     {
         var result = -1;
+        Box(owner, title, body, buttons, n => result = n).ShowDialog();
+        return result;
+    }
+
+    /// <summary>Das Fenster zu Dialog, noch nicht gezeigt.</summary>
+    internal static Window Box(Window? owner, string title, FrameworkElement body, string[] buttons, Action<int> pressed)
+    {
         var w = new Window { Owner = owner, Title = "Gimbo Shot", SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize, WindowStartupLocation = owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner, ShowInTaskbar = owner == null, Topmost = owner == null };
         Design.Dress(w);
         var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new(0, 22, 0, 0) };
@@ -282,7 +289,7 @@ public static class Ui
             var n = i;
             var b = Button(null, buttons[i], () =>
             {
-                result = n;
+                pressed(n);
                 w.Close();
             }, i == 0 ? "Primary" : "Btn");
             b.IsDefault = i == 0;
@@ -298,8 +305,7 @@ public static class Ui
         {
             if (e.Key == Key.Escape && Keyboard.FocusedElement is not KeyField { Listening: true }) w.Close();
         };
-        w.ShowDialog();
-        return result;
+        return w;
     }
 }
 

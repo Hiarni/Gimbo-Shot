@@ -26,13 +26,8 @@ internal static class Guard
         }
         if (found.Count == 0) return Answer.Go;
         await Capture.Overlay.Gone();
-        var kinds = found.Select(f => f.Kind).Distinct().ToList();
-        var title = kinds.Count > 1 ? L.T("IBAN und Kartennummer auf dem Bild", "IBAN and card number in the picture") : L.T(Secrets.Name(kinds[0]) + " auf dem Bild", Secrets.Name(kinds[0]) + " in the picture");
-        var what = string.Join(", ", found.Take(3).Select(f => Mask(f.Text))) + (found.Count > 3 ? L.T($" und {found.Count - 3} weitere", $" and {found.Count - 3} more") : "");
-        var one = found.Count == 1;
-        var text = what + (mail ? L.T(one ? " ist lesbar. Trotzdem per E-Mail senden?" : " sind lesbar. Trotzdem per E-Mail senden?", one ? " is readable. Send it by email anyway?" : " are readable. Send them by email anyway?")
-            : L.T(one ? " ist lesbar. Trotzdem kopieren?" : " sind lesbar. Trotzdem kopieren?", one ? " is readable. Copy it anyway?" : " are readable. Copy anyway?"));
-        switch (Ui.Ask(Open(owner) ? owner : null, title, text, L.T("Schwärzen", "Black out"), mail ? L.T("Trotzdem senden", "Send anyway") : L.T("Trotzdem kopieren", "Copy anyway"), L.T("Abbrechen", "Cancel")))
+        var (title, text, buttons) = Message(found, mail);
+        switch (Ui.Ask(Open(owner) ? owner : null, title, text, buttons))
         {
             case 0:
                 if (editor != null && Open(editor) && (editor.Doc.Image == picture && editor.Doc.Revision == revision ? found : await Again(editor)) is var here && Open(editor))
@@ -52,6 +47,18 @@ internal static class Guard
             default:
                 return Answer.Stop;
         }
+    }
+
+    /// <summary>Überschrift, Text und Knöpfe der Warnung.</summary>
+    internal static (string Title, string Text, string[] Buttons) Message(List<Finding> found, bool mail)
+    {
+        var kinds = found.Select(f => f.Kind).Distinct().ToList();
+        var title = kinds.Count > 1 ? L.T("IBAN und Kartennummer auf dem Bild", "IBAN and card number in the picture") : L.T(Secrets.Name(kinds[0]) + " auf dem Bild", Secrets.Name(kinds[0]) + " in the picture");
+        var what = string.Join(", ", found.Take(3).Select(f => Mask(f.Text))) + (found.Count > 3 ? L.T($" und {found.Count - 3} weitere", $" and {found.Count - 3} more") : "");
+        var one = found.Count == 1;
+        var text = what + (mail ? L.T(one ? " ist lesbar. Trotzdem per E-Mail senden?" : " sind lesbar. Trotzdem per E-Mail senden?", one ? " is readable. Send it by email anyway?" : " are readable. Send them by email anyway?")
+            : L.T(one ? " ist lesbar. Trotzdem kopieren?" : " sind lesbar. Trotzdem kopieren?", one ? " is readable. Copy it anyway?" : " are readable. Copy anyway?"));
+        return (title, text, [L.T("Schwärzen", "Black out"), mail ? L.T("Trotzdem senden", "Send anyway") : L.T("Trotzdem kopieren", "Copy anyway"), L.T("Abbrechen", "Cancel")]);
     }
 
     /// <summary>„IsLoaded“ stimmt nach dem Schließen noch eine Weile, diese Liste nicht.</summary>

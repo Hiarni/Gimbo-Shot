@@ -80,6 +80,7 @@ internal static class Pictures
                 ImageFiles.Write(Outline.Cut(desk, pick.Marked), To("freigestellt"), 90);
                 Scrolling(To);
                 Redacting(To);
+                Table(To);
                 foreach (var look in new[] { "copper", "sea", "evening" })
                     ImageFiles.Write(Backdrop.Apply(Grab.Crop(desk, look == "copper" ? new(1080, 220, 360, 300) : look == "sea" ? new(1080, 560, 330, 220) : new(210, 380, 400, 250)), look, 48, 10), To("hintergrund-" + look), 90);
             }
@@ -179,6 +180,51 @@ internal static class Pictures
         Render(back, back.DesiredSize, to("hintergrund-dialog"), Scale);
         doc.Shapes.AddRange(found.Select(f => Secrets.Cover(f.Box, true, doc)));
         ImageFiles.Write(doc.Flatten(), to("schwaerzen-fertig"), 90);
+        var (title, text, buttons) = Guard.Message([.. found.Where(Secrets.Grave)], false);
+        Shoot(Ui.Box(null, title, Ui.Text(text), buttons, _ => { }), to("warnung"));
+    }
+
+    /// <summary>Erfundene Preisliste als Bild und das, was die echte Erkennung daraus für die Tabellenkalkulation macht.</summary>
+    private static void Table(Func<string, string> to)
+    {
+        string[][] rows = [
+            [L.T("Unterkunft", "Lodging"), L.T("Nächte", "Nights"), L.T("Preis", "Price"), L.T("Summe", "Total")],
+            [L.T("Hütte am See", "Lake cabin"), "3", L.T("84,00", "84.00"), L.T("252,00", "252.00")], [L.T("Zeltplatz", "Campsite"), "3", L.T("26,50", "26.50"), L.T("79,50", "79.50")],
+            [L.T("Gasthof", "Guesthouse"), "2", L.T("68,00", "68.00"), L.T("136,00", "136.00")], [L.T("Jugendherberge", "Youth hostel"), "4", L.T("31,00", "31.00"), L.T("124,00", "124.00")],
+        ];
+        double[] right = [0, 300, 410, 530];
+        var image = Paint(560, 270, dc =>
+        {
+            for (var y = 0; y < rows.Length; y++)
+            {
+                if (y == 0) dc.DrawRectangle(B("#E7EEF3"), null, new(16, 14, 528, 46));
+                for (var x = 0; x < 4; x++)
+                {
+                    var f = new FormattedText(rows[y][x], System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(new("Segoe UI"), FontStyles.Normal, y == 0 ? FontWeights.SemiBold : FontWeights.Normal, FontStretches.Normal), 17, B("#1A1B1E"), 1);
+                    dc.DrawText(f, new(x == 0 ? 28 : right[x] - f.Width, 25 + y * 48));
+                }
+                dc.DrawLine(new Pen(B("#DDE2E8"), 1), new(16, 61 + y * 48), new(544, 61 + y * 48));
+            }
+        });
+        ImageFiles.Write(image, to("tabelle-bild"), 90);
+        var read = Reader.Lines(image);
+        while (!read.IsCompleted) Settle();
+        var cells = Tables.From(read.Result) ?? throw new InvalidOperationException("Beispieltabelle nicht erkannt");
+        double[] left = [44, 214, 304, 404, 504];
+        ImageFiles.Write(Paint(505, 34 + cells.Length * 36 + 1, dc =>
+        {
+            var line = new Pen(B("#D5D9DF"), 1);
+            dc.DrawRectangle(B("#F1F3F5"), null, new(0, 0, 505, 34));
+            dc.DrawRectangle(B("#F1F3F5"), null, new(0, 0, 44, 34 + cells.Length * 36));
+            for (var x = 0; x < 4; x++) Write(dc, "ABCD"[x].ToString(), (left[x] + left[x + 1]) / 2 - 5, 17, 14, "#6B717B", middle: true);
+            for (var y = 0; y < cells.Length; y++)
+            {
+                Write(dc, (y + 1).ToString(), 17, 52 + y * 36, 14, "#6B717B", middle: true);
+                for (var x = 0; x < Math.Min(4, cells[y].Length); x++) Write(dc, cells[y][x], left[x] + 8, 52 + y * 36, 15, "#1A1B1E", middle: true);
+            }
+            for (var y = 0; y <= cells.Length; y++) dc.DrawLine(line, new(0, 34.5 + y * 36), new(505, 34.5 + y * 36));
+            foreach (var x in left) dc.DrawLine(line, new(x + 0.5, 0), new(x + 0.5, 34 + cells.Length * 36));
+        }), to("tabelle-fertig"), 90);
     }
 
     /// <summary>Verlauf, Papierkorb, Anleitung, Vergleich, Text im Bild und Vorlagen.</summary>

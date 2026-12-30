@@ -42,7 +42,7 @@ Rechtsklick auf das Symbol im Infobereich, **Video aufnehmen**, Bereich aufziehe
 - **Pause und Fertig** stehen in einer kleinen Leiste. Auf dem Video ist sie nicht zu sehen.
 - **Kürzen:** Anfang und Ende am Filmstreifen ziehen, oder mit **I** und **O** setzen.
 - **Ausschneiden:** **X** nimmt ein Stück aus der Mitte heraus, auch mehrere. Die Ränder ziehst du im Filmstreifen.
-- **Zoom auf Klicks:** **Z** fährt an jede Stelle heran, an der du geklickt hast, 1,5-, 2- oder 3-fach. Einzelne Stellen lässt du mit **Entf** weg. Das geht gleich nach der Aufnahme, bei älteren Videos nicht.
+- **Zoom auf Klicks:** **Z** fährt an jede Stelle heran, an der du geklickt hast, 1,5-, 2- oder 3-fach. Einzelne Stellen lässt du mit **Entf** weg. Das geht im Fenster gleich nach der Aufnahme, nicht bei älteren oder sofort gespeicherten Videos.
 - **Zeichnen:** Mit dem Stift in der Leiste malst du während der Aufnahme auf den Bildschirm, frei, als Pfeil oder als Rahmen. Es kommt mit aufs Video.
 - **Klicks zeigen:** Jeder Klick bekommt einen Kreis, auf Wunsch erscheinen auch Tastenkürzel wie **Strg + S** im Bild. Getippter Text nie.
 - **Verpixeln:** **V** drücken und im Bild aufziehen, was niemand lesen soll. Mit *Ab hier* und *Bis hier* gilt es nur für diese Zeit.
@@ -89,7 +89,9 @@ Der Chat ist länger als sein Fenster? Rechtsklick auf das Symbol im Infobereich
 
 <p align="center"><img src="docs/schwaerzen.png" width="900" alt="Links die Liste der gefundenen Angaben, rechts dieselbe Bestellung mit geschwärzten Kontaktdaten"></p>
 
-**Vor dem Weitergeben gewarnt:** Ist auf einem Bild eine IBAN oder Kartennummer zu lesen, fragt Gimbo Shot nach, bevor es das Bild kopiert oder an die E-Mail hängt. Ein Klick schwärzt sie. Unter *Einstellungen › Danach* lässt sich das auf E-Mails beschränken oder abschalten.
+**Vor dem Weitergeben gewarnt:** Ist auf einem Bild eine IBAN oder Kartennummer zu lesen, fragt Gimbo Shot nach, bevor es das Bild kopiert oder an die E-Mail hängt. Ein Klick schwärzt sie. Unter *Einstellungen › Danach* lässt sich das auf E-Mails beschränken oder abschalten. Beim Speichern, Hinausziehen und Öffnen in anderen Programmen fragt es nicht.
+
+<p align="center"><img src="docs/warnung.png" width="480" alt="Meldung „IBAN auf dem Bild“ mit den Knöpfen Schwärzen, Trotzdem kopieren und Abbrechen"></p>
 
 > Die Erkennung kann etwas übersehen, Namen und Passwörter sucht sie nicht. Schau das Bild vor dem Teilen selbst durch.
 
@@ -125,6 +127,14 @@ Das Textwerkzeug im Editor macht Schrift auf einem Bild auswählbar wie in einem
 
 <p align="center"><img src="docs/text.png" width="820" alt="Editor mit drei markierten Textzeilen auf einem Bild"></p>
 
+## Tabelle aus dem Bild
+
+Preisliste, Abrechnung oder Fahrplan nur als Bild? **Tabelle kopieren** in der Auswahl nach der Aufnahme oder im Editor hinter den drei Punkten, dann in die Tabellenkalkulation einfügen: Zeilen und Spalten bleiben erhalten.
+
+<p align="center"><img src="docs/tabelle.png" width="900" alt="Links eine Preisliste als Bild, rechts dieselben Werte in den Zellen einer Tabellenkalkulation"></p>
+
+> Prüf die Werte, die Erkennung kann sich verlesen.
+
 ## Tasten
 
 | Taste | Nimmt auf |
@@ -134,7 +144,9 @@ Das Textwerkzeug im Editor macht Schrift auf einem Bild auswählbar wie in einem
 | **Alt + Druck** | Aktives Fenster |
 | **Strg + Druck** | Ganzer Bildschirm |
 
-Beim Auswählen: Pfeiltasten rücken pixelweise, **Umschalt** hält ein Quadrat, **Bild auf/ab** wählt Teile eines Fensters, **M** schaltet die Lupe, **C** kopiert die Farbe unter der Maus, **Esc** bricht ab.
+Video, Scrollen, Elemente, Texterkennung, QR-Code, Anleitung, Vergleich und Verlauf haben anfangs keine Taste. Du vergibst sie unter *Einstellungen › Tasten*.
+
+Beim Auswählen: Pfeiltasten rücken pixelweise, mit **Strg** um zehn, **Umschalt** hält ein Quadrat, **Bild auf/ab** wählt Teile eines Fensters, **M** schaltet die Lupe, **C** kopiert die Farbe unter der Maus, **F** nimmt den ganzen Bildschirm, **Esc** bricht ab.
 
 <p align="center"><img src="docs/aufnahme.png" width="900" alt="Bereich auswählen mit Maßen und Lupe"></p>
 
@@ -152,17 +164,18 @@ Beim Auswählen: Pfeiltasten rücken pixelweise, **Umschalt** hält ein Quadrat,
 | **Verlauf** | Suche nach Titel, Datum und Text im Bild; Favoriten und Filter; Fristen und Papierkorb einstellbar oder aus |
 | **Scrollend** | Lange Seiten und Chats in einem Bild: Fenster oder Teil anklicken, Gimbo Shot scrollt bis zum Ende, **Esc** hört früher auf |
 | **Anheften** | Eine Aufnahme bleibt über allen Fenstern liegen; Mausrad ändert die Größe, mit **Strg** die Deckkraft, Doppelklick schließt |
-| **Ziele** | Editor, Datei, Zwischenablage, Drucker, E-Mail und eigene Programme wie Paint.NET; jedes Mal fragen oder fest einstellen, auch mehrere zugleich |
+| **Ziele** | Editor, Datei, Zwischenablage, Anheften, Text, Tabelle, QR-Code, Drucker, E-Mail und eigene Programme wie Paint.NET; jedes Mal fragen oder fest einstellen, auch mehrere zugleich |
 | **Editor** | Rechteck, Ellipse, Linie, Pfeil, Freihand, Text, Sprechblase, Zähler, Textmarker, Lupe, Verpixeln, Weichzeichnen; Hilfslinien rasten an Kanten und Mitten ein, **Alt** setzt sie aus |
 | **Hinausziehen** | Bilder aus Editor, Verlauf und der Karte im Infobereich mit der Maus in Mail, Chat oder Ordner ziehen |
 | **Bild ändern** | Hintergrund mit Farbverlauf, Zuschneiden (auch einfarbigen Rand von selbst), drehen, Größe, Schatten, abgerissener Rand, Rahmen, Graustufen, umkehren |
 | **Weiterarbeiten** | Als Projekt speichern, dann bleiben alle Elemente beweglich |
 | **Texterkennung** | Text aus einem Bereich in die Zwischenablage, mit der Erkennung von Windows |
-| **Tabelle kopieren** | Zeilen und Spalten aus dem Bild in die Zwischenablage, zum Einfügen in eine Tabellenkalkulation; prüf die Werte, die Erkennung kann sich verlesen |
+| **Tabelle kopieren** | Zeilen und Spalten aus dem Bild in die Zwischenablage, zum Einfügen in eine Tabellenkalkulation |
 | **QR-Codes** | Inhalt in die Zwischenablage, auch von Strichcodes; Links öffnen sich nur auf Klick |
 | **Speichern** | PNG, JPG, WebP, BMP, GIF, TIF; Dateiname aus Datum, Fenstertitel und Zähler, auch in Unterordner |
 | **Infobereich** | Linksklick: Aufnahme und letzte Bilder, Rechtsklick: Menü, Mittelklick: sofort ein Bereich |
 | **Einstellungen** | Als Datei sichern und wieder laden, auch auf einem anderen PC; fremde Programme darin nur mit deinem Ja |
+| **Warnung** | Fragt nach, bevor ein Bild mit IBAN oder Kartennummer kopiert oder per E-Mail verschickt wird |
 
 <p align="center"><img src="docs/einstellungen.png" width="900" alt="Einstellungen, Karte im Infobereich und Auswahl nach der Aufnahme"></p>
 

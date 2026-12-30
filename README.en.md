@@ -42,7 +42,7 @@ Right-click the tray icon, choose **Record video**, drag a region or click a win
 - **Pause and Done** sit in a small bar. It doesn't show in the video.
 - **Trim:** drag the start and end on the film strip, or set them with **I** and **O**.
 - **Cut out:** **X** takes a piece out of the middle, several if you like. Drag their edges in the film strip.
-- **Zoom on clicks:** **Z** moves in on every spot you clicked, 1.5, 2 or 3 times. Leave out single spots with **Del**. It works right after recording, not with older videos.
+- **Zoom on clicks:** **Z** moves in on every spot you clicked, 1.5, 2 or 3 times. Leave out single spots with **Del**. It works in the window right after recording, not with older videos or ones saved at once.
 - **Draw:** with the pen in the bar you draw on the screen while recording, freehand, as an arrow or as a frame. It shows in the video.
 - **Show clicks:** every click gets a circle, and if you like, shortcuts such as **Ctrl + S** appear in the picture too. Typed text never does.
 - **Pixelate:** press **V** and drag over whatever nobody should read. *From here* and *Until here* limit it to that time.
@@ -89,7 +89,9 @@ Is the chat longer than its window? Right-click the tray icon, choose **Scrollin
 
 <p align="center"><img src="docs/schwaerzen.en.png" width="900" alt="The list of details found on the left, the same order with contact details blacked out on the right"></p>
 
-**Warned before sharing:** if an IBAN or card number can be read in a picture, Gimbo Shot asks before copying it or attaching it to an email. One click blacks it out. Under *Settings › Afterwards* you can limit this to email or turn it off.
+**Warned before sharing:** if an IBAN or card number can be read in a picture, Gimbo Shot asks before copying it or attaching it to an email. One click blacks it out. Under *Settings › Afterwards* you can limit this to email or turn it off. It doesn't ask when you save, drag out or open in other programs.
+
+<p align="center"><img src="docs/warnung.en.png" width="480" alt="Message “IBAN in the picture” with the buttons Black out, Copy anyway and Cancel"></p>
 
 > Recognition can miss things and doesn't look for names or passwords. Check the image yourself before sharing.
 
@@ -125,6 +127,14 @@ The text tool in the editor makes writing in an image selectable like in a docum
 
 <p align="center"><img src="docs/text.en.png" width="820" alt="Editor with three selected lines of text in an image"></p>
 
+## A table from an image
+
+A price list, bill or timetable that only exists as an image? Pick **Copy table** in the menu after a capture or in the editor behind the three dots, then paste into your spreadsheet: rows and columns are kept.
+
+<p align="center"><img src="docs/tabelle.en.png" width="900" alt="A price list as an image on the left, the same values in the cells of a spreadsheet on the right"></p>
+
+> Check the values, recognition can misread.
+
 ## Keys
 
 | Key | Captures |
@@ -134,7 +144,9 @@ The text tool in the editor makes writing in an image selectable like in a docum
 | **Alt + Print** | The active window |
 | **Ctrl + Print** | The full screen |
 
-While selecting: the arrow keys move pixel by pixel, **Shift** keeps a square, **Page up/down** picks parts of a window, **M** toggles the magnifier, **C** copies the colour under the mouse, **Esc** cancels.
+Video, scrolling, elements, text recognition, QR code, guide, comparison and history have no key at first. Set them under *Settings › Keys*.
+
+While selecting: the arrow keys move pixel by pixel, with **Ctrl** by ten, **Shift** keeps a square, **Page up/down** picks parts of a window, **M** toggles the magnifier, **C** copies the colour under the mouse, **F** takes the whole screen, **Esc** cancels.
 
 <p align="center"><img src="docs/aufnahme.en.png" width="900" alt="Selecting a region with dimensions and magnifier"></p>
 
@@ -152,17 +164,18 @@ While selecting: the arrow keys move pixel by pixel, **Shift** keeps a square, *
 | **History** | Search by title, date and text in the image; favourites and filters; time limits and recycle bin adjustable or off |
 | **Scrolling** | Long pages and chats in one image: click a window or a part of it, Gimbo Shot scrolls to the end, **Esc** stops earlier |
 | **Pinning** | A capture stays above all windows; the wheel changes its size, with **Ctrl** its opacity, double-click closes it |
-| **Targets** | Editor, file, clipboard, printer, email and your own programs such as Paint.NET; ask every time or set fixed targets, several at once if you like |
+| **Targets** | Editor, file, clipboard, pinning, text, table, QR code, printer, email and your own programs such as Paint.NET; ask every time or set fixed targets, several at once if you like |
 | **Editor** | Rectangle, ellipse, line, arrow, freehand, text, speech bubble, counter, highlighter, magnifier, pixelate, blur; guides snap to edges and centres, **Alt** suspends them |
 | **Drag out** | Drag pictures from the editor, the history and the tray card into a mail, chat or folder |
 | **Change the image** | Background with a colour gradient, Crop (also trims a plain border by itself), rotate, resize, drop shadow, torn edge, border, greyscale, invert |
 | **Keep working** | Save as a project and every element stays movable |
 | **Text recognition** | Text from a region to the clipboard, using the recognition built into Windows |
-| **Copy table** | Rows and columns from the picture to the clipboard, to paste into a spreadsheet; check the values, recognition can misread |
+| **Copy table** | Rows and columns from the picture to the clipboard, to paste into a spreadsheet |
 | **QR codes** | Content to the clipboard, barcodes too; links only open when you click |
 | **Saving** | PNG, JPG, WebP, BMP, GIF, TIF; file name from date, window title and counter, subfolders included |
 | **Tray** | Left click: capture and recent pictures, right click: menu, middle click: a region right away |
 | **Settings** | Back up to a file and load again, also on another PC; unknown programs in it only with your approval |
+| **Warning** | Asks before a picture with an IBAN or card number is copied or sent by email |
 
 <p align="center"><img src="docs/einstellungen.en.png" width="900" alt="Settings, tray card and the menu after a capture"></p>
 
