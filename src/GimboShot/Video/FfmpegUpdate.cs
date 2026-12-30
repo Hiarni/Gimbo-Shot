@@ -144,7 +144,8 @@ public static partial class FfmpegUpdate
     internal static void Prune(string root, params string[] keep)
     {
         if (!Directory.Exists(root)) return;
-        foreach (var d in Directory.GetDirectories(root).Where(d => !keep.Contains(Path.GetFileName(d), StringComparer.OrdinalIgnoreCase))) Remove(d);
+        foreach (var d in Directory.GetDirectories(root).Where(d => !keep.Contains(Path.GetFileName(d), StringComparer.OrdinalIgnoreCase)))
+            for (var i = 0; !Remove(d) && i < 8; i++) Thread.Sleep(250); // eben beendet oder vom Virenschutz geprüft: Windows hält die Datei noch kurz fest
         foreach (var f in Directory.GetFiles(root, "download-*.zip"))
             try { File.Delete(f); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }

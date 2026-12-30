@@ -253,6 +253,7 @@ public class FfmpegTests
                     exe = Task.Run(Ffmpeg.Ready);
                     Done(exe);
                     Assert.Equal(real, exe.Result);
+                    Done(FfmpegUpdate.Stop()); // aufgeräumt wird nebenher
                     Assert.Empty(Directory.GetFileSystemEntries(FfmpegUpdate.Root));
 
                     // Dieselbe noch einmal, weil sie beschädigt ist: der Rückweg bleibt der alte
