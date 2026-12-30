@@ -23,6 +23,8 @@ Bild oder Video von Bereich, Fenster und Bildschirm · mit Editor, Texterkennung
 
 <p align="center"><img src="docs/editor.png" width="900" alt="Editor mit Textmarker, Zählern, Pfeil, Sprechblase und verpixelter Nummer"></p>
 
+<p align="center"><a href="#aufnehmen">Aufnehmen</a> · <a href="#video">Video</a> · <a href="#bearbeiten">Bearbeiten</a> · <a href="#vertrauliches-schützen">Schützen</a> · <a href="#wiederfinden-und-erklären">Wiederfinden</a> · <a href="#alles-auf-einen-blick">Alles auf einen Blick</a> · <a href="#datenschutz">Datenschutz</a></p>
+
 ## Schnellstart
 
 1. [Setup](../../releases/latest) ausführen (ohne Adminrechte) oder die portable ZIP entpacken: eine einzige EXE.
@@ -31,34 +33,24 @@ Bild oder Video von Bereich, Fenster und Bildschirm · mit Editor, Texterkennung
 
 > SmartScreen-Warnung: *Weitere Informationen* → *Trotzdem ausführen*. Gimbo Shot hat kein gekauftes Zertifikat; Updates sind mit dem Gimbo-Schlüssel signiert.
 
-> Die Druck-Taste übernimmt Gimbo Shot, auch wenn Windows damit sonst das Snipping Tool öffnet. Hält ein anderes Programm noch Tasten fest, sagt Gimbo Shot Bescheid; unter *Einstellungen › Tasten* lässt sich alles ändern.
+> Die Druck-Taste übernimmt Gimbo Shot, auch wenn Windows damit sonst das Snipping Tool öffnet. Hält ein anderes Programm noch Tasten fest, sagt Gimbo Shot Bescheid.
 
-## Als Video
+## Aufnehmen
 
-Rechtsklick auf das Symbol im Infobereich, **Video aufnehmen**, Bereich aufziehen oder Fenster anklicken: Gimbo Shot zählt herunter und nimmt auf, auf Wunsch mit dem Ton vom PC und deinem Mikrofon.
+| Taste | Nimmt auf |
+|---|---|
+| **Druck** | Bereich, Leertaste wechselt zu Fenstern und Elementen |
+| **Umschalt + Druck** | Noch einmal den letzten Bereich |
+| **Alt + Druck** | Aktives Fenster |
+| **Strg + Druck** | Ganzer Bildschirm |
 
-<p align="center"><img src="docs/video-beispiel.gif" width="720" alt="Aufnahme als GIF: die Maus wandert zu einem Knopf und klickt"></p>
+Einzelne Fenster und Elemente, Scrollen, Video, Anleitung, Vergleich und Verlauf stehen im Menü: Rechtsklick auf das Symbol im Infobereich. Eigene Tasten vergibst du unter *Einstellungen › Tasten*, auch für Texterkennung und QR-Code.
 
-- **Pause und Fertig** stehen in einer kleinen Leiste. Auf dem Video ist sie nicht zu sehen.
-- **Kürzen:** Anfang und Ende am Filmstreifen ziehen, oder mit **I** und **O** setzen.
-- **Ausschneiden:** **X** nimmt ein Stück aus der Mitte heraus, auch mehrere. Die Ränder ziehst du im Filmstreifen.
-- **Zoom auf Klicks:** **Z** fährt an jede Stelle heran, an der du geklickt hast, 1,5-, 2- oder 3-fach. Einzelne Stellen lässt du mit **Entf** weg. Das geht im Fenster gleich nach der Aufnahme, nicht bei älteren oder sofort gespeicherten Videos.
-- **Zeichnen:** Mit dem Stift in der Leiste malst du während der Aufnahme auf den Bildschirm, frei, als Pfeil oder als Rahmen. Es kommt mit aufs Video.
-- **Klicks zeigen:** Jeder Klick bekommt einen Kreis, auf Wunsch erscheinen auch Tastenkürzel wie **Strg + S** im Bild. Getippter Text nie.
-- **Verpixeln:** **V** drücken und im Bild aufziehen, was niemand lesen soll. Mit *Ab hier* und *Bis hier* gilt es nur für diese Zeit.
-- **MP4 oder GIF:** beim GIF stellst du Breite und Bilder pro Sekunde selbst ein.
-- **Standbild:** **B** öffnet das gezeigte Bild im Editor.
-- Nach einem Absturz oder Stromausfall bietet Gimbo Shot die Aufnahme beim nächsten Start wieder an.
+<p align="center"><img src="docs/aufnahme.png" width="900" alt="Bereich auswählen mit Maßen und Lupe"></p>
 
-<p align="center"><img src="docs/video.png" width="820" alt="Fertiges Video mit verpixelter Buchungsnummer, Filmstreifen mit zwei Griffen zum Kürzen und der Wahl zwischen MP4 und GIF"></p>
+Beim Auswählen: Pfeiltasten rücken pixelweise, mit **Strg** um zehn, **Umschalt** hält ein Quadrat, **Bild auf/ab** wählt Teile eines Fensters, **M** schaltet die Lupe, **C** kopiert die Farbe unter der Maus, **F** nimmt den ganzen Bildschirm, **Esc** bricht ab.
 
-<p align="center"><img src="docs/schnitt.png" width="820" alt="Videofenster mit einem ausgeschnittenen Stück im Filmstreifen und Zoom auf zwei Klickstellen"></p>
-
-<p align="center"><img src="docs/zeichnen.png" width="560" alt="Aufnahmeleiste mit Stift, Pfeil, Rahmen und drei Farben"></p>
-
-> FFmpeg ist eingebaut, du musst nichts nachladen. Beim ersten Video wird es entpackt und belegt etwa 230 MB. Gibt es eine neuere Fassung, fragt Gimbo Shot, prüft sie vor dem Umstellen und behält die bisherige als Rückweg. Zu finden unter *Einstellungen › Updates und Info*.
-
-## Nur den Knopf, bitte
+### Nur den Knopf, bitte
 
 Drück beim Auswählen **E** und klick an, was du brauchst: Knopf, Eingabefeld, Symbol oder Bild. Gimbo Shot erkennt das Element, übernimmt die Rundung seiner Ecken und macht alles darum herum durchsichtig.
 
@@ -68,22 +60,80 @@ Drück beim Auswählen **E** und klick an, was du brauchst: Knopf, Eingabefeld, 
 - **Alle gleichartigen:** **A** nimmt zum Beispiel alle Knöpfe derselben Art im Fenster dazu.
 - **Abstände messen:** Ist ein Element gewählt, siehst du beim Zeigen auf ein anderes den Abstand in Pixeln.
 - **Größer oder kleiner:** **Bild auf** nimmt die Gruppe darum herum, **Bild ab** das Teil darin.
-- Geht in Programmen und auf Webseiten, die Windows ihre Bedienelemente nennen; sonst gilt das Fenster oder ein Teil davon.
-- Freigestellt werden Rechtecke, runde Ecken, Pillen und Kreise. Speichere als PNG, JPG kennt keine Durchsichtigkeit.
 
-## Alles in einem Bild
+> Geht in Programmen und auf Webseiten, die Windows ihre Bedienelemente nennen; sonst gilt das Fenster oder ein Teil davon. Freigestellt werden Rechtecke, runde Ecken, Pillen und Kreise. Speichere als PNG, JPG kennt keine Durchsichtigkeit.
 
-Der Chat ist länger als sein Fenster? Rechtsklick auf das Symbol im Infobereich, **Scrollend aufnehmen**, Fenster anklicken und die Maus ruhen lassen: Gimbo Shot scrollt bis zum Ende und setzt alles zu einem einzigen Bild zusammen.
+### Alles in einem Bild
+
+Der Chat ist länger als sein Fenster? **Scrollend aufnehmen** im Menü wählen, Fenster anklicken und die Maus ruhen lassen: Gimbo Shot scrollt bis zum Ende und setzt alles zu einem einzigen Bild zusammen. Feste Kopf- und Fußzeilen erscheinen nur einmal.
 
 <p align="center"><img src="docs/scrollen.png" width="620" alt="Links ein Chatfenster, rechts derselbe Chat vollständig in einem langen Bild"></p>
 
 - **Früher aufhören:** **Esc** beendet das Scrollen, das Bild bis dahin bleibt.
 - **Nur ein Teil:** Eine Liste oder Spalte im Fenster lässt sich einzeln wählen, mit **Bild ab** oder durch Aufziehen.
-- **Mit Taste:** unter *Einstellungen › Tasten* festlegen.
-- Feste Kopf- und Fußzeilen erscheinen nur einmal.
 - Findet Gimbo Shot keinen Anschluss mehr, etwa bei laufenden Videos, hört es auf und sagt es dir.
 
-## Vertrauliches schwärzen
+### Feste Größen
+
+**G** schaltet beim Auswählen auf 16:9, 4:3, 1:1 oder genaue Pixel wie 1280 × 720 um. Bei genauen Pixeln hängt der Rahmen an der Maus, ein Klick nimmt auf. Welche Größen zur Wahl stehen, bestimmst du unter *Einstellungen › Aufnahme*.
+
+<p align="center"><img src="docs/groesse.png" width="900" alt="Fester Rahmen mit 1280 × 720 Pixeln, oben die Leiste mit den Größen"></p>
+
+## Video
+
+**Video aufnehmen** im Menü wählen, Bereich aufziehen oder Fenster anklicken: Gimbo Shot zählt herunter und nimmt mit 15, 30 oder 60 Bildern pro Sekunde auf, auf Wunsch mit dem Ton vom PC und deinem Mikrofon. Die Arbeit übernimmt die Grafikkarte, wenn sie es kann.
+
+<p align="center"><img src="docs/video-beispiel.gif" width="720" alt="Aufnahme als GIF: die Maus wandert zu einem Knopf und klickt"></p>
+
+**Während der Aufnahme** stehen Pause und Fertig in einer kleinen Leiste, die auf dem Video nicht zu sehen ist.
+
+- **Zeichnen:** Mit dem Stift malst du auf den Bildschirm, frei, als Pfeil oder als Rahmen. Es kommt mit aufs Video.
+- **Klicks zeigen:** Jeder Klick bekommt einen Kreis, auf Wunsch erscheinen auch Tastenkürzel wie **Strg + S** im Bild. Getippter Text nie.
+
+<p align="center"><img src="docs/zeichnen.png" width="560" alt="Aufnahmeleiste mit Stift, Pfeil, Rahmen und drei Farben"></p>
+
+**Danach** im Videofenster:
+
+- **Kürzen:** Anfang und Ende am Filmstreifen ziehen, oder mit **I** und **O** setzen.
+- **Ausschneiden:** **X** nimmt ein Stück aus der Mitte heraus, auch mehrere. Die Ränder ziehst du im Filmstreifen.
+- **Zoom auf Klicks:** **Z** fährt an jede Stelle heran, an der du geklickt hast, 1,5-, 2- oder 3-fach. Einzelne Stellen lässt du mit **Entf** weg.
+- **Verpixeln:** **V** drücken und im Bild aufziehen, was niemand lesen soll. Mit *Ab hier* und *Bis hier* gilt es nur für diese Zeit.
+- **Standbild:** **B** öffnet das gezeigte Bild im Editor.
+- **MP4 oder GIF:** beim GIF stellst du Breite und Bilder pro Sekunde selbst ein.
+
+<p align="center"><img src="docs/video.png" width="820" alt="Fertiges Video mit verpixelter Buchungsnummer, Filmstreifen mit zwei Griffen zum Kürzen und der Wahl zwischen MP4 und GIF"></p>
+
+<p align="center"><img src="docs/schnitt.png" width="820" alt="Videofenster mit einem ausgeschnittenen Stück im Filmstreifen und Zoom auf zwei Klickstellen"></p>
+
+> Der Zoom geht nur im Fenster gleich nach der Aufnahme, nicht bei älteren oder sofort gespeicherten Videos. Nach einem Absturz oder Stromausfall bietet Gimbo Shot die Aufnahme beim nächsten Start wieder an.
+
+> FFmpeg ist eingebaut, du musst nichts nachladen. Beim ersten Video wird es entpackt und belegt etwa 230 MB. Gibt es eine neuere Fassung, fragt Gimbo Shot, prüft sie vor dem Umstellen und behält die bisherige als Rückweg.
+
+## Bearbeiten
+
+Der Editor hat Rechteck, Ellipse, Linie, Pfeil, Freihand, Text, Sprechblase, Zähler, Textmarker, Lupe, Verpixeln und Weichzeichnen. Hilfslinien rasten an Kanten und Mitten ein, **Alt** setzt sie aus. Als Projekt gespeichert bleiben alle Elemente beweglich.
+
+### Zum Herzeigen
+
+**Strg + B** legt das Bild auf einen Farbverlauf, mit runden Ecken und Schatten. Abstand und Rundung stellst du selbst ein.
+
+<p align="center"><img src="docs/hintergrund.png" width="900" alt="Drei Aufnahmen auf Farbverläufen in Kupfer, Blau und Abendrot"></p>
+
+### Text im Bild markieren
+
+Das Textwerkzeug macht Schrift auf einem Bild auswählbar wie in einem Dokument: mit der Maus darüberziehen, **Strg + C**, fertig.
+
+<p align="center"><img src="docs/text.png" width="820" alt="Editor mit drei markierten Textzeilen auf einem Bild"></p>
+
+### Tabelle aus dem Bild
+
+Preisliste, Abrechnung oder Fahrplan nur als Bild? **Tabelle kopieren** in der Auswahl nach der Aufnahme oder im Editor hinter den drei Punkten, dann in die Tabellenkalkulation einfügen: Zeilen und Spalten bleiben erhalten.
+
+<p align="center"><img src="docs/tabelle.png" width="900" alt="Links eine Preisliste als Bild, rechts dieselben Werte in den Zellen einer Tabellenkalkulation"></p>
+
+> Prüf die Werte, die Erkennung kann sich verlesen.
+
+## Vertrauliches schützen
 
 **Strg + R** im Editor sucht E-Mail-Adressen, Telefonnummern, IBANs, Kartennummern und Netzwerkadressen. Alles Gefundene ist angehakt: Nimm den Haken weg, wo etwas sichtbar bleiben soll, und wähle Schwärzen oder Verpixeln. Die Suche läuft nur auf deinem PC.
 
@@ -95,19 +145,15 @@ Der Chat ist länger als sein Fenster? Rechtsklick auf das Symbol im Infobereich
 
 > Die Erkennung kann etwas übersehen, Namen und Passwörter sucht sie nicht. Schau das Bild vor dem Teilen selbst durch.
 
-## Zum Herzeigen
+## Wiederfinden und erklären
 
-**Strg + B** im Editor legt das Bild auf einen Farbverlauf, mit runden Ecken und Schatten. Abstand und Rundung stellst du selbst ein.
+### Verlauf
 
-<p align="center"><img src="docs/hintergrund.png" width="900" alt="Drei Aufnahmen auf Farbverläufen in Kupfer, Blau und Abendrot"></p>
-
-## Wiederfinden
-
-Der **Verlauf** zeigt alle Aufnahmen und durchsucht auch den Text darauf. Du bestimmst, wie viele Tage und wie viele Einträge er behält, oder schaltest ihn ab. **F** macht eine Aufnahme zum Favoriten, den das Aufräumen nie löscht; oben filterst du nach Bildern, Videos und Favoriten. Gelöschtes liegt im Papierkorb, bis deine Frist um ist.
+Er zeigt alle Aufnahmen und durchsucht Titel, Datum und den Text darauf. Du bestimmst, wie viele Tage und wie viele Einträge er behält, oder schaltest ihn ab. Auf Wunsch hebt er auch auf, was du nur kopiert hast. **F** macht eine Aufnahme zum Favoriten, den das Aufräumen nie löscht; oben filterst du nach Bildern, Videos und Favoriten. Gelöschtes liegt im Papierkorb, bis deine Frist um ist.
 
 <p align="center"><img src="docs/verlauf.png" width="820" alt="Verlauf mit der Suche nach „Regenjacke“, gefunden im Text dreier Bilder"></p>
 
-## Anleitung zum Mitklicken
+### Anleitung zum Mitklicken
 
 **Anleitung aufzeichnen** starten und den Ablauf einmal vormachen: Jeder Klick wird ein Bild mit Markierung und einem passenden Satz. Danach ordnen, ergänzen, Vertrauliches abdecken und als PDF speichern.
 
@@ -115,67 +161,30 @@ Der **Verlauf** zeigt alle Aufnahmen und durchsucht auch den Text darauf. Du bes
 
 > Getipptes wird nicht mitgeschrieben. Auf den Bildern kann es aber zu sehen sein, schau sie vor dem Weitergeben durch.
 
-## Was hat sich geändert?
+### Was hat sich geändert?
 
 **Vorher/Nachher** nimmt dieselbe Stelle zweimal auf und rahmt jede Änderung ein. Wahlweise nebeneinander oder mit Schieber.
 
 <p align="center"><img src="docs/vergleich.png" width="760" alt="Vergleich zweier Aufnahmen, die geänderte Uhrzeit und der geänderte Preis sind rot eingerahmt"></p>
 
-## Text im Bild markieren
+## Alles auf einen Blick
 
-Das Textwerkzeug im Editor macht Schrift auf einem Bild auswählbar wie in einem Dokument: mit der Maus darüberziehen, **Strg + C**, fertig.
-
-<p align="center"><img src="docs/text.png" width="820" alt="Editor mit drei markierten Textzeilen auf einem Bild"></p>
-
-## Tabelle aus dem Bild
-
-Preisliste, Abrechnung oder Fahrplan nur als Bild? **Tabelle kopieren** in der Auswahl nach der Aufnahme oder im Editor hinter den drei Punkten, dann in die Tabellenkalkulation einfügen: Zeilen und Spalten bleiben erhalten.
-
-<p align="center"><img src="docs/tabelle.png" width="900" alt="Links eine Preisliste als Bild, rechts dieselben Werte in den Zellen einer Tabellenkalkulation"></p>
-
-> Prüf die Werte, die Erkennung kann sich verlesen.
-
-## Tasten
-
-| Taste | Nimmt auf |
-|---|---|
-| **Druck** | Bereich, Leertaste wechselt zu Fenstern und Elementen |
-| **Umschalt + Druck** | Noch einmal den letzten Bereich |
-| **Alt + Druck** | Aktives Fenster |
-| **Strg + Druck** | Ganzer Bildschirm |
-
-Video, Scrollen, Elemente, Texterkennung, QR-Code, Anleitung, Vergleich und Verlauf haben anfangs keine Taste. Du vergibst sie unter *Einstellungen › Tasten*.
-
-Beim Auswählen: Pfeiltasten rücken pixelweise, mit **Strg** um zehn, **Umschalt** hält ein Quadrat, **Bild auf/ab** wählt Teile eines Fensters, **M** schaltet die Lupe, **C** kopiert die Farbe unter der Maus, **F** nimmt den ganzen Bildschirm, **Esc** bricht ab.
-
-<p align="center"><img src="docs/aufnahme.png" width="900" alt="Bereich auswählen mit Maßen und Lupe"></p>
-
-**G** schaltet auf eine feste Größe um: 16:9, 4:3, 1:1 oder genaue Pixel wie 1280 × 720. Bei genauen Pixeln hängt der Rahmen an der Maus, ein Klick nimmt auf. Welche Größen zur Wahl stehen, bestimmst du unter *Einstellungen › Aufnahme*.
-
-<p align="center"><img src="docs/groesse.png" width="900" alt="Fester Rahmen mit 1280 × 720 Pixeln, oben die Leiste mit den Größen"></p>
-
-## Funktionen
+Was oben noch nicht steht:
 
 | Bereich | Was es tut |
 |---|---|
-| **Aufnahme** | Mehrere Bildschirme, auch mit verschiedener Skalierung und HDR; feste Größen, Verzögerung, Mauszeiger, einzelne Elemente freistellen, runde Fensterecken durchsichtig |
-| **Video** | Bereich, Fenster oder Bildschirm mit 15, 30 oder 60 Bildern pro Sekunde, Ton vom PC und Mikrofon, Pause, Zeichnen, Klicks und Kürzel im Bild, Ausschneiden, Zoom auf Klicks, Verpixeln; über die Grafikkarte, wenn sie es kann |
-| **Vorlagen** | Aufnahmeart, Effekt, Ordner und Ziel auf einer eigenen Taste |
-| **Verlauf** | Suche nach Titel, Datum und Text im Bild; Favoriten und Filter; Fristen und Papierkorb einstellbar oder aus |
-| **Scrollend** | Lange Seiten und Chats in einem Bild: Fenster oder Teil anklicken, Gimbo Shot scrollt bis zum Ende, **Esc** hört früher auf |
-| **Anheften** | Eine Aufnahme bleibt über allen Fenstern liegen; Mausrad ändert die Größe, mit **Strg** die Deckkraft, Doppelklick schließt |
+| **Bildschirme** | Mehrere zugleich, auch mit verschiedener Skalierung und HDR; Verzögerung, Mauszeiger und durchsichtige runde Fensterecken nach Wahl |
 | **Ziele** | Editor, Datei, Zwischenablage, Anheften, Text, Tabelle, QR-Code, Drucker, E-Mail und eigene Programme wie Paint.NET; jedes Mal fragen oder fest einstellen, auch mehrere zugleich |
-| **Editor** | Rechteck, Ellipse, Linie, Pfeil, Freihand, Text, Sprechblase, Zähler, Textmarker, Lupe, Verpixeln, Weichzeichnen; Hilfslinien rasten an Kanten und Mitten ein, **Alt** setzt sie aus |
+| **Vorlagen** | Aufnahmeart, Effekt, Ordner und Ziel auf einer eigenen Taste |
+| **Anheften** | Eine Aufnahme bleibt über allen Fenstern liegen; Mausrad ändert die Größe, mit **Strg** die Deckkraft, Doppelklick schließt |
 | **Hinausziehen** | Bilder aus Editor, Verlauf und der Karte im Infobereich mit der Maus in Mail, Chat oder Ordner ziehen |
-| **Bild ändern** | Hintergrund mit Farbverlauf, Zuschneiden (auch einfarbigen Rand von selbst), drehen, Größe, Schatten, abgerissener Rand, Rahmen, Graustufen, umkehren |
-| **Weiterarbeiten** | Als Projekt speichern, dann bleiben alle Elemente beweglich |
+| **Bild ändern** | Zuschneiden (auch einfarbigen Rand von selbst), drehen, Größe, Schatten, abgerissener Rand, Rahmen, Graustufen, umkehren |
 | **Texterkennung** | Text aus einem Bereich in die Zwischenablage, mit der Erkennung von Windows |
-| **Tabelle kopieren** | Zeilen und Spalten aus dem Bild in die Zwischenablage, zum Einfügen in eine Tabellenkalkulation |
 | **QR-Codes** | Inhalt in die Zwischenablage, auch von Strichcodes; Links öffnen sich nur auf Klick |
 | **Speichern** | PNG, JPG, WebP, BMP, GIF, TIF; Dateiname aus Datum, Fenstertitel und Zähler, auch in Unterordner |
-| **Infobereich** | Linksklick: Aufnahme und letzte Bilder, Rechtsklick: Menü, Mittelklick: sofort ein Bereich |
+| **Infobereich** | Linksklick: Aufnahme und letzte Bilder, Rechtsklick: Menü, Mittelklick: sofort ein Bereich; auf Wunsch still mit Windows starten |
 | **Einstellungen** | Als Datei sichern und wieder laden, auch auf einem anderen PC; fremde Programme darin nur mit deinem Ja |
-| **Warnung** | Fragt nach, bevor ein Bild mit IBAN oder Kartennummer kopiert oder per E-Mail verschickt wird |
+| **Updates** | Kommen von selbst, sobald kein Bild mehr offen ist; lässt sich abschalten |
 
 <p align="center"><img src="docs/einstellungen.png" width="900" alt="Einstellungen, Karte im Infobereich und Auswahl nach der Aufnahme"></p>
 
