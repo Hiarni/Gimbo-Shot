@@ -12,8 +12,6 @@ namespace GimboShot;
 /// <summary>Alle Aufnahmen mit Suche über den Text im Bild, daneben der Papierkorb.</summary>
 public sealed class HistoryWindow : Window
 {
-    private const int Batch = 60;
-
     private readonly TextBox _search = new() { VerticalAlignment = VerticalAlignment.Center, Padding = new(34, 7, 10, 7), VerticalContentAlignment = VerticalAlignment.Center };
     private readonly ListBox _list = new() { SelectionMode = SelectionMode.Extended, BorderThickness = new(0), Background = Brushes.Transparent, Padding = new(14, 6, 6, 14) };
     private readonly Border _tabs = new();
@@ -23,7 +21,6 @@ public sealed class HistoryWindow : Window
     private readonly DispatcherTimer _typing = new() { Interval = TimeSpan.FromMilliseconds(180) };
     private List<object> _all = [];
     private bool _trash;
-    private int _run;
 
     private static Library Lib => App.Library;
 
@@ -70,14 +67,10 @@ public sealed class HistoryWindow : Window
         top.Children.Add(settings.At(Dock.Right));
         top.Children.Add(new Grid { Children = { _search, hint, lens } });
 
-        var panel = new FrameworkElementFactory(typeof(WrapPanel));
-        _list.ItemsPanel = new(panel);
+        _list.ItemsPanel = new(new FrameworkElementFactory(typeof(TilePanel)));
+        ScrollViewer.SetCanContentScroll(_list, true);
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
         System.Windows.Automation.AutomationProperties.SetName(_list, L.T("Aufnahmen", "Captures"));
-        _list.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, e) =>
-        {
-            if (e.VerticalOffset + e.ViewportHeight > e.ExtentHeight - 400) More();
-        }));
         _list.SelectionChanged += (_, _) => ShowActions();
         _list.MouseDoubleClick += (_, e) =>
         {
@@ -117,6 +110,7 @@ public sealed class HistoryWindow : Window
         {
             Lib.Changed -= OnChanged;
             _typing.Stop();
+            ClearCards(); // liest ein anderes Programm die Bedienelemente mit, hält Windows das geschlossene Fenster fest: dann wenigstens ohne Bilder
         };
         Loaded += (_, _) =>
         {
@@ -157,7 +151,6 @@ public sealed class HistoryWindow : Window
     private void Fill(bool keep = false)
     {
         var chosen = keep ? _list.SelectedItems.OfType<ListBoxItem>().Select(i => i.Tag).ToHashSet() : [];
-        var shown = keep ? _list.Items.Count : 0;
         var offset = keep && Scroller is { } s ? s.VerticalOffset : 0;
         if (keep) Tabs();
         var q = _search.Text.Trim();
@@ -173,17 +166,22 @@ public sealed class HistoryWindow : Window
             ShowActions(); // nur Text dazugekommen: die Bilder nicht neu laden
             return;
         }
-        _run++;
         var focus = keep && _list.IsKeyboardFocusWithin ? Math.Max(0, _list.SelectedIndex) : -1;
-        _list.Items.Clear();
-        do More();
-        while (_list.Items.Count < Math.Min(shown, _all.Count));
-        foreach (ListBoxItem i in _list.Items)
-            if (chosen.Contains(i.Tag)) i.IsSelected = true;
+        ClearCards();
+        foreach (var x in _all) _list.Items.Add(Card(x, q));
+        if (chosen.Count > 0)
+            foreach (ListBoxItem i in _list.Items)
+                if (chosen.Contains(i.Tag)) _list.SelectedItems.Add(i);
         if (keep) Scroller?.ScrollToVerticalOffset(offset);
         else Scroller?.ScrollToTop();
         // Nach dem Löschen geht es mit den Pfeiltasten an derselben Stelle weiter
-        if (focus >= 0 && _list.Items.Count > 0) Dispatcher.BeginInvoke(() => ((UIElement)_list.Items[Math.Min(focus, _list.Items.Count - 1)]!).Focus(), DispatcherPriority.Loaded);
+        if (focus >= 0 && _list.Items.Count > 0) Dispatcher.BeginInvoke(() =>
+        {
+            if (_list.Items.Count == 0) return;
+            var i = (UIElement)_list.Items[Math.Min(focus, _list.Items.Count - 1)]!;
+            _list.ScrollIntoView(i);
+            i.Focus();
+        }, DispatcherPriority.Loaded);
         Empty(q);
         ShowActions();
     }
@@ -219,13 +217,13 @@ public sealed class HistoryWindow : Window
         _empty.Children.Add(b);
     }
 
-    private void More()
-    {
-        var q = _search.Text.Trim();
-        foreach (var x in _all.Skip(_list.Items.Count).Take(Batch).ToList()) _list.Items.Add(Card(x, q));
-    }
-
     // ---- Karten
+
+    private void ClearCards()
+    {
+        foreach (TileItem i in _list.Items) i.Empty();
+        _list.Items.Clear();
+    }
 
     /// <summary>Zieht die Aufnahme hinaus, oder alle gewählten, wenn sie dazugehört.</summary>
     private void Draggable(ListBoxItem i)
@@ -255,16 +253,9 @@ public sealed class HistoryWindow : Window
     private ListBoxItem Card(object x, string query)
     {
         var e = x as Entry ?? ((Trashed)x).Entry;
-        var file = x is Trashed t ? Lib.FileOf(t) : e.Path;
-        var pic = new Border { Height = 124, CornerRadius = new(7), ClipToBounds = true }.Res(Border.BackgroundProperty, "Field1");
-        var name = new TextBlock { Text = e.Name, Style = Ui.Style("Title"), FontSize = 12.5, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new(0, 8, 0, 0) };
-        var when = x is Trashed d ? Rest(d) : Day(e.Time) + (e.Own ? L.T("  ·  nicht gespeichert", "  ·  not saved") : "");
-        var badge = new Border();
-        var body = Ui.Down(new Grid { Children = { pic, badge } }, name, One(when));
-        if (query.Length > 0 && Library.Snippet(e, query) is { } s) body.Children.Add(One(L.T($"„{s}“", $"“{s}”")));
-        var i = new ListBoxItem { Tag = x, Style = Ui.Style("Tile"), Width = 214, Margin = new(4), Padding = new(9), Content = body, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Top };
+        var i = new TileItem(gone => Body(x, e, query, gone)) { Tag = x, Style = Ui.Style("Tile"), Width = 214, Margin = new(4), Padding = new(9), HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Top };
         if (x is Entry) Draggable(i);
-        System.Windows.Automation.AutomationProperties.SetName(i, e.Name + ", " + when);
+        System.Windows.Automation.AutomationProperties.SetName(i, e.Name + ", " + When(x));
         i.PreviewMouseRightButtonDown += (_, _) =>
         {
             if (!i.IsSelected)
@@ -275,15 +266,27 @@ public sealed class HistoryWindow : Window
         };
         i.ContextMenuOpening += (_, _) => i.ContextMenu = MenuFor();
         i.ContextMenu = new();
-        var run = _run;
-        Load(pic, file, 400, Stretch.Uniform, () => run == _run);
+        return i;
+    }
+
+    private static string When(object x) => x is Trashed d ? Rest(d) : Day(((Entry)x).Time) + (((Entry)x).Own ? L.T("  ·  nicht gespeichert", "  ·  not saved") : "");
+
+    private StackPanel Body(object x, Entry e, string query, CancellationToken gone)
+    {
+        var file = x is Trashed t ? Lib.FileOf(t) : e.Path;
+        var pic = new Border { Height = 124, CornerRadius = new(7), ClipToBounds = true }.Res(Border.BackgroundProperty, "Field1");
+        var name = new TextBlock { Text = e.Name, Style = Ui.Style("Title"), FontSize = 12.5, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new(0, 8, 0, 0) };
+        var badge = new Border();
+        var body = Ui.Down(new Grid { Children = { pic, badge } }, name, One(When(x)));
+        if (query.Length > 0 && Library.Snippet(e, query) is { } s) body.Children.Add(One(L.T($"„{s}“", $"“{s}”")));
         if (Video.Film.Is(file))
         {
             var mark = Ui.Glyph("\uE768", 11, "Text1");
             mark.Foreground = Brushes.White;
             badge.Child = new Border { Width = 26, Height = 26, CornerRadius = new(13), Background = new SolidColorBrush(Color.FromArgb(0xB0, 0, 0, 0)), Child = mark, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new(6) };
         }
-        return i;
+        Load(pic, file, 400, Stretch.Uniform, () => !gone.IsCancellationRequested);
+        return body;
     }
 
     private static TextBlock One(string s) => new() { Text = s, Style = Ui.Style("Sub"), TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -303,7 +306,13 @@ public sealed class HistoryWindow : Window
 
     internal static async void Load(Border pic, string file, int width, Stretch stretch, Func<bool>? still = null)
     {
-        var b = await Task.Run(async () => still?.Invoke() == false ? null : Video.Film.Is(file) ? await Film(file, width) : Thumb(file, width));
+        var b = await Task.Run(async () =>
+        {
+            if (Video.Film.Is(file)) return still?.Invoke() == false ? null : await Film(file, width);
+            await Few.WaitAsync(); // beim schnellen Scrollen kämen sonst Dutzende große Bilder zugleich in den Speicher
+            try { return still?.Invoke() == false ? null : Thumb(file, width); }
+            finally { Few.Release(); }
+        });
         if (still?.Invoke() == false) return;
         if (b == null)
         {
@@ -334,8 +343,13 @@ public sealed class HistoryWindow : Window
             if (real > width) b.DecodePixelWidth = width;
             b.StreamSource = ms;
             b.EndInit();
-            b.Freeze();
-            return b;
+            // Nur die Pixel behalten: BitmapImage hielte über StreamSource die ganze Datei fest, bei 1000 Aufnahmen über 1 GB
+            var stride = (b.PixelWidth * b.Format.BitsPerPixel + 7) / 8;
+            var px = new byte[stride * b.PixelHeight];
+            b.CopyPixels(px, stride, 0);
+            var own = BitmapSource.Create(b.PixelWidth, b.PixelHeight, b.DpiX, b.DpiY, b.Format, b.Palette, px, stride);
+            own.Freeze();
+            return own;
         }
         catch (Exception e) when (e is IOException or NotSupportedException or UnauthorizedAccessException or ArgumentException or FileFormatException or OverflowException or System.Runtime.InteropServices.COMException)
         {
@@ -343,6 +357,7 @@ public sealed class HistoryWindow : Window
         }
     }
 
+    private static readonly SemaphoreSlim Few = new(4);
     private static readonly SemaphoreSlim FilmOne = new(2);
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string, DateTime, int), BitmapSource> Films = new();
 
