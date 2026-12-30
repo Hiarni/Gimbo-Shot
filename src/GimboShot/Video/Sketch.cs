@@ -45,7 +45,7 @@ internal sealed class Sketch : Window
             Through();
             Fit(0);
         };
-        Loaded += (_, _) => Fit(0x0004 /* NOZORDER */); // kommt erst nach Show(): da liegt die Leiste schon darüber, und nur über sie geht der Stift wieder aus
+        Loaded += (_, _) => Fit(0x0004 /* NOZORDER */); // die Leiste muss darüber bleiben: nur über sie geht der Stift wieder aus
         MouseLeftButtonDown += (_, e) =>
         {
             Press(e.GetPosition(_sheet));

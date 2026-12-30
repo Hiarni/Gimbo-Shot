@@ -32,6 +32,13 @@ public class TableTests
     public void EngeZeileBleibtZweiZellen() => Assert.Equal("Zelt|42\nHotel|190\nHaus|9\nFerienwohnung|150",
         Flat(Tables.From(Lay("Zelt@0 / 42@210", "Hotel@0 / 190@210", "Haus@0 / 9@210", "Ferienwohnung@78 / 150@222"))));
 
+    [Fact]
+    public void GrosseUeberschriftBleibtGanz()
+    {
+        Word[] title = [new("Preise", new(0, -60, 120, 40)), new("im", new(133, -60, 40, 40)), new("Sommer", new(186, -60, 130, 40))];
+        Assert.Equal("Preise im Sommer|\nHütte|96\nHotel|190\nHaus|9", Flat(Tables.From([title, .. Lay("Hütte@0 / 96@210", "Hotel@0 / 190@210", "Haus@0 / 9@210")])));
+    }
+
     [Theory]
     [InlineData("12,50", "de-AT", false)]
     [InlineData("-5", "de-AT", false)]
@@ -165,18 +172,31 @@ public class TableTests
     });
 
     /// <summary>Beim Lesen zugeschnitten: geschwärzt wird, wo die Nummer jetzt steht, nicht wo sie war.</summary>
-    [Fact]
-    public void SchwaerzenNachDemZuschneiden() => Aside((copied, _) =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // und beim zweiten Lesen ist der Editor weg: ein neuer zeigt das Bild geschwärzt
+    public void SchwaerzenNachDemZuschneiden(bool closed) => Aside((copied, _) =>
     {
         var shot = new Shot(Draw(620, (20, 40, "Rechnung vom Freitag"), (20, 200, "Konto AT61 1904 3002 3457 3201")), "x");
         var w = new EditorWindow(shot) { ShowActivated = false };
         w.Show();
         LiveTests.Pump(() => w.IsLoaded);
-        Ui.Answer = _ => 0;
+        Ui.Answer = _ =>
+        {
+            if (closed)
+                w.Dispatcher.BeginInvoke(() =>
+                {
+                    App.Ending = true; // ohne Rückfrage
+                    w.Close();
+                    App.Ending = false;
+                });
+            return 0;
+        };
         var run = Targets.Run("clip", new Shot(w.Doc.Flatten(), "x"), w);
         w.Doc.Crop(new(0, 150, w.Doc.Width, w.Doc.Height - 150)); // schneller als das Lesen
         LiveTests.Pump(() => run.IsCompleted, 20000);
         Assert.Empty(copied);
+        if (closed) w = Assert.Single(Application.Current.Windows.OfType<EditorWindow>());
         var text = string.Join(' ', Wait(Reader.Lines(w.Doc.Flatten())).SelectMany(l => l).Select(x => x.Text));
         Assert.True(text.Contains("Kon") && !text.Contains("3457") && !text.Contains("AT61"), text);
     });

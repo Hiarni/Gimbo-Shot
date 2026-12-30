@@ -35,14 +35,17 @@ internal static class Guard
         switch (Ui.Ask(owner is { IsLoaded: true } ? owner : null, title, text, L.T("Schwärzen", "Black out"), mail ? L.T("Trotzdem senden", "Send anyway") : L.T("Trotzdem kopieren", "Copy anyway"), L.T("Abbrechen", "Cancel")))
         {
             case 0:
-                if (editor is not { IsLoaded: true }) // auch wenn er inzwischen geschlossen wurde
+                if (editor is { IsLoaded: true } && (editor.Doc.Image == picture && editor.Doc.Revision == revision ? found : await Again(editor)) is var here && editor.IsLoaded)
+                {
+                    if (here.Count > 0) editor.Cover(here);
+                    if (here.Count < found.Count) Ui.Ask(editor, here.Count == 0 ? L.T("Nichts geschwärzt", "Nothing blacked out") : L.T("Nicht alles geschwärzt", "Not everything blacked out"), L.T("Das Bild wurde inzwischen geändert, und nicht jede Stelle ist darauf noch zu finden. Bitte sieh selbst nach.", "The picture has changed in the meantime, and not every place can still be found on it. Please check for yourself."), "OK");
+                }
+                else // kein Editor, oder er wurde inzwischen geschlossen
                 {
                     editor = new EditorWindow(shot);
                     editor.Show();
                     editor.Cover(found);
                 }
-                else if (editor.Doc.Image != picture || editor.Doc.Revision != revision) await Again(editor);
-                else editor.Cover(found);
                 return Answer.Cover;
             case 1:
                 return Answer.Go;
@@ -56,24 +59,22 @@ internal static class Guard
         [.. Secrets.In(image.IsFrozen ? await Task.Run(() => Reader.Lines(image, 2)) : await Reader.Lines(image, 2)).Where(Secrets.Grave)];
 
     /// <summary>Während des Lesens wurde weitergearbeitet, etwa zugeschnitten: die alten Stellen lägen daneben und täuschten Sicherheit vor.</summary>
-    private static async Task Again(EditorWindow w)
+    private static async Task<List<Finding>> Again(EditorWindow w)
     {
-        List<Finding> found = [];
         w.IsEnabled = false;
         try
         {
-            found = await Find(w.Doc.Flatten());
+            return await Find(w.Doc.Flatten());
         }
         catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException or OutOfMemoryException)
         {
             App.Log(e);
+            return [];
         }
         finally
         {
             w.IsEnabled = true;
         }
-        if (found.Count > 0) w.Cover(found);
-        else Ui.Ask(w, L.T("Nichts geschwärzt", "Nothing blacked out"), L.T("Das Bild wurde inzwischen geändert, die Stelle ist darauf nicht mehr zu finden. Bitte sieh selbst nach.", "The picture has changed in the meantime and the place can't be found on it any more. Please check for yourself."), "OK");
     }
 
     /// <summary>Anfang und Ende genügen zum Wiedererkennen; die Meldung selbst soll nichts verraten.</summary>

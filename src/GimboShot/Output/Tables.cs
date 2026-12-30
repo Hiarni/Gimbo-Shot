@@ -21,8 +21,11 @@ public static class Tables
         var high = Middle(words.Select(w => w.Box.Height));
         var rows = Rows(words, high);
 
+        // In größerer Schrift ist auch der gewöhnliche Wortabstand größer
+        double Tall(List<Word> r) => Math.Max(high, Middle(r.Select(w => w.Box.Height)));
+
         // Überschriften ohne Lücke gehen über mehrere Spalten und sagen nichts über deren Grenzen
-        var wide = rows.Where(r => r.Zip(r.Skip(1), (a, b) => b.Box.Left - a.Box.Right).Any(g => g > high)).ToList();
+        var wide = rows.Where(r => r.Zip(r.Skip(1), (a, b) => b.Box.Left - a.Box.Right).Any(g => g > Tall(r))).ToList();
         if (wide.Count < 2) return null;
         var edges = Edges(wide, high * 0.6);
         if (edges.Count == 0) return null;
@@ -30,7 +33,7 @@ public static class Tables
         {
             var cells = Enumerable.Range(0, edges.Count + 1).Select(_ => new StringBuilder()).ToArray();
             // Jede Zeile hat ihre Lücke woanders in dem freien Streifen: ein langer Name reicht weiter hinüber als ein kurzer
-            var gaps = r.Zip(r.Skip(1), (a, b) => (From: a.Box.Right, To: b.Box.Left)).Where(g => g.To - g.From >= high * 0.6).ToList();
+            var gaps = r.Zip(r.Skip(1), (a, b) => (From: a.Box.Right, To: b.Box.Left)).Where(g => g.To - g.From >= Tall(r) * 0.6).ToList();
             var mine = edges.Select(e => gaps.Where(g => g.From < e.To && g.To > e.From).OrderByDescending(g => g.To - g.From).Select(g => ((double, double)?)g).FirstOrDefault()).ToList();
             var title = mine.All(g => g == null); // durchgehender Text: ganz in die Spalte, in der er beginnt
             var split = edges.Select((e, i) => mine[i] is var (f, t) ? (f + t) / 2 : (e.From + e.To) / 2).ToList();
