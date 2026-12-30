@@ -24,6 +24,8 @@ public sealed class VideoBar : TrayPane
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private Frame? _frame;
     private Marks? _marks;
+    private InputWatch? _watch;
+    private readonly List<Click> _clicks = [];
     private State _state;
 
     public VideoBar(Int32Rect area, string title) : base(392)
@@ -65,8 +67,37 @@ public sealed class VideoBar : TrayPane
             _tick.Stop();
             _frame?.Close();
             _marks?.Close();
+            Notice(false);
         };
         ShowState();
+    }
+
+    /// <summary>Merkt sich, wo geklickt wird: daran kann der Zoom später heranfahren. Es steht nur neben der Aufnahme und verschwindet mit ihr.</summary>
+    private void Notice(bool on)
+    {
+        _watch?.Dispose();
+        _watch = null;
+        if (!on || Over || App.Settings.VideoThen == "save") return; // ohne Fenster danach gibt es keinen Zoom
+        try
+        {
+            _watch = new((x, y, _) =>
+            {
+                var at = _rec.Time.TotalSeconds; // jetzt, nicht erst wenn die Oberfläche Zeit hat
+                Dispatcher.BeginInvoke(() => Clicked(x, y, at));
+            }, null);
+        }
+        catch (System.ComponentModel.Win32Exception e)
+        {
+            App.Log(e); // das Video selbst läuft trotzdem
+        }
+    }
+
+    internal void Clicked(int x, int y, double at)
+    {
+        var a = _take.Area;
+        if (Over || x < a.X || y < a.Y || x >= a.X + a.Width || y >= a.Y + a.Height) return;
+        _clicks.Add(new(at, (x - a.X) / (double)a.Width, (y - a.Y) / (double)a.Height));
+        Click.Keep(_dir, _clicks); // gleich: auch nach einem Absturz ist es noch da
     }
 
     private bool _leave;
@@ -164,6 +195,7 @@ public sealed class VideoBar : TrayPane
         if (_state != State.Preparing) return; // schon wieder zu Ende, es wird fertiggestellt
         _state = State.Running;
         _marks?.Watch(true);
+        Notice(true);
         _tick.Start();
         ShowState();
         if (_rec.Missing is { } m) Toast.Show(null, L.T($"{m} fehlt auf dem Video", $"No {m} in the video"), L.T("Windows gibt es gerade nicht frei. Das Bild wird aufgenommen.", "Windows isn't providing it right now. The picture is being recorded."), null, error: true);
@@ -214,6 +246,7 @@ public sealed class VideoBar : TrayPane
                 _state = State.Preparing;
                 _tick.Stop();
                 _marks?.Watch(false);
+                Notice(false);
                 ShowState();
                 await _rec.Pause();
                 if (Over)
@@ -251,6 +284,7 @@ public sealed class VideoBar : TrayPane
         ShowState();
         _frame?.Hide();
         _marks?.Close();
+        Notice(false);
         try
         {
             var clip = await Film.Open(await _rec.Finish());

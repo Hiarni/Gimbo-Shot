@@ -581,6 +581,8 @@ public class VideoTests
         most.Start();
         b.PauseForTest();
         Idle(() => State(b) == "Running", 15000);
+        b.Clicked(area.X + area.Width / 2, area.Y + area.Height / 4, 1.1);
+        b.Clicked(area.X - 5, area.Y, 1.2); // daneben
         Idle(() => false, 800);
         VideoBar.Toggle(); // Taste zum zweiten Mal: fertig
         VideoWindow? w = null;
@@ -590,6 +592,8 @@ public class VideoTests
         {
             Assert.False(b.IsVisible);
             Assert.InRange(w.Bar.To, 1.9, most.Elapsed.TotalSeconds);
+            w.ZoomOn(2);
+            Assert.Equal((0.5, 0.25), w.Clicks.Where(c => c.At == 1.1).Select(c => (Math.Round(c.X, 2), Math.Round(c.Y, 2))).Single());
         }
         finally
         {

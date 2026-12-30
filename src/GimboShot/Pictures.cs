@@ -304,6 +304,17 @@ internal static class Pictures
             });
         }
         App.Settings.VideoGif = false;
+        ShootSlow(new Video.VideoWindow(film, "", null) { Width = 980, Height = 760 }, to("video-schnitt"), w =>
+        {
+            w.Picture(At(38));
+            w.KnowClicks([new(2.2, 0.2, 0.45), new(9.1, 0.62, 0.4)]);
+            w.ZoomOn(1.5);
+            w.Bar.At = 4;
+            w.CutHere();
+            w.Bar.At = 9;
+            for (var i = 0; i < 60; i++) Rest(20);
+            w.Picture(null);
+        });
         var bar = new Video.VideoBar(new(100, 100, 1280, 720), "");
         bar.ShowForPicture(TimeSpan.FromSeconds(83));
         Shoot(bar, to("video-leiste"));

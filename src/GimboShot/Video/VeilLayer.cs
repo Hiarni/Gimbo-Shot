@@ -103,7 +103,7 @@ public sealed class VeilLayer : FrameworkElement
 
     // ---- Maus
 
-    internal Rect Shown => _picture.ActualWidth > 0 ? new(_picture.TranslatePoint(default, this), new Size(_picture.ActualWidth, _picture.ActualHeight)) : Rect.Empty;
+    internal Rect Shown => _picture.ActualWidth > 0 ? new(_picture.TranslatePoint(default, this), _picture.TranslatePoint(new(_picture.ActualWidth, _picture.ActualHeight), this)) : Rect.Empty;
 
     private static Rect On(Rect shown, Rect part) => new(shown.X + part.X * shown.Width, shown.Y + part.Y * shown.Height, part.Width * shown.Width, part.Height * shown.Height);
 

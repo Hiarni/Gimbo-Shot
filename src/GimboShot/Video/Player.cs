@@ -33,7 +33,10 @@ internal sealed class Player(Film film) : IDisposable
         return (Math.Max(2, (int)(f.Width * k) & ~1), Math.Max(2, (int)(f.Height * k) & ~1));
     }
 
-    public async Task Play(double from, double to)
+    public Task Play(double from, double to) => Play([(from, to)]);
+
+    /// <param name="pieces">Der Reihe nach; dazwischen Ausgeschnittenes fehlt wie später im Video.</param>
+    public async Task Play(IReadOnlyList<(double From, double To)> pieces)
     {
         Stop();
         var run = _run = new();
@@ -41,10 +44,10 @@ internal sealed class Player(Film film) : IDisposable
         if (run.IsCancellationRequested) return;
         var fps = Math.Clamp(film.Fps, 1, 30);
         string[] quiet = ["-hide_banner", "-loglevel", "error", "-nostdin"];
-        var length = Math.Max(0.05, to - from);
-        (var source, var piece, from) = await film.Piece(from, length, Veils, rate: fps);
+        var (source, _, graph, starts) = await film.Joined(pieces, Veils, null, true, false, rate: fps);
+        var (heard, _, sounds, _) = film.HasSound ? await film.Joined([.. pieces.Select((p, i) => (starts[i], starts[i] + p.To - p.From))], null, null, false, true) : default;
         if (run.IsCancellationRequested) return;
-        var video = _video = Ffmpeg.Launch(Ffmpeg.Start(exe, [.. quiet, .. source, "-an", "-vf", piece + $"fps={Ffmpeg.N(fps)},scale={_w}:{_h}:out_range=pc,format=bgra", "-f", "rawvideo", "pipe:1"]));
+        var video = _video = Ffmpeg.Launch(Ffmpeg.Start(exe, [.. quiet, .. source, "-an", .. Ffmpeg.Graph("filter_complex", graph + $"[v]fps={Ffmpeg.N(fps)},scale={_w}:{_h}:out_range=pc,format=bgra[o]", _files), "-map", "[o]", "-f", "rawvideo", "pipe:1"]));
         _ = video.StandardError.ReadToEndAsync();
         _picture ??= new(_w, _h, 96, 96, PixelFormats.Bgr32, null);
         BufferedWaveProvider? sound = null;
@@ -54,8 +57,7 @@ internal sealed class Player(Film film) : IDisposable
                 _speaker = new WasapiPlayerBuilder().Build();
                 sound = new(WaveFormat.CreateIeeeFloatWaveFormat(Sound.Rate, 2), TimeSpan.FromSeconds(3)) { ReadFully = true };
                 _speaker.Init(sound);
-                var (heard, trim) = film.Sound(from, length);
-                var audio = _audio = Ffmpeg.Launch(Ffmpeg.Start(exe, [.. quiet, .. heard, "-vn", "-af", trim + ",aresample=async=1:first_pts=0", "-ac", "2", "-ar", $"{Sound.Rate}", "-f", "f32le", "pipe:1"]));
+                var audio = _audio = Ffmpeg.Launch(Ffmpeg.Start(exe, [.. quiet, .. heard, "-vn", .. Ffmpeg.Graph("filter_complex", sounds + "[a]aresample=async=1:first_pts=0[o]", _files), "-map", "[o]", "-ac", "2", "-ar", $"{Sound.Rate}", "-f", "f32le", "pipe:1"]));
                 _ = audio.StandardError.ReadToEndAsync();
                 _ = Task.Run(() => Feed(audio, sound, run.Token));
             }
@@ -86,7 +88,7 @@ internal sealed class Player(Film film) : IDisposable
                 if (wait > 0.002) await Task.Delay(TimeSpan.FromSeconds(wait), run.Token);
                 shown = clock.Elapsed.TotalSeconds;
                 _picture.WritePixels(new(0, 0, _w, _h), frame, _w * 4, 0);
-                Shown?.Invoke(_picture, from + n / fps);
+                Shown?.Invoke(_picture, Where(n / fps));
             }
             if (run.IsCancellationRequested) return;
             Stop();
@@ -96,7 +98,20 @@ internal sealed class Player(Film film) : IDisposable
         {
             // angehalten
         }
+
+        // Stelle im ganzen Video
+        double Where(double s)
+        {
+            for (var i = 0; ; i++)
+            {
+                var length = pieces[i].To - pieces[i].From;
+                if (s < length - 0.001 || i == pieces.Count - 1) return starts[i] + s;
+                s -= length;
+            }
+        }
     }
+
+    private readonly List<string> _files = [];
 
     private static async Task Feed(Process p, BufferedWaveProvider to, CancellationToken stop)
     {
@@ -125,6 +140,10 @@ internal sealed class Player(Film film) : IDisposable
         _video = _audio = null;
         _speaker?.Dispose();
         _speaker = null;
+        foreach (var f in _files)
+            try { File.Delete(f); }
+            catch (IOException) { } // FFmpeg endet gerade erst
+        _files.Clear();
     }
 
     public void Dispose() => Stop();

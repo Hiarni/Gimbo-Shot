@@ -160,6 +160,17 @@ public static class Ffmpeg
         return psi;
     }
 
+    /// <summary>Filter als Argument; ein sehr langer kommt über eine Datei, denn Windows nimmt höchstens 32767 Zeichen.</summary>
+    /// <param name="files">Angelegte Dateien, danach zu löschen.</param>
+    internal static string[] Graph(string option, string filter, List<string> files)
+    {
+        if (filter.Length < 8000) return ["-" + option, filter];
+        var file = Path.Combine(Path.GetTempPath(), "gimboshot-" + Guid.NewGuid().ToString("N") + ".txt");
+        files.Add(file);
+        File.WriteAllText(file, filter);
+        return ["-/" + option, file];
+    }
+
     /// <summary>Endet Gimbo Shot, auch durch einen Absturz, endet FFmpeg mit: sonst nähme es unbemerkt weiter auf.</summary>
     internal static Process Launch(ProcessStartInfo psi)
     {

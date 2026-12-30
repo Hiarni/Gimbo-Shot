@@ -96,6 +96,7 @@ public sealed class Settings
     public bool VideoKeys { get; set; }
     public int VideoCountdown { get; set; } = 3;
     public string VideoThen { get; set; } = "view"; // view, save
+    public double VideoZoom { get; set; } = 2; // 1,5, 2 oder 3
     public bool VideoGif { get; set; }
     public int GifWidth { get; set; } = 960;
     public int GifFps { get; set; } = 15;
@@ -196,6 +197,7 @@ public sealed class Settings
         if (VideoFps is not (15 or 30 or 60)) VideoFps = d.VideoFps;
         if (VideoQuality is not ("small" or "normal" or "high")) VideoQuality = d.VideoQuality;
         if (VideoThen is not ("view" or "save")) VideoThen = d.VideoThen;
+        if (VideoZoom is not (1.5 or 2 or 3)) VideoZoom = d.VideoZoom;
         VideoCountdown = Math.Clamp(VideoCountdown, 0, 10);
         GifWidth = Math.Clamp(GifWidth, 100, 9999);
         GifFps = Math.Clamp(GifFps, 1, 50);

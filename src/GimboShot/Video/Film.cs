@@ -9,7 +9,7 @@ using System.Text.RegularExpressions;
 namespace GimboShot.Video;
 
 /// <summary>Wie ein Video weitergegeben wird.</summary>
-public sealed record Export(bool Gif, double From, double To, string Quality, int GifWidth = 960, int GifFps = 15, IReadOnlyList<Veil>? Veils = null);
+public sealed record Export(bool Gif, double From, double To, string Quality, int GifWidth = 960, int GifFps = 15, IReadOnlyList<Veil>? Veils = null, IReadOnlyList<Cut>? Cuts = null, Zoom? Zoom = null);
 
 /// <summary>Fertiges Video: Maße, Länge, Kürzen, GIF.</summary>
 public sealed partial record Film(string File, double Length, int Width, int Height, double Fps, bool HasSound)
@@ -140,7 +140,7 @@ public sealed partial record Film(string File, double Length, int Width, int Hei
     /// <summary>Ein Stück des Bildes, schon verpixelt: Angaben zur Quelle und Filterkette. Beginnt mit dem, was dort zu sehen ist; FFmpegs eigenes „-ss“ nähme erst das nächste Bild.</summary>
     /// <param name="rate">Bilder je Sekunde, wenn es auf jedes einzelne nicht ankommt.</param>
     /// <returns>„From“: da beginnt es wirklich, höchstens ein Bild früher als gewünscht. Der Ton muss dieselbe Stelle nehmen.</returns>
-    internal async Task<(string[] Source, string Filter, double From)> Piece(double from, double length, IEnumerable<Veil>? veils, CancellationToken stop = default, double? rate = null)
+    internal async Task<(string[] Source, string Filter, double From)> Piece(double from, double length, IEnumerable<Veil>? veils, CancellationToken stop = default, double? rate = null, Zoom? zoom = null)
     {
         var fit = await Veil.Fit(veils, this, stop).ConfigureAwait(false);
         var (first, seek) = await Shown(from, stop).ConfigureAwait(false);
@@ -150,7 +150,7 @@ public sealed partial record Film(string File, double Length, int Width, int Hei
         // Er beginnt mit dem Bild, das hier steht, sonst lägen alle auf der Kippe zwischen zwei Plätzen
         var skip = Math.Max(0, Math.Floor((from - first) * beat + 0.02)) / beat; // so lange steht es am Schnitt schon
         // Erst den Vorlauf weg, dann verpixeln, und zwar die ursprünglichen Bilder: ob eines dran ist, entscheidet sich so für seine ganze Dauer
-        var filter = $"select='gte(t,{N(first - seek - 0.002)})',{Veil.Chain(fit, this, first, from + length, seek)}setpts='PTS-{N(first - seek)}/TB',fps={N(beat)},tpad=stop=-1:stop_mode=clone,trim=start={N(Math.Max(0, skip - 0.5 / beat))}:end={N(skip + length)},setpts='PTS-{N(skip)}/TB',";
+        var filter = $"select='gte(t,{N(first - seek - 0.002)})',{Veil.Chain(fit, this, first, from + length, seek)}setpts='PTS-{N(first - seek)}/TB',fps={N(beat)},tpad=stop=-1:stop_mode=clone,trim=start={N(Math.Max(0, skip - 0.5 / beat))}:end={N(skip + length)},setpts='PTS-{N(skip)}/TB'," + zoom?.Chain(first + skip, first + skip + length, beat);
         return (["-noaccurate_seek", "-ss", Ffmpeg.N(seek), "-i", File], filter, first + skip);
     }
 
@@ -158,6 +158,36 @@ public sealed partial record Film(string File, double Length, int Width, int Hei
     internal (string[] Source, string Filter) Sound(double from, double length) => from < 30
         ? (["-i", File], $"atrim=start={Ffmpeg.N(from)}:end={Ffmpeg.N(from + length)},asetpts=PTS-{Ffmpeg.N(from)}/TB")
         : (["-ss", Ffmpeg.N(from), "-t", Ffmpeg.N(length), "-i", File], "anull");
+
+    /// <summary>Mehrere Stücke hintereinander: Angaben zu den Quellen, ihre Zahl und der Filter, der mit „;“ endet und [v] und [a] liefert.</summary>
+    internal async Task<(string[] Source, int Count, string Graph, double[] Starts)> Joined(IReadOnlyList<(double From, double To)> pieces, IEnumerable<Veil>? veils, Zoom? zoom, bool picture, bool sound, CancellationToken stop = default, double? rate = null)
+    {
+        List<string> source = [];
+        List<double> starts = [];
+        StringBuilder graph = new(), ends = new();
+        var n = 0;
+        for (var k = 0; k < pieces.Count; k++)
+        {
+            var (from, length) = (pieces[k].From, Math.Max(0.04, pieces[k].To - pieces[k].From));
+            if (picture)
+            {
+                var p = await Piece(from, length, veils, stop, rate, zoom).ConfigureAwait(false);
+                source.AddRange(p.Source);
+                graph.Append($"[{n++}:v:0]{p.Filter}setsar=1[v{k}];");
+                ends.Append($"[v{k}]");
+                from = p.From;
+            }
+            starts.Add(from);
+            if (!sound) continue;
+            var (heard, trim) = Sound(from, length);
+            source.AddRange(heard);
+            // Über Stille gelegt: endet der Ton früher, rückte sonst alles dahinter vor, und ohne ein einziges Tonbild bräche FFmpeg ab
+            graph.Append($"[{n++}:a:0]{trim}[t{k}];anullsrc=r=48000:cl=stereo,atrim=end={N(length)}[s{k}];[s{k}][t{k}]amix=inputs=2:duration=first:normalize=0[a{k}];");
+            ends.Append($"[a{k}]");
+        }
+        graph.Append($"{ends}concat=n={pieces.Count}:v={(picture ? 1 : 0)}:a={(sound ? 1 : 0)}{(picture ? "[v]" : "")}{(sound ? "[a]" : "")};");
+        return ([.. source], n, graph.ToString(), [.. starts]);
+    }
 
     private bool Whole(Export e) => e.From <= 0.001 && e.To >= Length - 0.001;
 
@@ -168,37 +198,34 @@ public sealed partial record Film(string File, double Length, int Width, int Hei
     {
         Directory.CreateDirectory(Path.GetDirectoryName(to)!);
         var part = Path.Combine(Path.GetDirectoryName(to)!, "." + Guid.NewGuid().ToString("N")[..8] + (e.Gif ? ".gif" : ".mp4"));
-        var length = Math.Max(0.05, e.To - e.From);
+        var pieces = Cut.Kept(e.From, e.To, e.Cuts);
+        if (pieces.Count == 0) throw new InvalidOperationException(L.T("Es ist alles ausgeschnitten, vom Video bliebe nichts übrig.", "Everything is cut out, nothing of the video would be left."));
+        if (pieces.Count == 1) e = e with { From = pieces[0].From, To = pieces[0].To };
+        var length = Math.Max(0.05, pieces.Sum(p => p.To - p.From));
+        List<string> scripts = [];
+        void Tell(double s) => progress?.Invoke(Math.Clamp(s / length, 0, 1));
         try
         {
+            if (pieces.Count > 1)
+            {
+                var (from, count, graph, _) = await Joined(pieces, e.Veils, e.Zoom, true, HasSound && !e.Gif, stop);
+                if (e.Gif) await Gif(["-y", .. from], graph + "[v]", count, e, part, Tell, scripts, stop);
+                else await Encode(["-y", .. from, .. Ffmpeg.Graph("filter_complex", graph + "[v]" + Even + "[o]", scripts), "-map", "[o]", .. HasSound ? new[] { "-map", "[a]" } : []]);
+                goto done;
+            }
+            var zoomed = e.Zoom?.Within(e.From, e.To) == true;
             var veiled = Veil.Chain(await Veil.Fit(e.Veils, this, stop), this, e.From, e.From + length, 0).Length > 0;
-            if (!e.Gif && Whole(e) && !veiled && Path.GetExtension(File).Equals(".mp4", StringComparison.OrdinalIgnoreCase)) await Copy(part, progress, stop);
+            if (!e.Gif && Whole(e) && !veiled && !zoomed && Path.GetExtension(File).Equals(".mp4", StringComparison.OrdinalIgnoreCase)) await Copy(part, progress, stop);
             else
             {
-                var whole = Whole(e) && !e.Gif && !veiled;
-                var (source, filter, from) = whole ? (["-i", File], "", 0) : await Piece(e.From, length, e.Veils, stop);
+                var whole = Whole(e) && !e.Gif && !veiled && !zoomed;
+                var (source, filter, from) = whole ? (["-i", File], "", 0) : await Piece(e.From, length, e.Veils, stop, zoom: e.Zoom);
                 var (heard, trim) = Sound(from, length);
                 string[] cut = ["-y", .. source], sound = whole || !HasSound ? ["-map", "0:v:0", "-map", "0:a:0?"] : [.. heard, "-map", "0:v:0", "-map", "1:a:0", "-af", trim];
-                // Feiner Takt: sonst rundete der Encoder auf die durchschnittliche Bildrate, und in schnellen Stellen fielen Bilder weg
-                string[] beat = whole ? [] : ["-enc_time_base:v", "1:90000"];
-                void Tell(double s) => progress?.Invoke(Math.Clamp(s / length, 0, 1));
-                if (e.Gif) await Gif(cut, filter, e, part, Tell, stop);
-                else
-                {
-                    // Der Encoder der Grafikkarte kann nicht jede Größe und ist manchmal gerade vergeben: dann rechnet der Prozessor
-                    Task Mp4(string? hardware) => Ffmpeg.Run([.. cut, .. sound, .. beat, "-vf", filter + "crop=trunc(iw/2)*2:trunc(ih/2)*2", "-pix_fmt", "yuv420p", .. Ffmpeg.Encoder(hardware, e.Quality), "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", part], Tell, stop);
-                    var card = Recorder.Fits(Width, Height) ? await Ffmpeg.Hardware() : null;
-                    try
-                    {
-                        await Mp4(card);
-                    }
-                    catch (InvalidOperationException x) when (card != null)
-                    {
-                        App.Log(x);
-                        await Mp4(null);
-                    }
-                }
+                if (e.Gif) await Gif(cut, "[0:v:0]" + filter, 1, e, part, Tell, scripts, stop);
+                else await Encode([.. cut, .. sound, .. Ffmpeg.Graph("vf", filter + Even, scripts)], !whole);
             }
+        done:
             stop.ThrowIfCancellationRequested();
             while (true)
                 try
@@ -214,18 +241,39 @@ public sealed partial record Film(string File, double Length, int Width, int Hei
         finally
         {
             System.IO.File.Delete(part);
+            foreach (var s in scripts) System.IO.File.Delete(s);
+        }
+
+        // Der Encoder der Grafikkarte kann nicht jede Größe und ist manchmal gerade vergeben: dann rechnet der Prozessor
+        async Task Encode(string[] made, bool fine = true)
+        {
+            // Feiner Takt: sonst rundete der Encoder auf die durchschnittliche Bildrate, und in schnellen Stellen fielen Bilder weg
+            string[] beat = fine ? ["-enc_time_base:v", "1:90000"] : [];
+            Task Mp4(string? hardware) => Ffmpeg.Run([.. made, .. beat, "-pix_fmt", "yuv420p", .. Ffmpeg.Encoder(hardware, e.Quality), "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", part], Tell, stop);
+            var card = Recorder.Fits(Width, Height) ? await Ffmpeg.Hardware() : null;
+            try
+            {
+                await Mp4(card);
+            }
+            catch (InvalidOperationException x) when (card != null)
+            {
+                App.Log(x);
+                await Mp4(null);
+            }
         }
     }
 
+    private const string Even = "crop=trunc(iw/2)*2:trunc(ih/2)*2";
+
     /// <summary>In zwei Durchgängen: in einem hielte FFmpeg alle Bilder im Speicher, bis die Farben feststehen.</summary>
-    private static async Task Gif(string[] cut, string veil, Export e, string to, Action<double> tell, CancellationToken stop)
+    private static async Task Gif(string[] cut, string made, int inputs, Export e, string to, Action<double> tell, List<string> scripts, CancellationToken stop)
     {
         var colors = Path.Combine(Path.GetTempPath(), "gimboshot-" + Guid.NewGuid().ToString("N") + ".png");
-        var shape = veil + $"fps={e.GifFps},scale='min({e.GifWidth},iw)':-1:flags=lanczos";
+        var shape = made + $"fps={e.GifFps},scale='min({e.GifWidth},iw)':-1:flags=lanczos";
         try
         {
-            await Ffmpeg.Run([.. cut, "-an", "-vf", shape + ",palettegen=stats_mode=full", "-frames:v", "1", "-update", "1", colors], stop: stop);
-            await Ffmpeg.Run([.. cut, "-i", colors, "-an", "-filter_complex", $"[0:v]{shape}[v];[v][1:v]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle", to], tell, stop);
+            await Ffmpeg.Run([.. cut, "-an", .. Ffmpeg.Graph("filter_complex", shape + ",palettegen=stats_mode=full[o]", scripts), "-map", "[o]", "-frames:v", "1", "-update", "1", colors], stop: stop);
+            await Ffmpeg.Run([.. cut, "-i", colors, "-an", .. Ffmpeg.Graph("filter_complex", $"{shape}[x];[x][{inputs}:v]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle[o]", scripts), "-map", "[o]", to], tell, stop);
         }
         finally
         {
