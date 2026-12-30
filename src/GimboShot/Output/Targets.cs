@@ -24,6 +24,8 @@ public sealed class Shot(BitmapSource image, string title)
     public string? Format { get; set; }
     /// <summary>Kopie im Verlauf, solange die Aufnahme nirgends gespeichert ist.</summary>
     public (Services.Entry Entry, Task Writing)? Kept { get; set; }
+    /// <summary>Antwort auf die letzte Warnung vor dem Weitergeben.</summary>
+    internal Guard.Answer Asked { get; set; }
 }
 
 /// <summary>Wohin eine Aufnahme gehen kann.</summary>
@@ -41,6 +43,7 @@ public static class Targets
             new("clip", "\uE8C8", L.T("In die Zwischenablage", "Copy to clipboard")),
             new("pin", "\uE718", L.T("Anheften", "Pin to screen")),
             new("text", "\uE8D2", L.T("Text erkennen", "Recognise text")),
+            new("table", "\uE80A", L.T("Tabelle kopieren", "Copy table")),
             new("code", "\uED14", L.T("QR-Code lesen", "Read QR code")),
             new("print", "\uE749", L.T("Drucken …", "Print …")),
             new("mail", "\uE715", L.T("Per E-Mail …", "By email …")),
@@ -61,14 +64,24 @@ public static class Targets
             return;
         }
         // Speichern zuerst: E-Mail, Programme und Meldung nehmen dann dieselbe Datei; der Editor danach, damit er vorn liegt; E-Mail zuletzt, sie wartet, bis die Nachricht weg ist
-        foreach (var id in ids.OrderBy(i => i == "file" ? 0 : i == "editor" ? 2 : i == "mail" ? 3 : 1)) await Run(id, shot);
+        var asked = Guard.Answer.Go;
+        foreach (var id in ids.OrderBy(i => i == "file" ? 0 : i == "editor" ? 2 : i == "mail" ? 3 : 1).ToList())
+        {
+            if (asked != Guard.Answer.Go && id == "mail" || asked == Guard.Answer.Cover && id == "editor") continue; // schon entschieden, und im Editor steht sie schon
+            await Run(id, shot);
+            if (shot.Asked != Guard.Answer.Go) asked = shot.Asked;
+        }
+        if (asked == Guard.Answer.Stop && shot.Path == null && !ids.Contains("editor")) new TargetMenu(shot).Open(); // sonst wäre sie weg
     }
 
     /// <returns>Ob die Aufnahme angekommen ist.</returns>
     public static async Task<bool> Run(string id, Shot shot, Window? owner = null)
     {
+        shot.Asked = Guard.Answer.Go;
         try
         {
+            if (id is "mail" or "clip" && (shot.Asked = await Guard.Ask(shot, id == "mail", owner)) != Guard.Answer.Go)
+                return shot.Asked == Guard.Answer.Cover && owner is not EditorWindow; // steht dann abgedeckt im Editor
             switch (id)
             {
                 case "editor":
@@ -91,6 +104,8 @@ public static class Targets
                     return true;
                 case "text":
                     return await Text(shot);
+                case "table":
+                    return await Table(shot);
                 case "code":
                     return await Code(shot);
                 case "print":
@@ -183,9 +198,16 @@ public static class Targets
     }
 
     /// <summary>Gespeicherte Aufnahme kopieren: Bilder als Bild, Videos und bewegte GIFs als Datei.</summary>
-    public static Task CopyFile(string file) => Video.Film.Is(file) || file.EndsWith(".gif", StringComparison.OrdinalIgnoreCase) && App.Moves(file)
-        ? SetClipboard(Video.Deliver.Files(file))
-        : Copy(ImageFiles.Read(file));
+    public static async Task CopyFile(string file, Window? owner = null)
+    {
+        if (Video.Film.Is(file) || file.EndsWith(".gif", StringComparison.OrdinalIgnoreCase) && App.Moves(file))
+        {
+            await SetClipboard(Video.Deliver.Files(file));
+            return;
+        }
+        var image = ImageFiles.Read(file);
+        if (await Guard.Ask(new Shot(image, System.IO.Path.GetFileNameWithoutExtension(file)) { Path = file }, false, owner) == Guard.Answer.Go) await Copy(image);
+    }
 
     /// <summary>Tests lassen die Zwischenablage in Ruhe.</summary>
     internal static Action<DataObject> Put { get; set; } = d => Clipboard.SetDataObject(d, true);
@@ -258,6 +280,19 @@ public static class Targets
         }
         await SetClipboard(new DataObject(DataFormats.UnicodeText, text));
         Toast.Show(shot.Image, L.T("Text in der Zwischenablage", "Text copied"), text.ReplaceLineEndings(" "), null);
+        return true;
+    }
+
+    private static async Task<bool> Table(Shot shot)
+    {
+        var image = shot.Image;
+        if (Tables.From(image.IsFrozen ? await Task.Run(() => Reader.Lines(image)) : await Reader.Lines(image)) is not { } t)
+        {
+            Toast.Show(shot.Image, L.T("Keine Tabelle gefunden", "No table found"), L.T("Die Zwischenablage bleibt, wie sie war", "The clipboard is unchanged"), null);
+            return false;
+        }
+        await SetClipboard(Tables.Data(t));
+        Toast.Show(shot.Image, L.T("Tabelle in der Zwischenablage", "Table copied"), L.T($"{t.Length} Zeilen · {t[0].Length} Spalten", $"{t.Length} rows · {t[0].Length} columns"), null);
         return true;
     }
 

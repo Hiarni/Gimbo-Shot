@@ -273,7 +273,7 @@ public sealed class TargetMenu : TrayPane
         if (IsClosing) return;
         Hide();
         // „Speichern unter“ abgebrochen oder kein Text gefunden: Auswahl wieder zeigen statt die Aufnahme zu verlieren
-        if (await Targets.Run(t.Id, _shot) || t.Id is not ("saveas" or "text" or "code" or "print" or "mail")) CloseOnce();
+        if (await Targets.Run(t.Id, _shot) || _shot.Asked != Guard.Answer.Stop && t.Id is not ("saveas" or "text" or "table" or "code" or "print" or "mail")) CloseOnce();
         else
         {
             await Overlay.Gone();

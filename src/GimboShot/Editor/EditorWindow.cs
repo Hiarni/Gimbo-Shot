@@ -723,6 +723,7 @@ public sealed class EditorWindow : Window
             ("\uE8E5", L.T("Bild öffnen …", "Open image …"), L.T("Strg+O", "Ctrl+O"), App.OpenImage),
             ("\uE792", L.T("Als Projekt speichern …", "Save as project …"), null, SaveProject),
             ("\uE718", L.T("Anheften", "Pin to screen"), null, () => _ = Export("pin")),
+            ("\uE80A", L.T("Tabelle kopieren", "Copy table"), null, () => _ = Export("table")),
             ("\uED14", L.T("QR-Code lesen", "Read QR code"), null, () => _ = Export("code")),
         };
         if (App.Settings.Apps.Count > 0) items.Add((null, "-", null, null));
@@ -798,7 +799,7 @@ public sealed class EditorWindow : Window
             return false;
         }
         _shot.Kept ??= shot.Kept; // als Projekt gespeichert: die Kopie im Verlauf bleibt
-        if (target is "text" or "code" or "print" or "pin") return true; // damit ist nichts gespeichert
+        if (target is "text" or "table" or "code" or "print" or "pin") return true; // damit ist nichts gespeichert
         if (_back != null) // nur eine Kopie: in der Anleitung steht noch das alte Bild
         {
             ShowState();
@@ -937,6 +938,13 @@ public sealed class EditorWindow : Window
         foreach (var f in files.Where(File.Exists))
             if (f.EndsWith(Project.Extension, StringComparison.OrdinalIgnoreCase)) App.Open(f);
             else InsertFile(f);
+    }
+
+    /// <summary>Stellen schwärzen, die die Warnung vor dem Weitergeben gefunden hat.</summary>
+    internal void Cover(List<Finding> found)
+    {
+        AddAll([.. found.Select(f => Secrets.Cover(f.Box, true, Doc))], 0);
+        Activate();
     }
 
     private void AddAll(List<Shape> shapes, double offset)

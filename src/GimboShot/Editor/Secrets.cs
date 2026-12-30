@@ -76,6 +76,21 @@ public static partial class Secrets
         return found;
     }
 
+    /// <summary>Schwer genug, um vor dem Weitergeben zu fragen. Hier zählt auch die Prüfziffer, sonst fragte es bei jeder Artikelnummer.</summary>
+    public static bool Grave(Finding f) => f.Kind == Secret.Iban || f.Kind == Secret.Card && (Digits(f.Text) == 16 && f.Text.AsSpan().ContainsAny(' ', '-') || Luhn(f.Text)); // in Gruppen geschrieben ist es eine Karte, auch wenn eine Ziffer falsch gelesen ist
+
+    private static bool Luhn(string s)
+    {
+        var sum = 0;
+        var n = 0;
+        foreach (var c in s.Where(char.IsDigit).Reverse())
+        {
+            var d = (c - '0') * (n++ % 2 + 1);
+            sum += d > 9 ? d - 9 : d;
+        }
+        return n is >= 15 and <= 19 && sum % 10 == 0 && s.Any(c => c is > '0' and <= '9');
+    }
+
     public static string Name(Secret s) => s switch
     {
         Secret.Mail => L.T("E-Mail", "Email"),

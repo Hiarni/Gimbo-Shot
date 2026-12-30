@@ -62,6 +62,8 @@ public sealed class Settings
     public List<string> Targets { get; set; } = ["picker"];
     public List<ExternalApp> Apps { get; set; } = [new() { Name = "Paint", Exe = "mspaint.exe" }];
     public bool Notify { get; set; } = true;
+    /// <summary>Vor welchem Weitergeben bei IBAN oder Kartennummer gefragt wird.</summary>
+    public string WarnBefore { get; set; } = "all"; // off, mail, all
 
     // Verlauf und Papierkorb; 0 Tage heißt: ohne Frist
     public bool KeepHistory { get; set; } = true;
@@ -188,6 +190,7 @@ public sealed class Settings
         HistoryDays = Math.Clamp(HistoryDays, 0, 3650);
         HistoryMax = Math.Clamp(HistoryMax, 10, 5000);
         TrashDays = Math.Clamp(TrashDays, 0, 3650);
+        if (WarnBefore is not ("off" or "mail" or "all")) WarnBefore = d.WarnBefore;
         if (TrashMode is not ("own" or "windows" or "none")) TrashMode = d.TrashMode;
         CompareTolerance = Math.Clamp(CompareTolerance, 0, 120);
         if (VideoFps is not (15 or 30 or 60)) VideoFps = d.VideoFps;

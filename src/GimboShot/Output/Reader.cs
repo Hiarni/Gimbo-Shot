@@ -17,12 +17,13 @@ public static class Reader
     public static bool Available => OcrEngine.TryCreateFromUserProfileLanguages() != null;
 
     /// <summary>Zeilen von oben nach unten. Hohe Bilder werden in Streifen gelesen, sonst müsste die Schrift dafür zu klein werden.</summary>
-    public static async Task<List<Word[]>> Lines(BitmapSource img)
+    /// <param name="grow">So stark wird höchstens vergrößert. Kleine Bildschirmschrift wird dreimal so groß deutlich besser erkannt, es dauert aber auch viel länger.</param>
+    public static async Task<List<Word[]>> Lines(BitmapSource img, double grow = 3)
     {
         var engine = OcrEngine.TryCreateFromUserProfileLanguages()
             ?? throw new InvalidOperationException(L.T("In Windows ist keine Texterkennung installiert (Einstellungen › Zeit und Sprache › Sprache).", "Windows has no text recognition installed (Settings › Time & language › Language)."));
         const int overlap = 120;
-        double max = OcrEngine.MaxImageDimension, scale = Math.Min(3, max / img.PixelWidth); // Bildschirmschrift ist klein: dreimal so groß wird sie deutlich besser erkannt
+        double max = OcrEngine.MaxImageDimension, scale = Math.Min(grow, max / img.PixelWidth);
         int strip = Math.Min(2000, (int)(max / scale)), step = strip - overlap, h = img.PixelHeight;
         var opaque = ImageFiles.Opaque(img);
         var lines = new List<Word[]>();

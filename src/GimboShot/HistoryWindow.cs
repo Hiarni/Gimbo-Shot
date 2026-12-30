@@ -494,7 +494,7 @@ public sealed class HistoryWindow : Window
         if (Chosen<Entry>() is not [{ } e]) return;
         try
         {
-            await Targets.CopyFile(e.Path);
+            await Targets.CopyFile(e.Path, this);
         }
         catch (Exception x)
         {

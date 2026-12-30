@@ -222,6 +222,9 @@ public sealed class SettingsWindow : Window
         apps.Add(Ui.Row("\uE710", L.T("Programm hinzufügen", "Add a program"), L.T("Bekommt das Bild als Datei, z. B. Paint.NET oder GIMP", "Receives the image as a file, e.g. Paint.NET or GIMP"), Ui.Button(null, L.T("Auswählen …", "Choose …"), () => EditApp(null))));
         yield return Ui.Group(L.T("Eigene Programme", "Your programs"), [.. apps]);
 
+        yield return Ui.Group(L.T("Schutz", "Protection"),
+            Ui.Row("\uE72E", L.T("Vor dem Weitergeben warnen", "Warn before sharing"), Reader.Available ? L.T("Bei IBAN oder Kartennummer auf dem Bild. Gelesen wird nur auf deinem PC", "When an IBAN or card number is in the picture. Read on your PC only") : L.T("In Windows ist keine Texterkennung installiert", "Windows has no text recognition installed"),
+                Ui.Segments([("off", L.T("Aus", "Off")), ("mail", L.T("Nur E-Mail", "Email only")), ("all", L.T("Auch Kopieren", "Copying too"))], S.WarnBefore, Save<string>(v => S.WarnBefore = v))));
         yield return Ui.Group(L.T("Rückmeldung", "Feedback"),
             Ui.Row("\uE7E7", L.T("Meldung nach dem Speichern", "Notify after saving"), L.T("Unten rechts, mit Vorschau. Fehler erscheinen immer", "Bottom right, with preview. Errors always show"), Sw(S.Notify, v => S.Notify = v)));
     }
