@@ -285,6 +285,13 @@ public class VideoEditTests
             Assert.False(w.Playing);
             Assert.Empty(w.Cuts);
             Assert.False(w.Unsaved);
+            w.Seek(1);
+            w.PlayForTest();
+            Assert.True(w.Playing);
+            w.EndHere(); // sonst liefe es über das neue Ende hinaus
+            Assert.False(w.Playing);
+            Assert.InRange(w.Bar.To, 1, 1.5);
+            w.Whole();
             // Auf der Zeitleiste anklicken und am Rand ziehen
             w.Seek(1);
             w.CutHere();

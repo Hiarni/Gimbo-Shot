@@ -22,13 +22,14 @@
 - Warnung, bevor ein Bild mit IBAN oder Kartennummer kopiert oder per E-Mail verschickt wird, auf Wunsch gleich geschwärzt
 
 <details>
-<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Shot@main/docs/badges/fix-de-2.svg" alt="2 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Shot@main/docs/badges/fix-de-3.svg" alt="3 Fehlerbehebungen – Liste anzeigen"></picture></summary>
 
 <br>
 
 | Bereich | Was jetzt besser ist |
 |:--|:--|
 | <picture><img src="https://img.shields.io/badge/Verlauf-10B981?style=flat-square" alt="Verlauf"></picture> | Ein langer Verlauf braucht nur noch einen Bruchteil des Speichers, und die Taste Ende springt sofort ans Ende |
+| <picture><img src="https://img.shields.io/badge/Video-8B5CF6?style=flat-square" alt="Video"></picture> | Setzt du beim Abspielen mit O das Ende, hält das Video dort an, statt über das neue Ende hinaus weiterzulaufen |
 | <picture><img src="https://img.shields.io/badge/Video-8B5CF6?style=flat-square" alt="Video"></picture> | Wird FFmpeg zurückgestellt, verschwindet die verlassene Fassung sofort statt manchmal erst beim nächsten Start |
 
 </details>

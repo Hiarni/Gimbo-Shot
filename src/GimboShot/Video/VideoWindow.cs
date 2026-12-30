@@ -98,7 +98,7 @@ public sealed class VideoWindow : Window
         controls.Children.Add(Ui.Across(_play, _where));
         controls.Children.Add(Ui.Across(
             Small("\uE892", L.T("Anfang hierher", "Start here"), "I", () => _bar.Set(from: _bar.At)),
-            Small("\uE893", L.T("Ende hierher", "End here"), "O", () => _bar.Set(to: _bar.At)),
+            Small("\uE893", L.T("Ende hierher", "End here"), "O", EndHere),
             Small("\uE7A7", L.T("Wieder ganz", "Whole video"), "R", Whole),
             Small("\uE722", L.T("Dieses Bild in den Editor", "This frame to the editor"), "B", () => Watch(Still()))).At(Dock.Right));
         controls.Children.Add(_note);
@@ -245,6 +245,12 @@ public sealed class VideoWindow : Window
         _click = null;
         Edited();
         Watch(ShowStill(_bar.At)); // herangeholt braucht es mehr Bildpunkte
+    }
+
+    internal void EndHere()
+    {
+        if (_playing) Stop(null); // liefe sonst über das neue Ende hinaus weiter
+        _bar.Set(to: _bar.At);
     }
 
     internal void Whole()
@@ -474,7 +480,7 @@ public sealed class VideoWindow : Window
             case Key.C when ctrl: _ = Save(copy: true); break;
             case Key.Space: Play(); break;
             case Key.I when !ctrl: _bar.Set(from: _bar.At); break;
-            case Key.O when !ctrl: _bar.Set(to: _bar.At); break;
+            case Key.O when !ctrl: EndHere(); break;
             case Key.R when !ctrl: Whole(); break;
             case Key.B when !ctrl: Watch(Still()); break;
             case Key.V when !ctrl: _veils.Drawing = !_veils.Drawing; break;

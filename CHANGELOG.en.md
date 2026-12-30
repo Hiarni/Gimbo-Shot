@@ -22,13 +22,14 @@
 - A warning before a picture with an IBAN or card number is copied or emailed, blacked out right away if you like
 
 <details>
-<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Shot@main/docs/badges/fix-en-2.svg" alt="2 bug fixes – Show list"></picture></summary>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Shot@main/docs/badges/fix-en-3.svg" alt="3 bug fixes – Show list"></picture></summary>
 
 <br>
 
 | Area | What is better now |
 |:--|:--|
 | <picture><img src="https://img.shields.io/badge/History-10B981?style=flat-square" alt="History"></picture> | A long history needs only a fraction of the memory, and the End key jumps to the end right away |
+| <picture><img src="https://img.shields.io/badge/Video-8B5CF6?style=flat-square" alt="Video"></picture> | When you set the end with O during playback, the video stops there instead of running on past the new end |
 | <picture><img src="https://img.shields.io/badge/Video-8B5CF6?style=flat-square" alt="Video"></picture> | When FFmpeg is rolled back, the abandoned version is removed right away instead of sometimes only at the next start |
 
 </details>
