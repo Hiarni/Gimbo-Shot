@@ -41,6 +41,9 @@ Rechtsklick auf das Symbol im Infobereich, **Video aufnehmen**, Bereich aufziehe
 
 - **Pause und Fertig** stehen in einer kleinen Leiste. Auf dem Video ist sie nicht zu sehen.
 - **Kürzen:** Anfang und Ende am Filmstreifen ziehen, oder mit **I** und **O** setzen.
+- **Ausschneiden:** **X** nimmt ein Stück aus der Mitte heraus, auch mehrere. Die Ränder ziehst du im Filmstreifen.
+- **Zoom auf Klicks:** **Z** fährt an jede Stelle heran, an der du geklickt hast, 1,5-, 2- oder 3-fach. Einzelne Stellen lässt du mit **Entf** weg. Das geht gleich nach der Aufnahme, bei älteren Videos nicht.
+- **Zeichnen:** Mit dem Stift in der Leiste malst du während der Aufnahme auf den Bildschirm, frei, als Pfeil oder als Rahmen. Es kommt mit aufs Video.
 - **Klicks zeigen:** Jeder Klick bekommt einen Kreis, auf Wunsch erscheinen auch Tastenkürzel wie **Strg + S** im Bild. Getippter Text nie.
 - **Verpixeln:** **V** drücken und im Bild aufziehen, was niemand lesen soll. Mit *Ab hier* und *Bis hier* gilt es nur für diese Zeit.
 - **MP4 oder GIF:** beim GIF stellst du Breite und Bilder pro Sekunde selbst ein.
@@ -48,6 +51,10 @@ Rechtsklick auf das Symbol im Infobereich, **Video aufnehmen**, Bereich aufziehe
 - Nach einem Absturz oder Stromausfall bietet Gimbo Shot die Aufnahme beim nächsten Start wieder an.
 
 <p align="center"><img src="docs/video.png" width="820" alt="Fertiges Video mit verpixelter Buchungsnummer, Filmstreifen mit zwei Griffen zum Kürzen und der Wahl zwischen MP4 und GIF"></p>
+
+<p align="center"><img src="docs/schnitt.png" width="820" alt="Videofenster mit einem ausgeschnittenen Stück im Filmstreifen und Zoom auf zwei Klickstellen"></p>
+
+<p align="center"><img src="docs/zeichnen.png" width="560" alt="Aufnahmeleiste mit Stift, Pfeil, Rahmen und drei Farben"></p>
 
 > FFmpeg ist eingebaut, du musst nichts nachladen. Beim ersten Video wird es entpackt und belegt etwa 230 MB. Gibt es eine neuere Fassung, fragt Gimbo Shot, prüft sie vor dem Umstellen und behält die bisherige als Rückweg. Zu finden unter *Einstellungen › Updates und Info*.
 
@@ -82,6 +89,8 @@ Der Chat ist länger als sein Fenster? Rechtsklick auf das Symbol im Infobereich
 
 <p align="center"><img src="docs/schwaerzen.png" width="900" alt="Links die Liste der gefundenen Angaben, rechts dieselbe Bestellung mit geschwärzten Kontaktdaten"></p>
 
+**Vor dem Weitergeben gewarnt:** Ist auf einem Bild eine IBAN oder Kartennummer zu lesen, fragt Gimbo Shot nach, bevor es das Bild kopiert oder an die E-Mail hängt. Ein Klick schwärzt sie. Unter *Einstellungen › Danach* lässt sich das auf E-Mails beschränken oder abschalten.
+
 > Die Erkennung kann etwas übersehen, Namen und Passwörter sucht sie nicht. Schau das Bild vor dem Teilen selbst durch.
 
 ## Zum Herzeigen
@@ -92,7 +101,7 @@ Der Chat ist länger als sein Fenster? Rechtsklick auf das Symbol im Infobereich
 
 ## Wiederfinden
 
-Der **Verlauf** zeigt alle Aufnahmen und durchsucht auch den Text darauf. Du bestimmst, wie viele Tage und wie viele Einträge er behält, oder schaltest ihn ab. Gelöschtes liegt im Papierkorb, bis deine Frist um ist.
+Der **Verlauf** zeigt alle Aufnahmen und durchsucht auch den Text darauf. Du bestimmst, wie viele Tage und wie viele Einträge er behält, oder schaltest ihn ab. **F** macht eine Aufnahme zum Favoriten, den das Aufräumen nie löscht; oben filterst du nach Bildern, Videos und Favoriten. Gelöschtes liegt im Papierkorb, bis deine Frist um ist.
 
 <p align="center"><img src="docs/verlauf.png" width="820" alt="Verlauf mit der Suche nach „Regenjacke“, gefunden im Text dreier Bilder"></p>
 
@@ -138,9 +147,9 @@ Beim Auswählen: Pfeiltasten rücken pixelweise, **Umschalt** hält ein Quadrat,
 | Bereich | Was es tut |
 |---|---|
 | **Aufnahme** | Mehrere Bildschirme, auch mit verschiedener Skalierung und HDR; feste Größen, Verzögerung, Mauszeiger, einzelne Elemente freistellen, runde Fensterecken durchsichtig |
-| **Video** | Bereich, Fenster oder Bildschirm mit 15, 30 oder 60 Bildern pro Sekunde, Ton vom PC und Mikrofon, Pause, Klicks und Kürzel im Bild, Verpixeln; über die Grafikkarte, wenn sie es kann |
+| **Video** | Bereich, Fenster oder Bildschirm mit 15, 30 oder 60 Bildern pro Sekunde, Ton vom PC und Mikrofon, Pause, Zeichnen, Klicks und Kürzel im Bild, Ausschneiden, Zoom auf Klicks, Verpixeln; über die Grafikkarte, wenn sie es kann |
 | **Vorlagen** | Aufnahmeart, Effekt, Ordner und Ziel auf einer eigenen Taste |
-| **Verlauf** | Suche nach Titel, Datum und Text im Bild; Fristen und Papierkorb einstellbar oder aus |
+| **Verlauf** | Suche nach Titel, Datum und Text im Bild; Favoriten und Filter; Fristen und Papierkorb einstellbar oder aus |
 | **Scrollend** | Lange Seiten und Chats in einem Bild: Fenster oder Teil anklicken, Gimbo Shot scrollt bis zum Ende, **Esc** hört früher auf |
 | **Anheften** | Eine Aufnahme bleibt über allen Fenstern liegen; Mausrad ändert die Größe, mit **Strg** die Deckkraft, Doppelklick schließt |
 | **Ziele** | Editor, Datei, Zwischenablage, Drucker, E-Mail und eigene Programme wie Paint.NET; jedes Mal fragen oder fest einstellen, auch mehrere zugleich |
@@ -149,6 +158,7 @@ Beim Auswählen: Pfeiltasten rücken pixelweise, **Umschalt** hält ein Quadrat,
 | **Bild ändern** | Hintergrund mit Farbverlauf, Zuschneiden (auch einfarbigen Rand von selbst), drehen, Größe, Schatten, abgerissener Rand, Rahmen, Graustufen, umkehren |
 | **Weiterarbeiten** | Als Projekt speichern, dann bleiben alle Elemente beweglich |
 | **Texterkennung** | Text aus einem Bereich in die Zwischenablage, mit der Erkennung von Windows |
+| **Tabelle kopieren** | Zeilen und Spalten aus dem Bild in die Zwischenablage, zum Einfügen in eine Tabellenkalkulation; prüf die Werte, die Erkennung kann sich verlesen |
 | **QR-Codes** | Inhalt in die Zwischenablage, auch von Strichcodes; Links öffnen sich nur auf Klick |
 | **Speichern** | PNG, JPG, WebP, BMP, GIF, TIF; Dateiname aus Datum, Fenstertitel und Zähler, auch in Unterordner |
 | **Infobereich** | Linksklick: Aufnahme und letzte Bilder, Rechtsklick: Menü, Mittelklick: sofort ein Bereich |
@@ -166,7 +176,7 @@ Alles bleibt auf deinem PC. Ins Internet geht nur die Suche nach Updates von Gim
 
 Für die Suche liest Gimbo Shot den Text auf deinen Bildern und merkt ihn sich unverschlüsselt in `verlauf.json`. Das lässt sich unter *Einstellungen › Verlauf* abschalten, der gelesene Text wird dabei gelöscht.
 
-Tastenkürzel im Video sind anfangs aus. Eingeschaltet achtet Gimbo Shot nur während der Aufnahme auf Tasten und zeigt nur Kürzel; gespeichert wird davon nichts.
+Tastenkürzel im Video sind anfangs aus. Eingeschaltet achtet Gimbo Shot nur während der Aufnahme auf Tasten und zeigt nur Kürzel; gespeichert wird davon nichts. Die Klickstellen für den Zoom liegen bei der Aufnahme und verschwinden mit ihr.
 
 Einstellungen, Verlauf und Papierkorb liegen unter `%APPDATA%\Gimbo Shot`, FFmpeg und laufende Videoaufnahmen unter `%LOCALAPPDATA%\Gimbo Shot`.
 

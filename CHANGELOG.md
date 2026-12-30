@@ -12,6 +12,27 @@
 
 </div>
 
+## 1.3.0
+
+- Video: Stücke aus der Mitte ausschneiden, so viele du willst, die Ränder ziehst du im Filmstreifen
+- Video: Zoom auf Mausklicks, gleich nach der Aufnahme mit 1,5×, 2× oder 3×; jede Stelle lässt sich einzeln weglassen
+- Während der Aufnahme zeichnen: Stift, Pfeil und Rahmen in drei Farben
+- Favoriten im Verlauf, die das Aufräumen nie löscht, und Filter für Bilder, Videos und Favoriten
+- Tabelle kopieren: aus dem Bild in die Zwischenablage, mit Zeilen und Spalten für die Tabellenkalkulation
+- Warnung, bevor ein Bild mit IBAN oder Kartennummer kopiert oder per E-Mail verschickt wird, auf Wunsch gleich geschwärzt
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Shot@main/docs/badges/fix-de-2.svg" alt="2 Fehlerbehebungen – Liste anzeigen"></picture></summary>
+
+<br>
+
+| Bereich | Was jetzt besser ist |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/Verlauf-10B981?style=flat-square" alt="Verlauf"></picture> | Ein langer Verlauf braucht nur noch einen Bruchteil des Speichers, und die Taste Ende springt sofort ans Ende |
+| <picture><img src="https://img.shields.io/badge/Video-8B5CF6?style=flat-square" alt="Video"></picture> | Wird FFmpeg zurückgestellt, verschwindet die verlassene Fassung sofort statt manchmal erst beim nächsten Start |
+
+</details>
+
 ## 1.2.0
 
 - Feste Größen beim Auswählen: mit G auf 16:9, 4:3, 1:1 oder genaue Pixel wie 1280 × 720, die Liste bestimmst du selbst

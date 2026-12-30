@@ -12,6 +12,27 @@
 
 </div>
 
+## 1.3.0
+
+- Video: cut out pieces in the middle, as many as you like, and drag their edges in the film strip
+- Video: zoom on mouse clicks, right after recording at 1.5×, 2× or 3×; each spot can be left out
+- Draw while recording: pen, arrow and frame in three colours
+- Favourites in the history that cleanup never deletes, and filters for images, videos and favourites
+- Copy table: from the picture to the clipboard, with rows and columns for your spreadsheet
+- A warning before a picture with an IBAN or card number is copied or emailed, blacked out right away if you like
+
+<details>
+<summary><picture><img align="absmiddle" src="https://cdn.jsdelivr.net/gh/Hiarni/Gimbo-Shot@main/docs/badges/fix-en-2.svg" alt="2 bug fixes – Show list"></picture></summary>
+
+<br>
+
+| Area | What is better now |
+|:--|:--|
+| <picture><img src="https://img.shields.io/badge/History-10B981?style=flat-square" alt="History"></picture> | A long history needs only a fraction of the memory, and the End key jumps to the end right away |
+| <picture><img src="https://img.shields.io/badge/Video-8B5CF6?style=flat-square" alt="Video"></picture> | When FFmpeg is rolled back, the abandoned version is removed right away instead of sometimes only at the next start |
+
+</details>
+
 ## 1.2.0
 
 - Fixed sizes when selecting: G switches to 16:9, 4:3, 1:1 or exact pixels such as 1280 × 720, you decide what is on the list

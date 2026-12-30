@@ -41,6 +41,9 @@ Right-click the tray icon, choose **Record video**, drag a region or click a win
 
 - **Pause and Done** sit in a small bar. It doesn't show in the video.
 - **Trim:** drag the start and end on the film strip, or set them with **I** and **O**.
+- **Cut out:** **X** takes a piece out of the middle, several if you like. Drag their edges in the film strip.
+- **Zoom on clicks:** **Z** moves in on every spot you clicked, 1.5, 2 or 3 times. Leave out single spots with **Del**. It works right after recording, not with older videos.
+- **Draw:** with the pen in the bar you draw on the screen while recording, freehand, as an arrow or as a frame. It shows in the video.
 - **Show clicks:** every click gets a circle, and if you like, shortcuts such as **Ctrl + S** appear in the picture too. Typed text never does.
 - **Pixelate:** press **V** and drag over whatever nobody should read. *From here* and *Until here* limit it to that time.
 - **MP4 or GIF:** for GIFs you choose the width and frames per second.
@@ -48,6 +51,10 @@ Right-click the tray icon, choose **Record video**, drag a region or click a win
 - After a crash or power cut Gimbo Shot offers the recording again on the next start.
 
 <p align="center"><img src="docs/video.en.png" width="820" alt="Finished video with a pixelated booking number, film strip with two handles for trimming and the choice between MP4 and GIF"></p>
+
+<p align="center"><img src="docs/schnitt.en.png" width="820" alt="Video window with a piece cut out in the film strip and zoom on two clicks"></p>
+
+<p align="center"><img src="docs/zeichnen.en.png" width="560" alt="Recording bar with pen, arrow, frame and three colours"></p>
 
 > FFmpeg is built in, there is nothing to download. It is unpacked with your first video and takes about 230 MB. When there is a newer version, Gimbo Shot asks, tests it before switching and keeps the current one as a way back. You find it under *Settings › Updates and info*.
 
@@ -82,6 +89,8 @@ Is the chat longer than its window? Right-click the tray icon, choose **Scrollin
 
 <p align="center"><img src="docs/schwaerzen.en.png" width="900" alt="The list of details found on the left, the same order with contact details blacked out on the right"></p>
 
+**Warned before sharing:** if an IBAN or card number can be read in a picture, Gimbo Shot asks before copying it or attaching it to an email. One click blacks it out. Under *Settings › Afterwards* you can limit this to email or turn it off.
+
 > Recognition can miss things and doesn't look for names or passwords. Check the image yourself before sharing.
 
 ## Ready to show
@@ -92,7 +101,7 @@ Is the chat longer than its window? Right-click the tray icon, choose **Scrollin
 
 ## Find it again
 
-The **history** shows all captures and also searches the text in them. You decide how many days and entries it keeps, or turn it off. Deleted captures stay in the recycle bin until your time limit is up.
+The **history** shows all captures and also searches the text in them. You decide how many days and entries it keeps, or turn it off. **F** makes a capture a favourite that cleanup never deletes; filter by images, videos and favourites at the top. Deleted captures stay in the recycle bin until your time limit is up.
 
 <p align="center"><img src="docs/verlauf.en.png" width="820" alt="History with a search for “Rain jacket”, found in the text of three images"></p>
 
@@ -138,9 +147,9 @@ While selecting: the arrow keys move pixel by pixel, **Shift** keeps a square, *
 | Area | What it does |
 |---|---|
 | **Capture** | Several displays, even with different scaling and HDR; fixed sizes, delay, mouse pointer, single elements cut out, transparent rounded window corners |
-| **Video** | Region, window or screen at 15, 30 or 60 frames per second, PC sound and microphone, pause, clicks and shortcuts in the picture, pixelating; on the graphics card if it can |
+| **Video** | Region, window or screen at 15, 30 or 60 frames per second, PC sound and microphone, pause, drawing, clicks and shortcuts in the picture, cutting out, zoom on clicks, pixelating; on the graphics card if it can |
 | **Presets** | Kind of capture, effect, folder and target on a key of its own |
-| **History** | Search by title, date and text in the image; time limits and recycle bin adjustable or off |
+| **History** | Search by title, date and text in the image; favourites and filters; time limits and recycle bin adjustable or off |
 | **Scrolling** | Long pages and chats in one image: click a window or a part of it, Gimbo Shot scrolls to the end, **Esc** stops earlier |
 | **Pinning** | A capture stays above all windows; the wheel changes its size, with **Ctrl** its opacity, double-click closes it |
 | **Targets** | Editor, file, clipboard, printer, email and your own programs such as Paint.NET; ask every time or set fixed targets, several at once if you like |
@@ -149,6 +158,7 @@ While selecting: the arrow keys move pixel by pixel, **Shift** keeps a square, *
 | **Change the image** | Background with a colour gradient, Crop (also trims a plain border by itself), rotate, resize, drop shadow, torn edge, border, greyscale, invert |
 | **Keep working** | Save as a project and every element stays movable |
 | **Text recognition** | Text from a region to the clipboard, using the recognition built into Windows |
+| **Copy table** | Rows and columns from the picture to the clipboard, to paste into a spreadsheet; check the values, recognition can misread |
 | **QR codes** | Content to the clipboard, barcodes too; links only open when you click |
 | **Saving** | PNG, JPG, WebP, BMP, GIF, TIF; file name from date, window title and counter, subfolders included |
 | **Tray** | Left click: capture and recent pictures, right click: menu, middle click: a region right away |
@@ -166,7 +176,7 @@ Everything stays on your PC. Only the check for updates of Gimbo Shot and FFmpeg
 
 For the search Gimbo Shot reads the text in your images and stores it unencrypted in `verlauf.json`. You can turn this off under *Settings › History*, which also deletes the text.
 
-Shortcuts in videos are off at first. When on, Gimbo Shot watches the keys only while recording and shows shortcuts only; none of it is stored.
+Shortcuts in videos are off at first. When on, Gimbo Shot watches the keys only while recording and shows shortcuts only; none of it is stored. The clicks for the zoom are kept with the recording and disappear with it.
 
 Settings, history and recycle bin are stored in `%APPDATA%\Gimbo Shot`, FFmpeg and running video recordings in `%LOCALAPPDATA%\Gimbo Shot`.
 
