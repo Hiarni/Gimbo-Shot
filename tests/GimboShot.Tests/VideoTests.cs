@@ -604,7 +604,9 @@ public class VideoTests
             Assert.False(s.IsVisible);
             var film = Task.Run(() => Film.Open(Directory.GetFiles(dir, "*.mp4").Single())).Result;
             var f = Task.Run(() => film.Frame(film.Length - 0.2)).Result;
-            Assert.True(Wpf.At(f, 120, 40) is { R: > 180, G: < 110 }, $"kein Rahmen: {Wpf.At(f, 120, 40)}");
+            // Der Strich ist 3 Pixel dünn, und das Video speichert Farbe nur für je 2 × 2: seine Randzeilen mischen sich mit dem Grün
+            var line = Enumerable.Range(37, 7).Select(y => Wpf.At(f, 120, y)).ToList();
+            Assert.True(line.Any(c => c is { R: > 120, G: < 110 }), $"kein Rahmen: {string.Join(' ', line)}");
             Assert.True(Wpf.At(f, 120, 90) is { G: > 200, R: < 60 }, $"{Wpf.At(f, 120, 90)}");
         }
         finally
