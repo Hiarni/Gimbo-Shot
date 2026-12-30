@@ -68,6 +68,8 @@ internal sealed class Marks : Window
     }
 
     private bool _closed;
+    /// <summary>Solange gezeichnet wird, sind Klicks keine Klicks.</summary>
+    internal bool Quiet { get; set; }
     internal bool Watching => _watch != null;
 
     /// <summary>In der Pause wird nichts beobachtet.</summary>
@@ -81,7 +83,10 @@ internal sealed class Marks : Window
         }
         try
         {
-            _watch ??= new InputWatch(_clicks ? (x, y, right) => Dispatcher.BeginInvoke(() => Click(x, y, right)) : null, _keys ? t => Dispatcher.BeginInvoke(() => Key(t)) : null);
+            _watch ??= new InputWatch(_clicks ? (x, y, right) => Dispatcher.BeginInvoke(() =>
+            {
+                if (!Quiet) Click(x, y, right);
+            }) : null, _keys ? t => Dispatcher.BeginInvoke(() => Key(t)) : null);
         }
         catch (Win32Exception e)
         {

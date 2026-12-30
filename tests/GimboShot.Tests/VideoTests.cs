@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -560,6 +561,51 @@ public class VideoTests
             }
             Assert.True(ring, "kein Kreis");
             Assert.True(sign, "kein Kürzel");
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    });
+
+    [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Native.POINT p);
+
+    /// <summary>Gezeichnetes kommt mit aufs Video; die Zeichenfläche fängt die Maus nur ab, solange der Stift an ist.</summary>
+    [LiveFact(Quiet = true)]
+    public void GezeichnetesIstImVideo() => Bar(area =>
+    {
+        App.Settings.VideoThen = "save";
+        App.Settings.KeepHistory = false;
+        var dir = App.Settings.Folder = Directory.CreateTempSubdirectory("gimboshot").FullName;
+        try
+        {
+            var under = WindowFromPoint(new() { X = area.X + 50, Y = area.Y + 50 });
+            var b = VideoBar.Begin(area, "Test");
+            Idle(() => State(b) == "Running", 15000);
+            b.Draw(true);
+            var s = b.Sketched!;
+            Idle(() => false, 300);
+            var middle = new Native.POINT { X = area.X + 50, Y = area.Y + 50 };
+            Assert.Equal(new WindowInteropHelper(s).Handle, WindowFromPoint(middle));
+            s.Tool = GimboShot.Editor.Kind.Rect;
+            s.Press(new(40, 40));
+            s.Drag(new(200, 140));
+            s.Release();
+            b.Clicked(area.X + 50, area.Y + 50, 0.5); // Zeichnen ist kein Klick
+            Assert.Equal(0, b.ClicksSeen);
+            Idle(() => false, 900);
+            b.Draw(false);
+            Idle(() => false, 200);
+            Assert.Equal(under, WindowFromPoint(middle));
+            b.Clicked(area.X + 50, area.Y + 50, 0.9);
+            Assert.Equal(1, b.ClicksSeen);
+            VideoBar.Toggle();
+            Idle(() => !b.IsVisible, 20000);
+            Assert.False(s.IsVisible);
+            var film = Task.Run(() => Film.Open(Directory.GetFiles(dir, "*.mp4").Single())).Result;
+            var f = Task.Run(() => film.Frame(film.Length - 0.2)).Result;
+            Assert.True(Wpf.At(f, 120, 40) is { R: > 180, G: < 110 }, $"kein Rahmen: {Wpf.At(f, 120, 40)}");
+            Assert.True(Wpf.At(f, 120, 90) is { G: > 200, R: < 60 }, $"{Wpf.At(f, 120, 90)}");
         }
         finally
         {

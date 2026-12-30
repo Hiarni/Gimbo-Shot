@@ -318,6 +318,9 @@ internal static class Pictures
         var bar = new Video.VideoBar(new(100, 100, 1280, 720), "");
         bar.ShowForPicture(TimeSpan.FromSeconds(83));
         Shoot(bar, to("video-leiste"));
+        bar = new(new(-20000, -20000, 1280, 720), ""); // die Zeichenfläche liegt neben allen Bildschirmen
+        bar.ShowForPicture(TimeSpan.FromSeconds(83), pen: true);
+        Shoot(bar, to("video-stift"));
         // Für das README: dieselbe Szene als kleines GIF
         Wait(film.Save(to("video-beispiel").Replace(".png", ".gif"), new(true, 0, film.Length, "normal", 720, 10)).ContinueWith(t => { t.GetAwaiter().GetResult(); return 0; }));
         App.Library.Add(file, L.T("Fähre buchen", "Book the ferry"), new DateTime(2026, 12, 28, 11, 3, 0), film.Width, film.Height);

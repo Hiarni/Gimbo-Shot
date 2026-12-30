@@ -53,18 +53,26 @@ public static class Painter
             if (s.Picture != null && Doc.Pictures.TryGetValue(s.Picture, out var pic)) dc.DrawImage(pic, s.Box);
             return;
         }
+        Shaded(dc, doc, s, s == skipText);
+    }
+
+    /// <summary>Ein Element ohne Bild darunter, etwa beim Zeichnen während einer Aufnahme.</summary>
+    internal static void Alone(DrawingContext dc, Shape s) => Shaded(dc, null, s, false);
+
+    private static void Shaded(DrawingContext dc, Doc? doc, Shape s, bool noText)
+    {
         if (s.Shadow) // weicher Schatten aus drei versetzten, blassen Lagen
             for (var i = 3; i > 0; i--)
             {
                 dc.PushTransform(new TranslateTransform(i, i));
-                Body(dc, doc, s, Brush(System.Windows.Media.Color.FromArgb((byte)(56 / i), 0, 0, 0)), s == skipText);
+                Body(dc, doc, s, Brush(System.Windows.Media.Color.FromArgb((byte)(56 / i), 0, 0, 0)), noText);
                 dc.Pop();
             }
-        Body(dc, doc, s, null, s == skipText);
+        Body(dc, doc, s, null, noText);
     }
 
     /// <param name="shade">Farbe des Schattens oder null für die echten Farben.</param>
-    private static void Body(DrawingContext dc, Doc doc, Shape s, Brush? shade, bool noText)
+    private static void Body(DrawingContext dc, Doc? doc, Shape s, Brush? shade, bool noText)
     {
         var r = s.Box;
         var stroke = shade ?? Brush(Color(s.Stroke));
@@ -97,7 +105,7 @@ public static class Painter
             case Kind.Counter:
                 dc.DrawEllipse(fill, pen, new(r.X + r.Width / 2, r.Y + r.Height / 2), r.Width / 2, r.Height / 2);
                 if (shade != null && fill != null) break;
-                var t = Format(s, doc.NumberOf(s).ToString(CultureInfo.InvariantCulture), stroke, r.Height * 0.55);
+                var t = Format(s, (doc?.NumberOf(s) ?? 1).ToString(CultureInfo.InvariantCulture), stroke, r.Height * 0.55);
                 dc.DrawText(t, new(r.X + (r.Width - t.Width) / 2, r.Y + (r.Height - t.Height) / 2));
                 break;
         }

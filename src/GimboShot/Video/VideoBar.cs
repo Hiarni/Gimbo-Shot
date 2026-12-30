@@ -20,7 +20,9 @@ public sealed class VideoBar : TrayPane
     private readonly Recorder _rec;
     private readonly TextBlock _time = Ui.Text("", "Title"), _info = Ui.Text("");
     private readonly System.Windows.Shapes.Ellipse _dot;
-    private readonly Button _pause, _done, _drop;
+    private readonly Button _pen, _pause, _done, _drop;
+    private readonly StackPanel _tools = new() { Orientation = Orientation.Horizontal, Margin = new(12, 0, 8, 10), Visibility = Visibility.Collapsed };
+    private Sketch? _sketch;
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private Frame? _frame;
     private Marks? _marks;
@@ -28,7 +30,7 @@ public sealed class VideoBar : TrayPane
     private readonly List<Click> _clicks = [];
     private State _state;
 
-    public VideoBar(Int32Rect area, string title) : base(392)
+    public VideoBar(Int32Rect area, string title) : base(432)
     {
         var s = App.Settings;
         _title = title;
@@ -38,6 +40,8 @@ public sealed class VideoBar : TrayPane
         CloseOnDeactivate = false;
         ShowActivated = false;
         _dot = new() { Width = 12, Height = 12, Fill = new SolidColorBrush(Color.FromRgb(0xE5, 0x38, 0x3B)), Margin = new(2, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
+        _pen = new() { Style = Ui.Style("Ghost"), Content = Ui.Line(Icons.Free, 20, null) };
+        _pen.Click += (_, _) => Draw(_sketch?.On != true);
         _pause = Ui.Button("\uE769", null, () => _step = PauseOrGoOn(), "Ghost");
         _done = Ui.Button("\uE73E", L.T("Fertig", "Done"), () => _ = Finish(), "Primary");
         _done.Margin = new(6, 0, 4, 0);
@@ -45,20 +49,20 @@ public sealed class VideoBar : TrayPane
         Ui.Tip(_drop, L.T("Verwerfen", "Discard"));
         var d = new DockPanel { Margin = new(14, 10, 8, 10) };
         d.Children.Add(_dot);
-        d.Children.Add(Ui.Across(_pause, _done, _drop).At(Dock.Right));
+        d.Children.Add(Ui.Across(_pen, _pause, _done, _drop).At(Dock.Right));
         _info.TextWrapping = TextWrapping.NoWrap;
         _info.TextTrimming = TextTrimming.CharacterEllipsis;
         var text = Ui.Down(_time, _info);
         text.VerticalAlignment = VerticalAlignment.Center;
         d.Children.Add(text);
-        Body = Ui.Down(Ui.BrandLine(), d);
+        Body = Ui.Down(Ui.BrandLine(), d, _tools);
         SourceInitialized += (_, _) =>
         {
             var h = new WindowInteropHelper(this).Handle;
             Native.SetWindowLong(h, -20, Native.GetWindowLong(h, -20) | 0x08000000 | 0x80 /* NOACTIVATE, TOOLWINDOW */);
             Native.SetWindowDisplayAffinity(h, 0x11);
         };
-        Loaded += (_, _) => Place(_take.Area.X + _take.Area.Width / 2, _take.Area.Y + _take.Area.Height / 2, above: true, corner: true);
+        Loaded += (_, _) => Settle();
         _tick.Tick += (_, _) => ShowState();
         _rec.Broken += why => Dispatcher.BeginInvoke(() => Broke(why));
         Closed += (_, _) =>
@@ -67,9 +71,66 @@ public sealed class VideoBar : TrayPane
             _tick.Stop();
             _frame?.Close();
             _marks?.Close();
+            _sketch?.Close();
             Notice(false);
         };
         ShowState();
+    }
+
+    private void Settle() => Place(_take.Area.X + _take.Area.Width / 2, _take.Area.Y + _take.Area.Height / 2, above: true, corner: true);
+
+    // ---- Zeichnen
+
+    /// <summary>Stift an oder aus. Aus heißt: Klicks gehen wieder an die Programme darunter, Gezeichnetes bleibt stehen.</summary>
+    internal void Draw(bool on)
+    {
+        if (on && _state is not (State.Running or State.Paused)) return;
+        if (_sketch == null)
+        {
+            if (!on) return;
+            _sketch = new(_take.Area);
+            _sketch.Changed += Tools;
+            _sketch.Show();
+        }
+        _sketch.On = on;
+        if (_marks != null) _marks.Quiet = on;
+        _tools.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        Tools();
+        ShowState();
+        if (!IsLoaded) return;
+        UpdateLayout();
+        Settle(); // unten verankert: die zweite Zeile wächst nach oben
+        Native.SetWindowPos(new WindowInteropHelper(this).Handle, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); // über die Zeichenfläche, sonst käme niemand mehr an die Knöpfe
+    }
+
+    private void Tools()
+    {
+        if (_sketch is not { } s) return;
+        _tools.Children.Clear();
+        void Add(UIElement content, string name, bool chosen, Action run)
+        {
+            var b = new Button { Style = Ui.Style("Ghost"), Content = content, Margin = new(0, 0, 3, 0), Padding = new(7) };
+            if (chosen) b.Res(BackgroundProperty, "Hover1").Res(BorderBrushProperty, "Accent1");
+            Ui.Tip(b, name);
+            b.Click += (_, _) =>
+            {
+                run();
+                Tools();
+            };
+            _tools.Children.Add(b);
+        }
+        foreach (var (kind, icon, name) in new[] { (Editor.Kind.Free, Icons.Free, L.T("Stift", "Pen")), (Editor.Kind.Arrow, Icons.Arrow, L.T("Pfeil", "Arrow")), (Editor.Kind.Rect, Icons.Rect, L.T("Rahmen", "Frame")) })
+            Add(Ui.Line(icon, 20, null), name, s.Tool == kind, () => s.Tool = kind);
+        _tools.Children.Add(new Border { Width = 1, Margin = new(5, 5, 8, 5) }.Res(Border.BackgroundProperty, "Line1"));
+        foreach (var (color, name) in new[] { ("#FFE5383B", L.T("Rot", "Red")), ("#FFF2C230", L.T("Gelb", "Yellow")), ("#FF4FA3D8", L.T("Blau", "Blue")) })
+            Add(new Border { Width = 18, Height = 18, Margin = new(1), CornerRadius = new(9), Background = new SolidColorBrush(Editor.Painter.Color(color)) }, name, s.Color == color, () => s.Color = color);
+        _tools.Children.Add(new Border { Width = 1, Margin = new(5, 5, 8, 5) }.Res(Border.BackgroundProperty, "Line1"));
+        var undo = Ui.Button("\uE7A7", null, s.Undo, "Ghost");
+        Ui.Tip(undo, L.T("Letzten Strich zurücknehmen", "Undo the last stroke"));
+        var clear = Ui.Button(null, L.T("Alles weg", "Clear all"), s.Clear, "Ghost");
+        undo.IsEnabled = clear.IsEnabled = s.Count > 0;
+        _tools.Children.Add(undo);
+        _tools.Children.Add(clear);
     }
 
     /// <summary>Merkt sich, wo geklickt wird: daran kann der Zoom später heranfahren. Es steht nur neben der Aufnahme und verschwindet mit ihr.</summary>
@@ -95,7 +156,7 @@ public sealed class VideoBar : TrayPane
     internal void Clicked(int x, int y, double at)
     {
         var a = _take.Area;
-        if (Over || x < a.X || y < a.Y || x >= a.X + a.Width || y >= a.Y + a.Height) return;
+        if (Over || _sketch?.On == true || x < a.X || y < a.Y || x >= a.X + a.Width || y >= a.Y + a.Height) return;
         _clicks.Add(new(at, (x - a.X) / (double)a.Width, (y - a.Y) / (double)a.Height));
         Click.Keep(_dir, _clicks); // gleich: auch nach einem Absturz ist es noch da
     }
@@ -230,7 +291,10 @@ public sealed class VideoBar : TrayPane
             : _state == State.Running ? $"{size / 1e6:0.0} MB" + (key.Length > 0 ? L.T($"  ·  {Hotkeys.Show(key)}: fertig", $"  ·  {Hotkeys.Show(key)}: done") : "  ·  " + sound)
             : $"{_take.Area.Width} × {_take.Area.Height}  ·  {sound}";
         _dot.Opacity = _state == State.Running && DateTime.Now.Millisecond < 500 ? 1 : 0.35;
-        _pause.IsEnabled = _state is State.Running or State.Paused;
+        _pause.IsEnabled = _pen.IsEnabled = _state is State.Running or State.Paused;
+        if (_sketch?.On == true) _pen.Res(BackgroundProperty, "Accent1");
+        else _pen.ClearValue(BackgroundProperty);
+        Ui.Tip(_pen, _sketch?.On == true ? L.T("Nicht mehr zeichnen, Klicks gehen wieder durch", "Stop drawing, clicks go through again") : L.T("Auf dem Video zeichnen", "Draw on the video"));
         _done.IsEnabled = _state is State.Running or State.Paused;
         _drop.IsEnabled = _state != State.Busy;
         ((TextBlock)_pause.Content).Text = _state == State.Paused ? "\uE768" : "\uE769";
@@ -284,6 +348,7 @@ public sealed class VideoBar : TrayPane
         ShowState();
         _frame?.Hide();
         _marks?.Close();
+        _sketch?.Close();
         Notice(false);
         try
         {
@@ -368,12 +433,15 @@ public sealed class VideoBar : TrayPane
         }
     }
 
+    internal Sketch? Sketched => _sketch;
+    internal int ClicksSeen => _clicks.Count;
     internal void PauseForTest() => _step = PauseOrGoOn();
 
-    internal void ShowForPicture(TimeSpan time)
+    internal void ShowForPicture(TimeSpan time, bool pen = false)
     {
         _leave = true;
         _state = State.Running;
+        if (pen) Draw(true);
         ShowState();
         _time.Text = Film.Time(time.TotalSeconds);
         _info.Text = L.T("4,2 MB  ·  mit Ton", "4.2 MB  ·  with sound");
