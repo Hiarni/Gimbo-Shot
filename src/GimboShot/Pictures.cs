@@ -24,7 +24,7 @@ internal static class Pictures
             L.Use(lang);
             foreach (var theme in new[] { "dark", "light", "warm" })
             {
-                if (lang == "en" && theme != "dark" || only != null && only != theme + "-" + lang) continue;
+                if (only != null && only != theme + "-" + lang) continue;
                 var demo = Path.Combine(folder, "beispiel-" + theme + "-" + lang);
                 var desk = Desk();
                 if (Directory.Exists(demo)) Directory.Delete(demo, true);
@@ -81,6 +81,7 @@ internal static class Pictures
                 Scrolling(To);
                 Redacting(To);
                 Table(To);
+                Pinned(desk, To);
                 foreach (var look in new[] { "copper", "sea", "evening" })
                     ImageFiles.Write(Backdrop.Apply(Grab.Crop(desk, look == "copper" ? new(1080, 220, 360, 300) : look == "sea" ? new(1080, 560, 330, 220) : new(210, 380, 400, 250)), look, 48, 10), To("hintergrund-" + look), 90);
             }
@@ -227,6 +228,14 @@ internal static class Pictures
         }), to("tabelle-fertig"), 90);
     }
 
+    /// <summary>Zwei angeheftete Aufnahmen und der leere Schreibtisch, auf den bilder.py sie legt.</summary>
+    private static void Pinned(BitmapSource desk, Func<string, string> to)
+    {
+        ImageFiles.Write(Desk(false), to("schreibtisch"), 90);
+        foreach (var (name, r) in new[] { ("karte", new Int32Rect(1080, 220, 360, 300)), ("liste", new(720, 470, 230, 130)) })
+            Shoot(new PinWindow(new Shot(Grab.Crop(desk, r), "x") { Origin = new(0, 0, r.Width, r.Height) }), to("angeheftet-" + name), 1); // Bildpunkt für Bildpunkt, vergrößert franst die Schrift aus
+    }
+
     /// <summary>Verlauf, Papierkorb, Anleitung, Vergleich, Text im Bild und Vorlagen.</summary>
     private static void News(BitmapSource desk, string demo, Func<string, string> to)
     {
@@ -301,6 +310,11 @@ internal static class Pictures
             new() { Name = L.T("Fenster zum Herzeigen", "Window to show off"), Mode = Mode.PickWindow, Effect = "backdrop", Targets = ["editor"] },
         ];
         Shoot(new SettingsWindow("presets") { Width = 940, Height = 460 }, to("einstellungen-presets"));
+        ShootSlow(new ChangelogWindow(Services.ChangelogNotes.Load()) { Width = 760, Height = 520 }, to("neuerungen"), w =>
+        {
+            var first = Buttons(w).First(); // die neueste Version ist aufgeklappt
+            first.RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        });
         s.TrashDays = 30;
         Shoot(new SettingsWindow("history") { Width = 940, Height = 860 }, to("einstellungen-history"));
         var form = new System.Windows.Controls.Border { Padding = new(24, 18, 24, 18), Child = SettingsWindow.PresetForm(s.Presets[0]).Body }.Res(System.Windows.Controls.Border.BackgroundProperty, "Ground1");
@@ -375,6 +389,16 @@ internal static class Pictures
         foreach (var w in new[] { 160, 400 }) Wait(Task.Run(() => HistoryWindow.Thumb(file, w))); // sonst fehlt es auf dem Bild, wenn der PC gerade viel zu tun hat
     }
 
+    private static IEnumerable<Button> Buttons(DependencyObject o)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++)
+        {
+            var c = VisualTreeHelper.GetChild(o, i);
+            if (c is Button { Content: DockPanel } b) yield return b;
+            else foreach (var d in Buttons(c)) yield return d;
+        }
+    }
+
     private static void Rest(int ms)
     {
         Settle();
@@ -412,7 +436,7 @@ internal static class Pictures
         return w;
     }
 
-    private static void Shoot(Window w, string file)
+    private static void Shoot(Window w, string file, double scale = Scale)
     {
         w.ShowActivated = false;
         w.ShowInTaskbar = false;
@@ -422,7 +446,7 @@ internal static class Pictures
         Settle();
         var c = (FrameworkElement)w.Content;
         var size = new Size(c.ActualWidth, c.ActualHeight);
-        Save(c, size, file, Scale, w.Background);
+        Save(c, size, file, scale, w.Background);
         w.Close();
         Settle();
     }
@@ -456,7 +480,7 @@ internal static class Pictures
     }
 
     /// <summary>Erfundener Schreibtisch mit zwei Fenstern, damit nie etwas Echtes auf einem Bild landet.</summary>
-    private static BitmapSource Desk()
+    private static BitmapSource Desk(bool windows = true)
     {
         var v = new DrawingVisual();
         using (var dc = v.RenderOpen())
@@ -466,6 +490,7 @@ internal static class Pictures
             dc.DrawRectangle(new LinearGradientBrush(Color.FromRgb(0x24, 0x5B, 0x7A), Color.FromRgb(0xE7, 0xA9, 0x77), 60), null, new(0, 0, 1600, 1000));
             dc.DrawGeometry(B("#33224A63"), null, Geometry.Parse("M0,760 C260,600 420,700 640,640 S1100,470 1600,690 V1000 H0 Z"));
             dc.DrawGeometry(B("#55203A52"), null, Geometry.Parse("M0,880 C300,760 620,860 900,800 S1400,760 1600,840 V1000 H0 Z"));
+            if (windows) Fill();
             void Win(double x, double y, double w, double h, string title)
             {
                 dc.DrawRoundedRectangle(B("#30000000"), null, new(x - 4, y + 4, w + 8, h + 8), 12, 12);
@@ -479,31 +504,6 @@ internal static class Pictures
                 dc.DrawRectangle(null, p, new(x + w - 66, y + 14, 10, 10));
                 dc.DrawLine(p, new(x + w - 104, y + 19), new(x + w - 94, y + 19));
             }
-            Win(180, 110, 860, 560, L.T("Reiseplan", "Travel plan"));
-            T(L.T("Drei Tage am See", "Three days at the lake"), 226, 162, 28, "#1A1B1E", true);
-            T(L.T("Abfahrt Freitag um 8:15 Uhr", "Leaving Friday at 8:15"), 232, 210, 18, "#1A1B1E");
-            T(L.T("Zug bis zur Endstation, danach zehn Minuten zu Fuß.", "Take the train to the last stop, then walk ten minutes."), 232, 246, 16, "#4A4E57");
-            T(L.T("Buchungsnummer", "Booking number"), 742, 254, 13, "#7A7F89");
-            T("QX7-4481-MUSTER", 742, 283, 18, "#1A1B1E", true);
-            T(L.T("Unterkunft im Vergleich", "Places to stay"), 232, 340, 18, "#1A1B1E", true);
-            var names = new[] { L.T("Hütte", "Cabin"), L.T("Pension", "Guest house"), "Hotel", L.T("Zelt", "Tent") };
-            var cost = new[] { 96, 128, 190, 42 };
-            for (var i = 0; i < 4; i++)
-            {
-                var y = 420 + i * 48;
-                T(names[i], 236, y, 15, "#4A4E57");
-                dc.DrawRoundedRectangle(B(i == 0 ? "#2A9D8F" : "#A9C7D9"), null, new(330, y, cost[i], 22), 5, 5);
-                T(cost[i] + " €", 340 + cost[i], y, 15, "#1A1B1E", true);
-            }
-            T(L.T("Mitnehmen", "Bring along"), 742, 480, 16, "#1A1B1E", true);
-            var things = L.T("de", "en") == "en" ? new[] { "Rain jacket", "Swimming things", "Card games" } : ["Regenjacke", "Badesachen", "Kartenspiel"];
-            for (var i = 0; i < 3; i++) T("•  " + things[i], 746, 512 + i * 28, 15, "#4A4E57");
-            Win(1080, 220, 360, 300, L.T("Karte", "Map"));
-            dc.DrawRectangle(B("#DDEBD3"), null, new(1081, 258, 358, 261));
-            dc.DrawGeometry(B("#8CC4E0"), null, Geometry.Parse("M1150,330 C1220,280 1330,300 1370,360 S1330,470 1240,460 S1090,400 1150,330 Z"));
-            dc.DrawGeometry(null, new Pen(B("#FFFFFF"), 6), Geometry.Parse("M1081,480 C1180,500 1290,490 1439,420"));
-            dc.DrawEllipse(B("#E5383B"), new Pen(B("#FFFFFF"), 3), new(1180, 466), 9, 9);
-            Win(1080, 560, 330, 220, L.T("Fähre", "Ferry"));
             void Center(string t, Int32Rect r, double size, string color)
             {
                 var f = new FormattedText(t, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(new("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal), size, B(color), 1);
@@ -515,10 +515,38 @@ internal static class Pictures
                 dc.DrawRoundedRectangle(B(color), null, new(r.X, r.Y, r.Width, r.Height), q, q);
                 Center(text, r, i == 1 ? 26 : 16, ink);
             }
-            Knob(0, 23, "#1F6FEB", L.T("Jetzt buchen", "Book now"), "#FFFFFF");
-            Knob(1, 28, "#E5383B", "♥", "#FFFFFF");
-            Knob(2, 9, "#2A9D8F", L.T("Hinfahrt", "Outbound"), "#FFFFFF");
-            Knob(3, 9, "#F4A259", L.T("Rückfahrt", "Return"), "#2B1A08");
+            void Fill()
+            {
+                Win(180, 110, 860, 560, L.T("Reiseplan", "Travel plan"));
+                T(L.T("Drei Tage am See", "Three days at the lake"), 226, 162, 28, "#1A1B1E", true);
+                T(L.T("Abfahrt Freitag um 8:15 Uhr", "Leaving Friday at 8:15"), 232, 210, 18, "#1A1B1E");
+                T(L.T("Zug bis zur Endstation, danach zehn Minuten zu Fuß.", "Take the train to the last stop, then walk ten minutes."), 232, 246, 16, "#4A4E57");
+                T(L.T("Buchungsnummer", "Booking number"), 742, 254, 13, "#7A7F89");
+                T("QX7-4481-MUSTER", 742, 283, 18, "#1A1B1E", true);
+                T(L.T("Unterkunft im Vergleich", "Places to stay"), 232, 340, 18, "#1A1B1E", true);
+                var names = new[] { L.T("Hütte", "Cabin"), L.T("Pension", "Guest house"), "Hotel", L.T("Zelt", "Tent") };
+                var cost = new[] { 96, 128, 190, 42 };
+                for (var i = 0; i < 4; i++)
+                {
+                    var y = 420 + i * 48;
+                    T(names[i], 236, y, 15, "#4A4E57");
+                    dc.DrawRoundedRectangle(B(i == 0 ? "#2A9D8F" : "#A9C7D9"), null, new(330, y, cost[i], 22), 5, 5);
+                    T(cost[i] + " €", 340 + cost[i], y, 15, "#1A1B1E", true);
+                }
+                T(L.T("Mitnehmen", "Bring along"), 742, 480, 16, "#1A1B1E", true);
+                var things = L.T("de", "en") == "en" ? new[] { "Rain jacket", "Swimming things", "Card games" } : ["Regenjacke", "Badesachen", "Kartenspiel"];
+                for (var i = 0; i < 3; i++) T("•  " + things[i], 746, 512 + i * 28, 15, "#4A4E57");
+                Win(1080, 220, 360, 300, L.T("Karte", "Map"));
+                dc.DrawRectangle(B("#DDEBD3"), null, new(1081, 258, 358, 261));
+                dc.DrawGeometry(B("#8CC4E0"), null, Geometry.Parse("M1150,330 C1220,280 1330,300 1370,360 S1330,470 1240,460 S1090,400 1150,330 Z"));
+                dc.DrawGeometry(null, new Pen(B("#FFFFFF"), 6), Geometry.Parse("M1081,480 C1180,500 1290,490 1439,420"));
+                dc.DrawEllipse(B("#E5383B"), new Pen(B("#FFFFFF"), 3), new(1180, 466), 9, 9);
+                Win(1080, 560, 330, 220, L.T("Fähre", "Ferry"));
+                Knob(0, 23, "#1F6FEB", L.T("Jetzt buchen", "Book now"), "#FFFFFF");
+                Knob(1, 28, "#E5383B", "♥", "#FFFFFF");
+                Knob(2, 9, "#2A9D8F", L.T("Hinfahrt", "Outbound"), "#FFFFFF");
+                Knob(3, 9, "#F4A259", L.T("Rückfahrt", "Return"), "#2B1A08");
+            }
             dc.DrawRectangle(B("#E61C2430"), null, new(0, 952, 1600, 48));
             for (var i = 0; i < 6; i++) dc.DrawRoundedRectangle(B(new[] { "#5AA9E6", "#F4A259", "#7FC29B", "#C6A5E8", "#F28482", "#E0E4EA" }[i]), null, new(668 + i * 46, 963, 26, 26), 6, 6);
             T("10:42", 1540, 966, 14, "#FFFFFF");

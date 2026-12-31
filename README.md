@@ -17,13 +17,13 @@ Bild oder Video von Bereich, Fenster und Bildschirm · mit Editor, Texterkennung
 
 [**Herunterladen**](../../releases/latest) · [**Alle Versionen**](../../releases) · [**Änderungen**](CHANGELOG.md)
 
-<sub>Windows 10/11 (64 Bit) · Deutsch und Englisch</sub>
+<sub>Windows 10 ab 1809 und Windows 11 (64 Bit) · Setup oder portable ZIP · Deutsch und Englisch</sub>
 
 </div>
 
 <p align="center"><img src="docs/editor.png" width="900" alt="Editor mit Textmarker, Zählern, Pfeil, Sprechblase und verpixelter Nummer"></p>
 
-<p align="center"><a href="#aufnehmen">Aufnehmen</a> · <a href="#video">Video</a> · <a href="#bearbeiten">Bearbeiten</a> · <a href="#vertrauliches-schützen">Schützen</a> · <a href="#wiederfinden-und-erklären">Wiederfinden</a> · <a href="#alles-auf-einen-blick">Alles auf einen Blick</a> · <a href="#datenschutz">Datenschutz</a></p>
+<p align="center"><a href="#aufnehmen">Aufnehmen</a> · <a href="#video">Video</a> · <a href="#bearbeiten">Bearbeiten</a> · <a href="#vertrauliches-schützen">Schützen</a> · <a href="#wiederfinden-und-erklären">Wiederfinden</a> · <a href="#einrichten">Einrichten</a> · <a href="#alles-auf-einen-blick">Alles auf einen Blick</a> · <a href="#datenschutz">Datenschutz</a></p>
 
 ## Schnellstart
 
@@ -44,11 +44,11 @@ Bild oder Video von Bereich, Fenster und Bildschirm · mit Editor, Texterkennung
 | **Alt + Druck** | Aktives Fenster |
 | **Strg + Druck** | Ganzer Bildschirm |
 
-Einzelne Fenster und Elemente, Scrollen, Video, Anleitung, Vergleich und Verlauf stehen im Menü: Rechtsklick auf das Symbol im Infobereich. Eigene Tasten vergibst du unter *Einstellungen › Tasten*, auch für Texterkennung und QR-Code.
+Alles andere steht im Menü: Rechtsklick auf das Symbol im Infobereich. Eigene Tasten vergibst du unter *Einstellungen › Tasten*, auch für Video, Texterkennung und QR-Code.
 
 <p align="center"><img src="docs/aufnahme.png" width="900" alt="Bereich auswählen mit Maßen und Lupe"></p>
 
-Beim Auswählen: Pfeiltasten rücken pixelweise, mit **Strg** um zehn, **Umschalt** hält ein Quadrat, **Bild auf/ab** wählt Teile eines Fensters, **M** schaltet die Lupe, **C** kopiert die Farbe unter der Maus, **F** nimmt den ganzen Bildschirm, **Esc** bricht ab.
+Beim Auswählen: Pfeiltasten rücken pixelweise, mit **Strg** um zehn, **Umschalt** hält ein Quadrat, gehaltene **Leertaste** verschiebt den Bereich, **Bild auf/ab** wählt Teile eines Fensters, **M** schaltet die Lupe, **C** kopiert die Farbe unter der Maus als Hexwert, **F** nimmt den ganzen Bildschirm, **Esc** bricht ab.
 
 ### Nur den Knopf, bitte
 
@@ -71,13 +71,19 @@ Der Chat ist länger als sein Fenster? **Scrollend aufnehmen** im Menü wählen,
 
 - **Früher aufhören:** **Esc** beendet das Scrollen, das Bild bis dahin bleibt.
 - **Nur ein Teil:** Eine Liste oder Spalte im Fenster lässt sich einzeln wählen, mit **Bild ab** oder durch Aufziehen.
-- Findet Gimbo Shot keinen Anschluss mehr, etwa bei laufenden Videos, hört es auf und sagt es dir.
+- Bei 30.000 Pixeln Höhe ist Schluss. Findet Gimbo Shot keinen Anschluss mehr, etwa bei laufenden Videos, hört es auf und sagt es dir.
 
 ### Feste Größen
 
 **G** schaltet beim Auswählen auf 16:9, 4:3, 1:1 oder genaue Pixel wie 1280 × 720 um. Bei genauen Pixeln hängt der Rahmen an der Maus, ein Klick nimmt auf. Welche Größen zur Wahl stehen, bestimmst du unter *Einstellungen › Aufnahme*.
 
 <p align="center"><img src="docs/groesse.png" width="900" alt="Fester Rahmen mit 1280 × 720 Pixeln, oben die Leiste mit den Größen"></p>
+
+### Anheften
+
+Eine angeheftete Aufnahme bleibt über allen Fenstern liegen, zum Beispiel die Karte neben dem Chat. Ziehen verschiebt sie, das Mausrad ändert die Größe, mit **Strg** die Deckkraft, ein Doppelklick schließt. **Enter** öffnet sie im Editor.
+
+<p align="center"><img src="docs/anheften.png" width="820" alt="Karte und durchscheinende Merkliste angeheftet über einem Chatfenster"></p>
 
 ## Video
 
@@ -100,6 +106,7 @@ Der Chat ist länger als sein Fenster? **Scrollend aufnehmen** im Menü wählen,
 - **Verpixeln:** **V** drücken und im Bild aufziehen, was niemand lesen soll. Mit *Ab hier* und *Bis hier* gilt es nur für diese Zeit.
 - **Standbild:** **B** öffnet das gezeigte Bild im Editor.
 - **MP4 oder GIF:** beim GIF stellst du Breite und Bilder pro Sekunde selbst ein.
+- **Auch andere Videos:** **Bild oder Video öffnen** im Menü nimmt MP4, MKV, WebM und MOV zum Kürzen, Ausschneiden und Verpixeln.
 
 <p align="center"><img src="docs/video.png" width="820" alt="Fertiges Video mit verpixelter Buchungsnummer, Filmstreifen mit zwei Griffen zum Kürzen und der Wahl zwischen MP4 und GIF"></p>
 
@@ -111,7 +118,14 @@ Der Chat ist länger als sein Fenster? **Scrollend aufnehmen** im Menü wählen,
 
 ## Bearbeiten
 
-Der Editor hat Rechteck, Ellipse, Linie, Pfeil, Freihand, Text, Sprechblase, Zähler, Textmarker, Lupe, Verpixeln und Weichzeichnen. Hilfslinien rasten an Kanten und Mitten ein, **Alt** setzt sie aus. Als Projekt gespeichert bleiben alle Elemente beweglich.
+Der Editor hat Rechteck, Ellipse, Linie, Pfeil, Freihand, Text, Sprechblase, Zähler, Textmarker, Lupe, Verpixeln und Weichzeichnen.
+
+- **Zähler** nummerieren sich selbst, **Strg + Z** nimmt bis zu 100 Schritte zurück.
+- **Bilder dazulegen:** mit **Strg + V** einfügen oder aus einem Ordner hineinziehen.
+- **Als Projekt speichern,** dann bleiben alle Elemente beweglich. Ein Doppelklick auf die Datei öffnet es wieder, wenn Gimbo Shot mit dem Setup installiert ist.
+- **Hilfslinien** rasten an Kanten und Mitten ein, **Alt** setzt sie aus.
+
+<p align="center"><img src="docs/hilfslinien.png" width="820" alt="Editor: eine Sprechblase rastet beim Verschieben an einer Hilfslinie ein"></p>
 
 ### Zum Herzeigen
 
@@ -149,13 +163,13 @@ Preisliste, Abrechnung oder Fahrplan nur als Bild? **Tabelle kopieren** in der A
 
 ### Verlauf
 
-Er zeigt alle Aufnahmen und durchsucht Titel, Datum und den Text darauf. Du bestimmst, wie viele Tage und wie viele Einträge er behält, oder schaltest ihn ab. Auf Wunsch hebt er auch auf, was du nur kopiert hast. **F** macht eine Aufnahme zum Favoriten, den das Aufräumen nie löscht; oben filterst du nach Bildern, Videos und Favoriten. Gelöschtes liegt im Papierkorb, bis deine Frist um ist.
+Er zeigt alle Aufnahmen und durchsucht Titel, Datum und den Text darauf. Du bestimmst, wie viele Tage und wie viele Einträge er behält, oder schaltest ihn ab. Auf Wunsch hebt er auch auf, was du nur kopiert hast. Mehrere markierte Aufnahmen kopierst, löschst oder ziehst du auf einmal hinaus. **F** macht eine Aufnahme zum Favoriten, den das Aufräumen nie löscht; oben filterst du nach Bildern, Videos und Favoriten. Gelöschtes liegt im Papierkorb, bis deine Frist um ist.
 
 <p align="center"><img src="docs/verlauf.png" width="820" alt="Verlauf mit der Suche nach „Regenjacke“, gefunden im Text dreier Bilder"></p>
 
 ### Anleitung zum Mitklicken
 
-**Anleitung aufzeichnen** starten und den Ablauf einmal vormachen: Jeder Klick wird ein Bild mit Markierung und einem passenden Satz. Danach ordnen, ergänzen, Vertrauliches abdecken und als PDF speichern.
+**Anleitung aufzeichnen** starten und den Ablauf einmal vormachen: Jeder Klick wird ein Bild mit Markierung und einem passenden Satz. Danach ordnen, ergänzen, Vertrauliches abdecken und als PDF oder einzelne Bilder speichern. Bis zu 200 Schritte, mit Pause.
 
 <p align="center"><img src="docs/anleitung.png" width="760" alt="Anleitung mit zwei Schritten, die Klickstellen sind rot eingekreist"></p>
 
@@ -163,9 +177,29 @@ Er zeigt alle Aufnahmen und durchsucht Titel, Datum und den Text darauf. Du best
 
 ### Was hat sich geändert?
 
-**Vorher/Nachher** nimmt dieselbe Stelle zweimal auf und rahmt jede Änderung ein. Wahlweise nebeneinander oder mit Schieber.
+**Vorher/Nachher** nimmt dieselbe Stelle zweimal auf und rahmt jede Änderung ein. Wahlweise nebeneinander oder mit Schieber. Wie genau es hinsieht, stellst du mit der Toleranz ein.
 
 <p align="center"><img src="docs/vergleich.png" width="760" alt="Vergleich zweier Aufnahmen, die geänderte Uhrzeit und der geänderte Preis sind rot eingerahmt"></p>
+
+## Einrichten
+
+### Vorlagen
+
+Aufnahmeart, Verzögerung, Effekt, Format, Ordner und Ziel zusammen auf einer eigenen Taste. Die ersten sechs stehen auch im Menü.
+
+<p align="center"><img src="docs/vorlagen.png" width="900" alt="Einstellungen mit zwei Vorlagen, daneben das Formular einer Vorlage"></p>
+
+### Aussehen
+
+Dunkel, Hell, Warm oder wie Windows:
+
+<p align="center"><img src="docs/designs.png" width="900" alt="Einstellungen in Hell und Warm"></p>
+
+### Updates
+
+Sie kommen von selbst, sobald kein Bild mehr offen ist; das lässt sich abschalten. Was neu ist, liest du im Programm unter *Einstellungen › Updates und Info*.
+
+<p align="center"><img src="docs/neuerungen.png" width="620" alt="Fenster „Was ist neu“ mit den Punkten der neuesten Version"></p>
 
 ## Alles auf einen Blick
 
@@ -174,23 +208,17 @@ Was oben noch nicht steht:
 | Bereich | Was es tut |
 |---|---|
 | **Bildschirme** | Mehrere zugleich, auch mit verschiedener Skalierung und HDR; Verzögerung, Mauszeiger und durchsichtige runde Fensterecken nach Wahl |
-| **Ziele** | Editor, Datei, Zwischenablage, Anheften, Text, Tabelle, QR-Code, Drucker, E-Mail und eigene Programme wie Paint.NET; jedes Mal fragen oder fest einstellen, auch mehrere zugleich |
-| **Vorlagen** | Aufnahmeart, Effekt, Ordner und Ziel auf einer eigenen Taste |
-| **Anheften** | Eine Aufnahme bleibt über allen Fenstern liegen; Mausrad ändert die Größe, mit **Strg** die Deckkraft, Doppelklick schließt |
+| **Ziele** | Editor, Datei, Zwischenablage, Anheften, Text, Tabelle, QR-Code, Drucker, E-Mail und eigene Programme wie Paint.NET; jedes Mal fragen (Maus oder Ziffern **1** bis **9**) oder fest einstellen, auch mehrere zugleich |
 | **Hinausziehen** | Bilder aus Editor, Verlauf und der Karte im Infobereich mit der Maus in Mail, Chat oder Ordner ziehen |
 | **Bild ändern** | Zuschneiden (auch einfarbigen Rand von selbst), drehen, Größe, Schatten, abgerissener Rand, Rahmen, Graustufen, umkehren |
 | **Texterkennung** | Text aus einem Bereich in die Zwischenablage, mit der Erkennung von Windows |
 | **QR-Codes** | Inhalt in die Zwischenablage, auch von Strichcodes; Links öffnen sich nur auf Klick |
-| **Speichern** | PNG, JPG, WebP, BMP, GIF, TIF; Dateiname aus Datum, Fenstertitel und Zähler, auch in Unterordner |
-| **Infobereich** | Linksklick: Aufnahme und letzte Bilder, Rechtsklick: Menü, Mittelklick: sofort ein Bereich; auf Wunsch still mit Windows starten |
+| **Speichern** | PNG, JPG, WebP, BMP, GIF, TIF; Dateiname aus Datum, Fenstertitel und Zähler, auch in Unterordner; überschreibt nie eine vorhandene Datei; auf Wunsch Meldung mit Vorschau |
+| **Infobereich** | Linksklick: Aufnahme und letzte Bilder, Rechtsklick: Menü, Mittelklick: sofort ein Bereich; startet auf Wunsch still mit Windows, im Setup ist das vorausgewählt |
+| **Öffnen** | Bilder, Videos und Projekte aus Dateien oder ein Bild aus der Zwischenablage |
 | **Einstellungen** | Als Datei sichern und wieder laden, auch auf einem anderen PC; fremde Programme darin nur mit deinem Ja |
-| **Updates** | Kommen von selbst, sobald kein Bild mehr offen ist; lässt sich abschalten |
 
 <p align="center"><img src="docs/einstellungen.png" width="900" alt="Einstellungen, Karte im Infobereich und Auswahl nach der Aufnahme"></p>
-
-Dunkel, Hell, Warm oder wie Windows:
-
-<p align="center"><img src="docs/designs.png" width="900" alt="Einstellungen in Hell und Warm"></p>
 
 ## Datenschutz
 

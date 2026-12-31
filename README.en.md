@@ -17,13 +17,13 @@ Image or video of a region, window or screen · with editor, text recognition an
 
 [**Download**](../../releases/latest) · [**All versions**](../../releases) · [**Changelog**](CHANGELOG.en.md)
 
-<sub>Windows 10/11 (64-bit) · German and English</sub>
+<sub>Windows 10 from 1809 and Windows 11 (64-bit) · setup or portable ZIP · German and English</sub>
 
 </div>
 
 <p align="center"><img src="docs/editor.en.png" width="900" alt="Editor with highlighter, counters, arrow, speech bubble and a pixelated number"></p>
 
-<p align="center"><a href="#capture">Capture</a> · <a href="#video">Video</a> · <a href="#edit">Edit</a> · <a href="#protect-private-data">Protect</a> · <a href="#find-again-and-explain">Find again</a> · <a href="#everything-at-a-glance">Everything at a glance</a> · <a href="#privacy">Privacy</a></p>
+<p align="center"><a href="#capture">Capture</a> · <a href="#video">Video</a> · <a href="#edit">Edit</a> · <a href="#protect-private-data">Protect</a> · <a href="#find-again-and-explain">Find again</a> · <a href="#set-up">Set up</a> · <a href="#everything-at-a-glance">Everything at a glance</a> · <a href="#privacy">Privacy</a></p>
 
 ## Quick start
 
@@ -44,11 +44,11 @@ Image or video of a region, window or screen · with editor, text recognition an
 | **Alt + Print** | The active window |
 | **Ctrl + Print** | The full screen |
 
-Single windows and elements, scrolling, video, guide, comparison and history are in the menu: right-click the tray icon. Set your own keys under *Settings › Keys*, also for text recognition and QR codes.
+Everything else is in the menu: right-click the tray icon. Set your own keys under *Settings › Keys*, also for video, text recognition and QR codes.
 
 <p align="center"><img src="docs/aufnahme.en.png" width="900" alt="Selecting a region with dimensions and magnifier"></p>
 
-While selecting: the arrow keys move pixel by pixel, with **Ctrl** by ten, **Shift** keeps a square, **Page up/down** picks parts of a window, **M** toggles the magnifier, **C** copies the colour under the mouse, **F** takes the whole screen, **Esc** cancels.
+While selecting: the arrow keys move pixel by pixel, with **Ctrl** by ten, **Shift** keeps a square, holding **Space** moves the region, **Page up/down** picks parts of a window, **M** toggles the magnifier, **C** copies the colour under the mouse as a hex value, **F** takes the whole screen, **Esc** cancels.
 
 ### Just the button, please
 
@@ -71,13 +71,19 @@ Is the chat longer than its window? Choose **Scrolling capture** in the menu, cl
 
 - **Stop early:** **Esc** ends the scrolling and keeps the image so far.
 - **Just a part:** pick a single list or column in the window with **Page down** or by dragging.
-- If Gimbo Shot can't find where to join, for example with playing videos, it stops and tells you.
+- It ends at a height of 30,000 pixels. If Gimbo Shot can't find where to join, for example with playing videos, it stops and tells you.
 
 ### Fixed sizes
 
 While selecting, **G** switches to 16:9, 4:3, 1:1 or exact pixels such as 1280 × 720. For exact pixels the frame follows the mouse and one click captures it. Choose which sizes are offered under *Settings › Capture*.
 
 <p align="center"><img src="docs/groesse.en.png" width="900" alt="Fixed frame of 1280 × 720 pixels, with the bar of sizes at the top"></p>
+
+### Pinning
+
+A pinned capture stays above all windows, for example the map next to the chat. Drag to move it, the wheel changes its size, with **Ctrl** its opacity, a double-click closes it. **Enter** opens it in the editor.
+
+<p align="center"><img src="docs/anheften.en.png" width="820" alt="A map and a see-through list pinned above a chat window"></p>
 
 ## Video
 
@@ -100,6 +106,7 @@ Choose **Record video** in the menu, drag a region or click a window: Gimbo Shot
 - **Pixelate:** press **V** and drag over whatever nobody should read. *From here* and *Until here* limit it to that time.
 - **Still:** **B** opens the frame shown in the editor.
 - **MP4 or GIF:** for GIFs you choose the width and frames per second.
+- **Other videos too:** **Open image or video** in the menu takes MP4, MKV, WebM and MOV for trimming, cutting out and pixelating.
 
 <p align="center"><img src="docs/video.en.png" width="820" alt="Finished video with a pixelated booking number, film strip with two handles for trimming and the choice between MP4 and GIF"></p>
 
@@ -111,7 +118,14 @@ Choose **Record video** in the menu, drag a region or click a window: Gimbo Shot
 
 ## Edit
 
-The editor has rectangle, ellipse, line, arrow, freehand, text, speech bubble, counter, highlighter, magnifier, pixelate and blur. Guides snap to edges and centres, **Alt** suspends them. Saved as a project, every element stays movable.
+The editor has rectangle, ellipse, line, arrow, freehand, text, speech bubble, counter, highlighter, magnifier, pixelate and blur.
+
+- **Counters** number themselves, **Ctrl + Z** takes back up to 100 steps.
+- **Add images:** paste with **Ctrl + V** or drag them in from a folder.
+- **Save as a project** and every element stays movable. A double-click on the file opens it again if Gimbo Shot was installed with the setup.
+- **Guides** snap to edges and centres, **Alt** suspends them.
+
+<p align="center"><img src="docs/hilfslinien.en.png" width="820" alt="Editor: a speech bubble snaps to a guide while being moved"></p>
 
 ### Ready to show
 
@@ -149,13 +163,13 @@ A price list, bill or timetable that only exists as an image? Pick **Copy table*
 
 ### History
 
-It shows all captures and searches their title, date and the text in them. You decide how many days and entries it keeps, or turn it off. If you like, it also keeps what you only copied. **F** makes a capture a favourite that cleanup never deletes; filter by images, videos and favourites at the top. Deleted captures stay in the recycle bin until your time limit is up.
+It shows all captures and searches their title, date and the text in them. You decide how many days and entries it keeps, or turn it off. If you like, it also keeps what you only copied. Copy, delete or drag out several selected captures at once. **F** makes a capture a favourite that cleanup never deletes; filter by images, videos and favourites at the top. Deleted captures stay in the recycle bin until your time limit is up.
 
 <p align="center"><img src="docs/verlauf.en.png" width="820" alt="History with a search for “Rain jacket”, found in the text of three images"></p>
 
 ### A guide while you click
 
-Start **Record a guide** and go through the steps once: every click becomes an image with a mark and a matching sentence. Then sort, add text, cover private data and save it as a PDF.
+Start **Record a guide** and go through the steps once: every click becomes an image with a mark and a matching sentence. Then sort, add text, cover private data and save it as a PDF or as single images. Up to 200 steps, with pause.
 
 <p align="center"><img src="docs/anleitung.en.png" width="760" alt="Guide with two steps, the clicks are circled in red"></p>
 
@@ -163,9 +177,29 @@ Start **Record a guide** and go through the steps once: every click becomes an i
 
 ### What has changed?
 
-**Before/after** captures the same spot twice and frames every change. Side by side or with a slider if you prefer.
+**Before/after** captures the same spot twice and frames every change. Side by side or with a slider if you prefer. The tolerance sets how closely it looks.
 
 <p align="center"><img src="docs/vergleich.en.png" width="760" alt="Comparison of two captures, the changed time and the changed price are framed in red"></p>
+
+## Set up
+
+### Presets
+
+Kind of capture, delay, effect, format, folder and target together on a key of their own. The first six are in the menu too.
+
+<p align="center"><img src="docs/vorlagen.en.png" width="900" alt="Settings with two presets, next to them the form of a preset"></p>
+
+### Look
+
+Dark, light, warm or like Windows:
+
+<p align="center"><img src="docs/designs.en.png" width="900" alt="Settings in light and warm"></p>
+
+### Updates
+
+They arrive by themselves once no image is open any more; you can turn this off. Read what's new in the program under *Settings › Updates and info*.
+
+<p align="center"><img src="docs/neuerungen.en.png" width="620" alt="“What's new” window with the points of the latest version"></p>
 
 ## Everything at a glance
 
@@ -174,23 +208,17 @@ What isn't mentioned above:
 | Area | What it does |
 |---|---|
 | **Displays** | Several at once, even with different scaling and HDR; delay, mouse pointer and transparent rounded window corners as you like |
-| **Targets** | Editor, file, clipboard, pinning, text, table, QR code, printer, email and your own programs such as Paint.NET; ask every time or set fixed targets, several at once if you like |
-| **Presets** | Kind of capture, effect, folder and target on a key of its own |
-| **Pinning** | A capture stays above all windows; the wheel changes its size, with **Ctrl** its opacity, double-click closes it |
+| **Targets** | Editor, file, clipboard, pinning, text, table, QR code, printer, email and your own programs such as Paint.NET; ask every time (mouse or digits **1** to **9**) or set fixed targets, several at once if you like |
 | **Drag out** | Drag pictures from the editor, the history and the tray card into a mail, chat or folder |
 | **Change the image** | Crop (also trims a plain border by itself), rotate, resize, drop shadow, torn edge, border, greyscale, invert |
 | **Text recognition** | Text from a region to the clipboard, using the recognition built into Windows |
 | **QR codes** | Content to the clipboard, barcodes too; links only open when you click |
-| **Saving** | PNG, JPG, WebP, BMP, GIF, TIF; file name from date, window title and counter, subfolders included |
-| **Tray** | Left click: capture and recent pictures, right click: menu, middle click: a region right away; starts quietly with Windows if you like |
+| **Saving** | PNG, JPG, WebP, BMP, GIF, TIF; file name from date, window title and counter, subfolders included; never overwrites an existing file; a message with preview if you like |
+| **Tray** | Left click: capture and recent pictures, right click: menu, middle click: a region right away; starts quietly with Windows if you like, preselected in the setup |
+| **Opening** | Images, videos and projects from files or an image from the clipboard |
 | **Settings** | Back up to a file and load again, also on another PC; unknown programs in it only with your approval |
-| **Updates** | Arrive by themselves once no image is open any more; can be turned off |
 
 <p align="center"><img src="docs/einstellungen.en.png" width="900" alt="Settings, tray card and the menu after a capture"></p>
-
-Dark, light, warm or like Windows:
-
-<p align="center"><img src="docs/designs.png" width="900" alt="Settings in light and warm"></p>
 
 ## Privacy
 
